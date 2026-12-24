@@ -26,6 +26,16 @@
         <el-select v-model="filters.type" clearable class="filter-bar__select" :placeholder="$t('script.filter.allTypes')" @change="search">
           <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
         </el-select>
+        <el-input
+          v-model="filters.regex"
+          clearable
+          class="filter-bar__regex"
+          :placeholder="$t('script.filter.regexPlaceholder')"
+          @keyup.enter="search"
+          @clear="search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -129,7 +139,7 @@ const dialogCtrl = compositionDialogContainer();
 const { currentProjectId } = useProjectStore();
 
 const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
-const filters = reactive({ q: '', type: '' });
+const filters = reactive({ q: '', type: '', regex: '' });
 
 const dataStore = compositionTableData({
   requestFun: getScriptList,
@@ -143,12 +153,13 @@ const dataStore = compositionTableData({
 });
 
 const buildParams = () => ({
-  q: filters.q ? filters.q.trim() : undefined,
+  q: filters.q.trim() || undefined,
   type: filters.type || undefined,
+  regex: filters.regex.trim() || undefined,
 });
 
 const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
-const resetFilters = () => { filters.q = ''; filters.type = ''; search(); };
+const resetFilters = () => { filters.q = ''; filters.type = ''; filters.regex = ''; search(); };
 
 const dialogRef = ref(null);
 const linkRef = ref(null);
@@ -208,6 +219,7 @@ const onRemove = (row) => {
 }
 .filter-bar__search { width: 340px; }
 .filter-bar__select { width: 170px; }
+.filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
 .script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .script-card__id { font-size: 12px; color: var(--text-secondary); }

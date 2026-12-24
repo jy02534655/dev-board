@@ -84,11 +84,16 @@
       </el-card>
     </div>
 
-    <el-dialog v-model="outputVisible" :title="outputTitleText" width="760px">
+    <el-dialog v-model="outputVisible" :title="outputTitleText" width="820px">
+      <div v-if="snapshot" class="snapshot-block">
+        <div class="snapshot-block__label">{{ $t('testrun.snapshotLabel') }}</div>
+        <div class="snapshot-block__cmd mono">{{ snapshot.command }}</div>
+        <div class="snapshot-block__meta">{{ snapshot.name }} · {{ $t('testrun.snapshotType') }} {{ snapshot.type }} · {{ $t('testrun.snapshotTimeout') }} {{ snapshot.timeout }}s</div>
+      </div>
       <div class="log-filter-bar">
         <el-input v-model="outputFilter" clearable size="small" :placeholder="$t('testrun.filterOutputPlaceholder')" />
       </div>
-      <pre class="log-content-dialog">{{ filteredOutput || '-' }}</pre>
+      <div class="log-content-dialog" v-html="outputHtml"></div>
     </el-dialog>
   </div>
 </template>
@@ -144,13 +149,33 @@ const outputFilter = ref('');
 const activeKind = ref('script');
 
 const outputTitleText = computed(() => (activeKind.value === 'manual' ? t('bug.verify.title') : t('testrun.outputTitle')));
-const filteredOutput = computed(() => {
+
+// 脚本快照：本次执行所基于的脚本定义（可追溯「这次跑的是哪份脚本」）
+const snapshot = computed(() => {
+  if (activeKind.value !== 'script') return null;
+  try { return JSON.parse(output.value?.match(/^\[script-snapshot\]\s*(\{[\s\S]*\})$/)?.[1] || '{}') || null; }
+  catch { return null; }
+});
+
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+
+// 输出里的 URL 转成可点击链接（dev server 地址等），其余按纯文本展示
+const outputHtml = computed(() => {
   const kw = outputFilter.value.trim().toLowerCase();
-  if (!kw) return output.value;
-  const terms = kw.split(/\s+/).filter(Boolean);
-  return output.value.split('\n').filter((line) => {
-    const low = line.toLowerCase();
-    return terms.every((term) => low.includes(term));
+  let text = output.value || '';
+  if (snapshot.value) text = text.replace(/^\[script-snapshot\]\s*\{[\s\S]*\}\n?/, '');
+  if (!text) return '<span class="muted">-</span>';
+  const lines = kw ? text.split('\n').filter((l) => {
+    const low = l.toLowerCase();
+    return kw.split(/\s+/).filter(Boolean).every((term) => low.includes(term));
+  }) : text.split('\n');
+  const urlRe = /https?:\/\/[^\s<>"')]+/gi;
+  return lines.map((line) => {
+    let html = escapeHtml(line);
+    html = html.replace(urlRe, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+    return html || '&nbsp;';
   }).join('\n');
 });
 
@@ -181,5 +206,14 @@ const formatTime = (iso) => {
 .sub-id { font-size: 11px; color: var(--text-tertiary); margin-left: 6px; }
 .muted { color: var(--text-tertiary); }
 .log-filter-bar { margin-bottom: 8px; }
-.log-content-dialog { max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.snapshot-block { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); }
+.snapshot-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+.snapshot-block__cmd { font-size: 12px; color: var(--text-primary); word-break: break-all; line-height: 1.6; }
+.snapshot-block__meta { font-size: 11px; color: var(--text-tertiary); margin-top: 4px; }
+.log-content-dialog {
+  max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all;
+  font-size: 12px; line-height: 1.6; color: var(--text-primary);
+}
+.log-content-dialog a { color: var(--el-color-primary); text-decoration: none; }
+.log-content-dialog a:hover { text-decoration: underline; }
 </style>

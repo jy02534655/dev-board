@@ -24,6 +24,9 @@
     "finished": "结束时间",
     "output": "输出",
     "outputTitle": "执行输出",
-    "filterOutputPlaceholder": "按关键字过滤输出行（多个词用空格分隔）"
+    "filterOutputPlaceholder": "按关键字过滤输出行（多个词用空格分隔）",
+    "snapshotLabel": "脚本快照（本次执行所基于的脚本定义）",
+    "snapshotType": "类型",
+    "snapshotTimeout": "超时"
   }
 }

@@ -16,6 +16,11 @@
       <el-form-item :label="$t('script.name')" prop="name" :rules="[{ required: true, message: $t('script.nameRequired'), trigger: 'blur' }]">
         <el-input v-model="form.name" />
       </el-form-item>
+      <el-form-item v-if="!isEdit" :label="$t('script.templateLabel')">
+        <el-select :placeholder="$t('script.templatePlaceholder')" clearable @change="applyTemplate">
+          <el-option v-for="tp in templates" :key="tp.type" :label="tp.label" :value="tp.type" />
+        </el-select>
+      </el-form-item>
       <el-form-item :label="$t('common.type')" prop="type" :rules="[{ required: true, message: $t('script.typeRequired'), trigger: 'change' }]">
         <el-select v-model="form.type">
           <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
@@ -63,6 +68,21 @@ const { projects, currentProjectId } = useProjectStore();
 
 const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
 const gates = ['none', 'confirm'];
+// 新建脚本模板：选类型后自动填充名称/命令/类型，降低录入成本
+const templates = [
+  { type: 'unit', label: t('script.template.unit'), name: '单元测试-', command: 'check_all.cmd --gut --test=xxx.gd' },
+  { type: 'e2e', label: t('script.template.e2e'), name: '端到端-', command: 'run_e2e.cmd' },
+  { type: 'human-sim', label: t('script.template.humanSim'), name: '仿真人-', command: 'human_sim.cmd' },
+  { type: 'audit', label: t('script.template.audit'), name: '审计-', command: 'audit.cmd' },
+  { type: 'other', label: t('script.template.other'), name: '其他-', command: '' },
+];
+const applyTemplate = (type) => {
+  const tp = templates.find((x) => x.type === type);
+  if (!tp) return;
+  form.value.type = tp.type;
+  if (!form.value.name) form.value.name = tp.name;
+  if (!form.value.command) form.value.command = tp.command;
+};
 
 const form = ref({ id: undefined, project_id: null, name: '', type: 'unit', command: '', params: {}, timeout: 300, gate: 'none', secret_params: [] });
 const paramsText = ref('{}');

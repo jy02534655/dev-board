@@ -70,7 +70,17 @@
     "noDescription": "No description yet. Click Edit to add one.",
     "filter": {
       "searchPlaceholder": "Search name / description / command / type",
-      "allTypes": "All types"
+      "allTypes": "All types",
+      "regexPlaceholder": "Intent regex (narrow candidates, e.g. /portal|ui/)"
+    },
+    "templateLabel": "Template",
+    "templatePlaceholder": "Pick a template to auto-fill name / type / command",
+    "template": {
+      "unit": "Unit test template",
+      "e2e": "E2E template",
+      "humanSim": "Human-sim template",
+      "audit": "Audit template",
+      "other": "Other template"
     },
     "approvalTitle": "Pending approvals (from MCP)",
     "approvalUpdate": "Update script",

@@ -9,6 +9,7 @@ router.get('/', (req, res) => {
     projectId: req.query.project_id,
     q: req.query.q,
     type: req.query.type,
+    regex: req.query.regex,
     page: req.query.page,
     limit: req.query.limit,
   });

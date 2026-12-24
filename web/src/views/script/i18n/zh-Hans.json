@@ -70,7 +70,17 @@
     "noDescription": "暂无功能说明，可点「编辑」补充",
     "filter": {
       "searchPlaceholder": "搜索脚本名称 / 功能说明 / 命令 / 类型",
-      "allTypes": "全部类型"
+      "allTypes": "全部类型",
+      "regexPlaceholder": "正则意图搜索（收窄候选，如 /portal|ui/）"
+    },
+    "templateLabel": "新建模板",
+    "templatePlaceholder": "选择模板自动填充名称 / 类型 / 命令",
+    "template": {
+      "unit": "单元测试模板",
+      "e2e": "端到端模板",
+      "humanSim": "仿真人模板",
+      "audit": "审计模板",
+      "other": "其他模板"
     },
     "approvalTitle": "待确认操作（MCP 发起）",
     "approvalUpdate": "更新脚本",
