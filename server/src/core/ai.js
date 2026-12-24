@@ -70,6 +70,56 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
   }
 }
 
+// AI 结构化抽取：把自由文本按实体 schema 抽成可编辑表单字段（不落库，落库仍走 managers 校验层）
+const EXTRACT_SCHEMAS = {
+  bug: {
+    system: '你是资深测试工程师。从给定文本中抽取 Bug 结构化字段，字段缺失时留空字符串，不要编造事实。',
+    hint: {
+      title: 'string（Bug 标题）',
+      type: 'string（分类/模块，可为空）',
+      severity: 'string（critical/high/normal/low，默认 normal）',
+      description: 'string（描述）',
+      steps: 'string（复现步骤）',
+      expected: 'string（预期结果）',
+      actual: 'string（实际结果）',
+    },
+  },
+  requirement: {
+    system: '你是资深产品经理。从给定文本中抽取需求台账字段，字段缺失时留空字符串，不要编造事实。',
+    hint: {
+      title: 'string（需求标题）',
+      category: 'string（分类，可为空）',
+      basis: 'string（依据/背景）',
+      impl_status: 'string（实现状态，可为空）',
+      related: 'string（关联说明，可为空）',
+    },
+  },
+  plan: {
+    system: '你是资深项目经理。从给定文本中抽取计划字段，字段缺失时留空字符串，不要编造事实。',
+    hint: {
+      title: 'string（计划标题）',
+      category: 'string（分类，可为空）',
+      priority: 'string（P0/P1/P2/P3，可为空）',
+      status: 'string（planning/in_progress/done/archived，默认 planning）',
+      summary: 'string（概述）',
+      acceptance: 'string（验收标准）',
+    },
+  },
+};
+async function extractEntity(entity, { projectId, text }) {
+  const def = EXTRACT_SCHEMAS[entity];
+  if (!def) return { ok: false, message: `不支持的抽取实体：${entity}` };
+  return askStructured({
+    system: def.system,
+    user: String(text || '').slice(0, 12000),
+    schemaHint: JSON.stringify(def.hint, null, 2),
+    maxTokens: 1400,
+  });
+}
+export async function extractBug(args) { return extractEntity('bug', args); }
+export async function extractRequirement(args) { return extractEntity('requirement', args); }
+export async function extractPlan(args) { return extractEntity('plan', args); }
+
 // AI 计划草稿：基于某条 Bug（或自由文本）生成一份可确认的计划草稿（确认后由前端建计划）
 export async function generatePlanDraft({ record, instruction = '' }) {
   const bugCtx = `标题：${record.title || ''}\n分类：${record.type || ''}\n严重度：${record.severity || ''}\n描述：${record.description || ''}\n复现步骤：${record.steps || ''}\n预期：${record.expected || ''}\n实际：${record.actual || ''}`;
