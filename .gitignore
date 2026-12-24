@@ -11,3 +11,6 @@ __pycache__/
 *.pyc
 # 项目自身本地数据（计划/Bug/需求/验收等，不进 git）
 .dev-board/
+
+# AI 配置（含 API Key，不入库）
+server/config/
