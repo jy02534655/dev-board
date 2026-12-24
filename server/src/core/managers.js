@@ -310,6 +310,59 @@ export function deletePlan(id, projectId) {
 // ─── bug ───
 const BUG_SEARCH_COLS = ['id', 'title', 'description', 'actual', 'expected', 'code_location', 'source', 'steps', 'type', 'raw_md'];
 
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+// 图片引用：既支持 ![](x.png)，也支持把截图当普通链接写的 [说明](x.png)
+const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+
+// 卡片媒体摘要：已上传附件 + 正文 Markdown 引用的图片（相对 docs/bugs/<类型>/ 解析）
+// 列表接口直接带上，避免卡片逐条再请求；缩略图走 /api/attachments/:id/file 与 /api/files/raw
+function attachBugMedia(list) {
+  if (!Array.isArray(list) || !list.length) return;
+  const byProject = new Map();
+  for (const row of list) {
+    if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
+    byProject.get(row.project_id).push(row);
+  }
+  for (const [pid, rows] of byProject) {
+    const entry = getProjectDb(pid);
+    if (!entry) continue;
+    const ids = rows.map((r) => r.id);
+    const ph = ids.map(() => '?').join(',');
+    const atts = pAll(entry,
+      `SELECT id, owner_id, filename, size FROM attachment WHERE owner_type = 'bug' AND owner_id IN (${ph}) ORDER BY created_at ASC`, ids);
+    const byOwner = new Map();
+    for (const a of atts) {
+      if (!byOwner.has(a.owner_id)) byOwner.set(a.owner_id, []);
+      byOwner.get(a.owner_id).push({
+        id: a.id, name: a.filename, size: a.size, is_image: IMAGE_FILE_RE.test(a.filename),
+        url: `/api/attachments/${a.id}/file`, download_url: `/api/attachments/${a.id}/download`,
+      });
+    }
+    const root = path.resolve(entry.project.path);
+    for (const row of rows) {
+      const attachments = byOwner.get(row.id) || [];
+      const images = [];
+      const text = [row.steps, row.description, row.actual, row.expected, row.raw_md].filter(Boolean).join('\n');
+      for (const m of text.matchAll(MD_LINK_RE)) {
+        const ref = m[1].trim();
+        if (!IMAGE_FILE_RE.test(ref)) continue;
+        if (/^https?:/i.test(ref) || images.some((x) => x.ref === ref)) continue;
+        const cands = [path.resolve(root, 'docs', 'bugs', row.type || '', ref), path.resolve(root, ref)];
+        const abs = cands.find((p) => p.startsWith(root + path.sep) && IMAGE_FILE_RE.test(p) && fs.existsSync(p));
+        if (!abs) continue;
+        const rel = path.relative(root, abs).split(path.sep).join('/');
+        images.push({
+          ref, name: path.basename(abs), is_image: true,
+          url: `/api/files/raw?project_id=${encodeURIComponent(pid)}&path=${encodeURIComponent(rel)}`,
+        });
+      }
+      row.attachments = attachments;
+      row.attachment_count = attachments.length;
+      row.images = images;
+    }
+  }
+}
+
 export function listBugs({ projectId, planId, q, category, status, severity, focus, page, limit } = {}) {
   const rows = [];
   for (const entry of planEntries(projectId)) {
@@ -327,7 +380,9 @@ export function listBugs({ projectId, planId, q, category, status, severity, foc
     const part = pAll(entry, `SELECT * FROM bug WHERE ${where.join(' AND ')}`, params).map(normalizeBug);
     rows.push(...part);
   }
-  return paginate(sortRows(rows), { page, limit });
+  const result = paginate(sortRows(rows), { page, limit });
+  attachBugMedia(result.list);
+  return result;
 }
 
 export function getBugCategories({ projectId } = {}) {

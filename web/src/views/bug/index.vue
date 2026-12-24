@@ -62,6 +62,30 @@
 
             <div v-if="snippetOf(row)" class="bug-card__desc">{{ snippetOf(row) }}</div>
 
+            <div v-if="reproOf(row)" class="bug-card__repro" :title="row.steps || row.actual">
+              {{ $t('bug.card.steps') }}：{{ reproOf(row) }}
+            </div>
+
+            <div v-if="mediaOf(row).length" class="bug-card__media" @click.stop>
+              <button
+                v-for="(m, i) in mediaOf(row).slice(0, 3)"
+                :key="m.key"
+                type="button"
+                class="bug-card__thumb"
+                :title="m.name"
+                @click="previewMedia(row, i)"
+              >
+                <img v-if="m.is_image" :src="m.url" :alt="m.name" loading="lazy" />
+                <span v-else class="bug-card__thumb-ext">{{ extOf(m.name) }}</span>
+              </button>
+              <button
+                v-if="mediaOf(row).length > 3"
+                type="button"
+                class="bug-card__thumb bug-card__thumb--more"
+                @click="previewMedia(row, 3)"
+              >+{{ mediaOf(row).length - 3 }}</button>
+            </div>
+
             <div class="bug-card__tags">
               <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
               <el-tag
@@ -102,6 +126,14 @@
 
     <BugEdit ref="dialogRef" @submitSuccess="search" />
     <BugDetail ref="detailRef" @updated="search" />
+
+    <el-image-viewer
+      v-if="viewer.visible"
+      :url-list="viewer.urls"
+      :initial-index="viewer.index"
+      hide-on-click-modal
+      @close="viewer.visible = false"
+    />
   </div>
 </template>
 
@@ -255,6 +287,39 @@ const snippetOf = (row) => {
   return text.length > 120 ? text.slice(0, 120) + '…' : text;
 };
 
+// 卡片媒体：已上传附件 + 正文 Markdown 引用的图片，点击快速预览
+const mediaOf = (row) => [
+  ...(row.attachments || []).map((a) => ({ ...a, key: 'att-' + a.id })),
+  ...(row.images || []).map((m) => ({ ...m, key: 'img-' + m.ref })),
+];
+
+const reproOf = (row) => {
+  const text = cleanText(row.steps) || cleanText(row.actual);
+  return text.length > 70 ? text.slice(0, 70) + '…' : text;
+};
+
+const extOf = (name) => {
+  const s = String(name || '');
+  const i = s.lastIndexOf('.');
+  return i > 0 ? s.slice(i + 1).toUpperCase().slice(0, 4) : 'FILE';
+};
+
+const viewer = reactive({ visible: false, urls: [], index: 0 });
+
+const previewMedia = (row, index) => {
+  const list = mediaOf(row);
+  const item = list[index] || list[0];
+  if (!item) return;
+  if (!item.is_image) {
+    window.open(item.download_url || item.url, '_blank', 'noopener');
+    return;
+  }
+  const images = list.filter((x) => x.is_image);
+  viewer.urls = images.map((x) => x.url);
+  viewer.index = Math.max(0, images.findIndex((x) => x.key === item.key));
+  viewer.visible = true;
+};
+
 const formatTime = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -283,6 +348,12 @@ const formatTime = (iso) => {
 .bug-card__desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .clickable { cursor: pointer; }
+.bug-card__repro { font-size: 12px; color: var(--text-tertiary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.bug-card__media { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.bug-card__thumb { width: 64px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--bg-secondary); cursor: zoom-in; display: flex; align-items: center; justify-content: center; }
+.bug-card__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bug-card__thumb--more { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+.bug-card__thumb-ext { font-size: 10px; font-weight: 600; color: var(--text-secondary); }
 .bug-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bug-card__date { font-size: 12px; color: var(--text-tertiary); }
 .bug-card__actions { display: flex; gap: 4px; }

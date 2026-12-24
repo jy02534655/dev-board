@@ -61,6 +61,15 @@ router.get('/', (req, res) => {
   });
 });
 
+// 内联预览（<img src> 用；不触发下载）
+router.get('/:id/file', (req, res) => {
+  const r = m.getAttachment(req.params.id, req.query.project_id);
+  if (r.errors) return res.status(404).json({ success: false, message: '附件不存在' });
+  const att = r.data;
+  if (!fs.existsSync(att.path)) return res.status(404).json({ success: false, message: '附件文件已丢失' });
+  res.sendFile(att.path);
+});
+
 router.get('/:id/download', (req, res) => {
   const r = m.getAttachment(req.params.id, req.query.project_id);
   if (r.errors) return res.status(404).json({ success: false, message: '附件不存在' });
