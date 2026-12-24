@@ -73,7 +73,7 @@ npm run dev
 - `q`：模糊查询（多关键词空格分隔 AND，跨列 OR，`%`/`_` 转义）
   - 计划搜索列：id / title / category / config
   - Bug 搜索列：id / title / description / actual / expected / code_location / source / steps / type
-  - 脚本搜索列：name / command / type
+  - 脚本搜索列：name / command / type / description（功能说明）
 - `category`：计划按 `category`、Bug 按 `type` 过滤；脚本按 `type` 过滤
 - 资料库筛选：文档 `category`、验收清单 `series`、需求台账 `kind`（requirement/pending/decision/anomaly）
 - `status`、`priority`（计划）、`severity` / `focus`（Bug）
@@ -105,7 +105,7 @@ npm run dev
 - 计划详情保留 `checklist_raw` / `testcases_raw`（checklists.md、testcases.md 原文，上限 60000 字符）：进度记录与测试用例标签页底部可展开「完整原文」；checklists.md 支持日期行 / 普通表格 / `- [x]` 复选清单三种格式
 - Bug：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
-- 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、命令、参数、超时；支持注册、编辑、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行
+- 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
 - 测试记录：脚本名/关联 Bug/状态/退出码/时间/输出，运行中自动轮询
 - 资料（侧边栏「资料」，路由 `/library`）：三个标签页
   - **文档库**：同步项目级文档（PRD、验收清单原文、数值表、界面交互规格、各类规范、decisions、reviews、assets_catalog、计划 README、盘点/交接文档、reports 下的 md 报告等）到项目库 `doc` 表；支持模糊搜索（标题/路径/正文）、分类筛选、分页与全文 Markdown 预览
@@ -130,7 +130,8 @@ python tools/migrate_legend_docs.py --rebuild  # 清空项目库重建
 python tools/sync_legend_library.py
 ```
 
-  - 当前结果：文档 157 篇、验收条目 423 条（其中 357 条带测试文件映射）、台账条目 155 条
+  - 当前结果：文档 157 篇、验收条目 423 条（其中 360 条带测试文件映射）、台账条目 155 条
+- 脚本功能说明（`script.description`）统一数据源在 `tools/script_descriptions.py`（迁移时自动为空白说明补全，也可单独执行 `python tools/script_descriptions.py` 直接写库）。其中「仿真人冒烟」原命令 `--case human_smoke` 非合法参数（该工具仅支持 `list/validate/coverage/run` 子命令），已修正为 `python tools/sim/run_human_suite.py run --name human_smoke`。
 - 治理动作：跳过已合并的重复计划目录 `PERF-010-长期性能优化`；3 条编号冲突重编号（BUG-场景-002→003、BUG-界面-018→067、BUG-界面-019→068，原编号记入 `fix_info.legacy_id`）；清理 1 条悬挂关联；`[meta]` 块拆为独立列
 - 目标项目 `.gitignore` 已追加 `.dev-board/`
 

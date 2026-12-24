@@ -93,6 +93,7 @@ export const schemas = {
       name: { type: 'string', minLength: 1, maxLength: 128, description: '脚本名称' },
       type: { type: 'string', enum: ['unit', 'e2e', 'human-sim', 'audit', 'other'], description: '脚本类型' },
       command: { type: 'string', minLength: 1, maxLength: 1024, description: '调用命令（在项目目录执行，支持带引号的参数）' },
+      description: { type: 'string', maxLength: 8000, description: '脚本功能详细说明（测什么、前置依赖、产物位置、注意事项）' },
       params: { type: 'object', description: '追加参数（key=value，键名仅字母数字_.-，值仅字符串/数字/布尔）' },
       timeout: { type: 'integer', minimum: 1, maximum: 7200, description: '超时秒数' },
       client_request_id: { type: 'string' },

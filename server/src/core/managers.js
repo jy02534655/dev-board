@@ -402,7 +402,7 @@ export function listScripts({ projectId, q, type, page, limit } = {}) {
   for (const entry of planEntries(projectId)) {
     const where = ['project_id = ?'];
     const params = [entry.project.id];
-    applyQ(where, params, q, ['name', 'command', 'type']);
+    applyQ(where, params, q, ['name', 'command', 'type', 'description']);
     if (type) { where.push('type = ?'); params.push(type); }
     rows.push(...pAll(entry, `SELECT * FROM script WHERE ${where.join(' AND ')}`, params).map(normalizeScript));
   }
@@ -422,9 +422,9 @@ export function createScript(body) {
   if (dup) return { data: normalizeScript(dup) };
   const id = genId('script');
   pRun(entry,
-    `INSERT INTO script (id, project_id, name, type, command, params, timeout, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, entry.project.id, body.name, body.type, body.command, JSON.stringify(body.params || {}),
+    `INSERT INTO script (id, project_id, name, type, command, description, params, timeout, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, entry.project.id, body.name, body.type, body.command, body.description || '', JSON.stringify(body.params || {}),
       body.timeout || 300, now(), now(), body.client_request_id || null]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
@@ -435,12 +435,12 @@ export function updateScript(id, body) {
   if (loc.errors) return { errors: loc.errors };
   const { entry, row: existing } = loc;
   const next = { ...existing };
-  for (const k of ['name', 'type', 'command', 'timeout']) if (body[k] !== undefined) next[k] = body[k];
+  for (const k of ['name', 'type', 'command', 'timeout', 'description']) if (body[k] !== undefined) next[k] = body[k];
   if (body.params !== undefined) next.params = JSON.stringify(body.params);
   next.updated_at = now();
   pRun(entry,
-    'UPDATE script SET name = ?, type = ?, command = ?, params = ?, timeout = ?, updated_at = ? WHERE id = ?',
-    [next.name, next.type, next.command, next.params, next.timeout, next.updated_at, id]);
+    'UPDATE script SET name = ?, type = ?, command = ?, description = ?, params = ?, timeout = ?, updated_at = ? WHERE id = ?',
+    [next.name, next.type, next.command, next.description || '', next.params, next.timeout, next.updated_at, id]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
 export function deleteScript(id, projectId) {

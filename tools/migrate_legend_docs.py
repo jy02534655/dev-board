@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS script (
   name       TEXT NOT NULL,
   type       TEXT NOT NULL,
   command    TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   params     TEXT NOT NULL DEFAULT '{}',
   timeout    INTEGER NOT NULL DEFAULT 300,
   created_at TEXT NOT NULL,
@@ -1055,6 +1056,13 @@ def main():
             (sid, project_id, name, stype, command, params_json, timeout,
              "2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z", None))
         added_scripts += 1
+
+    # ── 脚本功能详细说明补全（只填空白，不覆盖用户手改内容） ──
+    try:
+        from script_descriptions import apply_descriptions
+        apply_descriptions(conn, force=False, fix_commands=True)
+    except Exception as e:
+        print(f"[script-desc] 功能说明补全失败（忽略）: {e}")
 
     # ── 清理悬挂关联：source_id 不在 bug/plan 中，或 script_id 不存在 ──
     dangling_links = []

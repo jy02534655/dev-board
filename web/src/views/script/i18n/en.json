@@ -18,7 +18,7 @@
     "commandRequired": "Command is required",
     "commandPlaceholder": "e.g. check_all.cmd --gut --test=xxx.gd",
     "params": "Params (JSON)",
-    "paramsPlaceholder": "{\"test\": \"xxx.gd\"}",
+    "paramsPlaceholder": "Key-value JSON, e.g. --plan set to DROP-003 (expands to --plan=DROP-003)",
     "paramsInvalid": "Invalid JSON",
     "timeout": "Timeout (s)",
     "run": "Run",
@@ -41,8 +41,11 @@
     "addTitle": "Register Script",
     "editTitle": "Edit Script",
     "emptyHint": "No test scripts registered in this project",
+    "description": "Description",
+    "descriptionPlaceholder": "What this script tests, environment/prerequisites, report output paths, notes",
+    "noDescription": "No description yet. Click Edit to add one.",
     "filter": {
-      "searchPlaceholder": "Search name / command / type",
+      "searchPlaceholder": "Search name / description / command / type",
       "allTypes": "All types"
     }
   }

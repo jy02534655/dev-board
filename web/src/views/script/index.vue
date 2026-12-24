@@ -40,6 +40,10 @@
               <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
             </div>
             <div class="script-card__title" :title="row.name">{{ row.name }}</div>
+            <div class="script-card__desc">
+              <div class="script-card__desc-label">{{ $t('script.description') }}</div>
+              <div class="script-card__desc-text">{{ row.description || $t('script.noDescription') }}</div>
+            </div>
             <div class="script-card__command mono" :title="row.command">{{ row.command }}</div>
             <div class="script-card__meta">
               <span>{{ $t('script.timeout') }}: {{ row.timeout }}s</span>
@@ -171,6 +175,12 @@ const onRemove = (row) => {
 .script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .script-card__id { font-size: 12px; color: var(--text-secondary); }
 .script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.script-card__desc {
+  background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--el-color-primary);
+  border-radius: 4px; padding: 8px 10px; margin-bottom: 10px;
+}
+.script-card__desc-label { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
+.script-card__desc-text { font-size: 12px; line-height: 1.65; color: var(--text-secondary); white-space: pre-line; word-break: break-word; }
 .script-card__command {
   font-size: 12px; color: var(--text-secondary); background: var(--bg-secondary);
   border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px;

@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS script (
   name       TEXT NOT NULL,
   type       TEXT NOT NULL,
   command    TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   params     TEXT NOT NULL DEFAULT '{}',
   timeout    INTEGER NOT NULL DEFAULT 300,
   created_at TEXT NOT NULL,
@@ -101,13 +102,16 @@ CREATE TABLE IF NOT EXISTS link (
 CREATE TABLE IF NOT EXISTS test_run (
   id          TEXT PRIMARY KEY,
   project_id  TEXT NOT NULL,
-  script_id   TEXT NOT NULL,
+  script_id   TEXT,
   bug_id      TEXT,
+  plan_id     TEXT,
+  test_case_id TEXT,
   status      TEXT NOT NULL DEFAULT 'running',
   exit_code   INTEGER,
   output      TEXT NOT NULL DEFAULT '',
   started_at  TEXT NOT NULL,
-  finished_at TEXT
+  finished_at TEXT,
+  client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS attachment (
   id         TEXT PRIMARY KEY,
@@ -197,6 +201,43 @@ export function projectDataDir(projectPath) {
 
 function ensureSchema(db) {
   db.exec(PROJECT_SCHEMA);
+  migrateTestRun(db);
+  migrateScriptDescription(db);
+}
+
+// 迁移 script：老库补 description（功能详细说明）列
+function migrateScriptDescription(db) {
+  const cols = db.prepare('PRAGMA table_info(script)').all().map((c) => c.name);
+  if (!cols.includes('description')) {
+    db.exec("ALTER TABLE script ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+// 迁移 test_run：老库 script_id NOT NULL 且缺 test_case_id/plan_id 时重建表
+function migrateTestRun(db) {
+  const cols = db.prepare("PRAGMA table_info(test_run)").all().map((c) => c.name);
+  const needs = !cols.includes('test_case_id') || !cols.includes('plan_id') || cols.includes('script_id') && db.prepare("SELECT 1 FROM test_run WHERE script_id IS NULL LIMIT 1").get();
+  if (!needs) return;
+  db.exec(`
+    CREATE TABLE test_run_new (
+      id          TEXT PRIMARY KEY,
+      project_id  TEXT NOT NULL,
+      script_id   TEXT,
+      bug_id      TEXT,
+      plan_id     TEXT,
+      test_case_id TEXT,
+      status      TEXT NOT NULL DEFAULT 'running',
+      exit_code   INTEGER,
+      output      TEXT NOT NULL DEFAULT '',
+      started_at  TEXT NOT NULL,
+      finished_at TEXT,
+      client_request_id TEXT
+    );
+    INSERT INTO test_run_new (id, project_id, script_id, bug_id, status, exit_code, output, started_at, finished_at)
+      SELECT id, project_id, script_id, bug_id, status, exit_code, output, started_at, finished_at FROM test_run;
+    DROP TABLE test_run;
+    ALTER TABLE test_run_new RENAME TO test_run;
+  `);
 }
 
 // 打开（必要时创建）某项目的本地库

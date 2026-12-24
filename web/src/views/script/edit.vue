@@ -21,6 +21,9 @@
           <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
         </el-select>
       </el-form-item>
+      <el-form-item :label="$t('script.description')">
+        <el-input v-model="form.description" type="textarea" :rows="6" :placeholder="$t('script.descriptionPlaceholder')" />
+      </el-form-item>
       <el-form-item :label="$t('script.command')" prop="command" :rules="[{ required: true, message: $t('script.commandRequired'), trigger: 'blur' }]">
         <el-input v-model="form.command" class="mono" :placeholder="$t('script.commandPlaceholder')" />
       </el-form-item>
@@ -65,14 +68,14 @@ const {
     if (data) {
       form.value = {
         id: data.id, project_id: data.project_id, name: data.name, type: data.type,
-        command: data.command, params: data.params || {}, timeout: data.timeout || 300,
+        command: data.command, description: data.description || '', params: data.params || {}, timeout: data.timeout || 300,
       };
       paramsText.value = JSON.stringify(data.params || {}, null, 2);
     } else {
       form.value = {
         id: undefined,
         project_id: currentProjectId.value || projects.value[0]?.id || null,
-        name: '', type: 'unit', command: '', params: {}, timeout: 300,
+        name: '', type: 'unit', command: '', description: '', params: {}, timeout: 300,
       };
       paramsText.value = '{}';
     }

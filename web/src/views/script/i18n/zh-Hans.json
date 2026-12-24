@@ -18,7 +18,7 @@
     "commandRequired": "请输入调用命令",
     "commandPlaceholder": "例如：check_all.cmd --gut --test=xxx.gd",
     "params": "参数（JSON）",
-    "paramsPlaceholder": "{\"test\": \"xxx.gd\"}",
+    "paramsPlaceholder": "JSON 键值对，如 --plan 对应 DROP-003（展开为 --plan=DROP-003）",
     "paramsInvalid": "参数不是合法 JSON",
     "timeout": "超时（秒）",
     "run": "执行",
@@ -41,8 +41,11 @@
     "addTitle": "注册脚本",
     "editTitle": "编辑脚本",
     "emptyHint": "当前项目还没有注册测试脚本",
+    "description": "功能说明",
+    "descriptionPlaceholder": "填写这个脚本测什么功能、环境/前置依赖、报告产物位置、注意事项等",
+    "noDescription": "暂无功能说明，可点「编辑」补充",
     "filter": {
-      "searchPlaceholder": "搜索脚本名称 / 命令 / 类型",
+      "searchPlaceholder": "搜索脚本名称 / 功能说明 / 命令 / 类型",
       "allTypes": "全部类型"
     }
   }

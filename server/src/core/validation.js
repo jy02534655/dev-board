@@ -20,7 +20,7 @@ const BUG_FIELDS = [
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
   'focus', 'focus_reason', ...META_FIELDS,
 ];
-const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'params', 'timeout', ...META_FIELDS];
+const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
 
 function isNonEmptyString(v) {
@@ -192,6 +192,7 @@ export function validateScript(body, { partial = false } = {}) {
     name: { required: true, type: 'string', maxLength: 128 },
     type: { required: true, type: 'string', enum: SCRIPT_TYPES },
     command: { required: true, type: 'string', maxLength: 1024 },
+    description: { type: 'string', maxLength: 8000 },
     params: { type: 'object' },
     timeout: { type: 'integer' },
   }, partial));
