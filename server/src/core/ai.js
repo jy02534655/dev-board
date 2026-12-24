@@ -1,32 +1,39 @@
 // core/ai.js — 轻量 AI 调用模块（OpenAI 兼容 chat completions）
-// 参考 10router 的 OpenAI-compatible executor：POST {base}/chat/completions，
-// 请求 { model, messages, response_format:{type:'json_object'} }，解析 choices[0].message.content。
-// 配置（环境变量）：DEVBOARD_AI_BASE_URL（OpenAI 兼容地址，须以 /v1 结尾或含 /chat/completions）、
-//   DEVBOARD_AI_API_KEY、DEVBOARD_AI_MODEL。未配置时返回明确错误，前端据此提示「未配置 AI」。
-// 本模块只负责「文本 → 结构化字段」，不落库；落库仍走原有 managers 校验层。
+// 模型来源优先级：ai-config.json 的 active 模型 → 环境变量（DEVBOARD_AI_BASE_URL / API_KEY / MODEL）。
+// 参考 10router 的 OpenAI-compatible executor：POST {base}/chat/completions，请求 { model, messages, response_format }。
+// 本模块只负责「文本 → 结构化字段 / 意见」，不落库；落库仍走原有 managers 校验层。
 
-const BASE_URL = (process.env.DEVBOARD_AI_BASE_URL || '').trim().replace(/\/+$/, '');
-const API_KEY = (process.env.DEVBOARD_AI_API_KEY || '').trim();
-const MODEL = (process.env.DEVBOARD_AI_MODEL || '').trim();
+import { getActiveModel } from './aiConfig.js';
 
-export function aiConfigured() {
-  return !!(BASE_URL && API_KEY && MODEL);
+const ENV_BASE = (process.env.DEVBOARD_AI_BASE_URL || '').trim().replace(/\/+$/, '');
+const ENV_KEY = (process.env.DEVBOARD_AI_API_KEY || '').trim();
+const ENV_MODEL = (process.env.DEVBOARD_AI_MODEL || '').trim();
+
+function resolve() {
+  const m = getActiveModel();
+  if (m && m.base_url && m.api_key && m.model) return { baseUrl: m.base_url, apiKey: m.api_key, model: m.model };
+  return { baseUrl: ENV_BASE, apiKey: ENV_KEY, model: ENV_MODEL };
 }
 
-function endpoint() {
-  if (BASE_URL.endsWith('/chat/completions')) return BASE_URL;
-  if (BASE_URL.endsWith('/v1')) return `${BASE_URL}/chat/completions`;
-  return `${BASE_URL}/chat/completions`;
+export function aiConfigured() {
+  return !!(resolve().baseUrl && resolve().apiKey && resolve().model);
+}
+
+function endpoint(baseUrl) {
+  if (baseUrl.endsWith('/chat/completions')) return baseUrl;
+  if (baseUrl.endsWith('/v1')) return `${baseUrl}/chat/completions`;
+  return `${baseUrl}/chat/completions`;
 }
 
 // 通用：把一段自由文本交给模型，要求按 JSON Schema 返回结构化结果
 export async function askStructured({ system, user, schemaHint, maxTokens = 1200 }) {
-  if (!aiConfigured()) {
-    return { ok: false, message: 'AI 未配置：请设置 DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL' };
+  const { baseUrl, apiKey, model } = resolve();
+  if (!(baseUrl && apiKey && model)) {
+    return { ok: false, message: 'AI 未配置：请在「AI 设置」页配置模型，或设置 DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL' };
   }
   const systemText = `${system}\n\n只输出严格符合以下 JSON Schema 的 JSON 对象，不要输出任何解释性文字或 Markdown 代码块：\n${schemaHint}`;
   const body = {
-    model: MODEL,
+    model,
     messages: [
       { role: 'system', content: systemText },
       { role: 'user', content: user },
@@ -36,12 +43,9 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
   };
   let res;
   try {
-    res = await fetch(endpoint(), {
+    res = await fetch(endpoint(baseUrl), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${API_KEY}`,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
     });
   } catch (e) {
@@ -58,7 +62,6 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
   try {
     return { ok: true, data: JSON.parse(content) };
   } catch {
-    // 兜底：模型可能仍裹了代码块或前后缀，提取首个 JSON 对象
     const m = String(content).match(/\{[\s\S]*\}/);
     if (m) {
       try { return { ok: true, data: JSON.parse(m[0]) }; } catch { /* fallthrough */ }
@@ -67,40 +70,11 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
   }
 }
 
-// Bug 快速录入：自由文本 → 结构化字段
-export async function extractBug({ projectId, text }) {
-  const schemaHint = JSON.stringify({
-    title: 'string（简洁的问题标题）',
-    type: 'string（分类，如 界面/地图/NPC/战斗/性能/其他）',
-    severity: 'string（critical/high/normal/low）',
-    description: 'string（问题描述）',
-    steps: 'string（复现步骤，可为空）',
-    expected: 'string（期望行为，可为空）',
-    actual: 'string（实际行为，可为空）',
-  }, null, 2);
-  const system = `你是资深测试工程师，负责把用户粘贴的问题描述整理成结构化的 Bug 记录。字段缺失时留空字符串，不要编造。`;
-  const user = `项目 id：${projectId || '(未指定)'}\n\n用户描述：\n${text || ''}`;
-  return askStructured({ system, user, schemaHint });
-}
-
-// 需求快速录入：自由文本 → 结构化字段
-export async function extractRequirement({ projectId, text }) {
-  const schemaHint = JSON.stringify({
-    id: 'string（台账编号，可为空由系统生成）',
-    kind: 'string（requirement/pending/decision/anomaly，默认 requirement）',
-    title: 'string（标题/待拍板事项）',
-    category: 'string（分类，可为空）',
-    basis: 'string（依据文档/冲突缺口，可为空）',
-    impl_status: 'string（实现状态/建议，可为空）',
-    related: 'string（关联 bug/计划等文本，可为空）',
-  }, null, 2);
-  const system = `你是资深产品经理，负责把用户粘贴的需求描述整理成结构化的需求台账条目。字段缺失时留空，不要编造。`;
-  const user = `项目 id：${projectId || '(未指定)'}\n\n用户描述：\n${text || ''}`;
-  return askStructured({ system, user, schemaHint });
-}
-
-// 计划快速录入：自由文本 → 结构化字段
-export async function extractPlan({ projectId, text }) {
+// AI 计划草稿：基于某条 Bug（或自由文本）生成一份可确认的计划草稿（确认后由前端建计划）
+export async function generatePlanDraft({ record, instruction = '' }) {
+  const bugCtx = `标题：${record.title || ''}\n分类：${record.type || ''}\n严重度：${record.severity || ''}\n描述：${record.description || ''}\n复现步骤：${record.steps || ''}\n预期：${record.expected || ''}\n实际：${record.actual || ''}`;
+  const system = '你是资深项目经理。根据给定的 Bug（或需求描述）起草一份开发计划草稿，字段要具体可执行，不要编造事实。';
+  const user = `请基于以下内容起草一份开发计划：\n${bugCtx}\n\n${instruction ? `补充要求：${instruction}` : ''}`;
   const schemaHint = JSON.stringify({
     title: 'string（计划标题）',
     category: 'string（分类，可为空）',
@@ -109,7 +83,19 @@ export async function extractPlan({ projectId, text }) {
     summary: 'string（计划概述，可为空）',
     acceptance: 'string（验收标准，可为空）',
   }, null, 2);
-  const system = `你是资深项目经理，负责把用户粘贴的计划描述整理成结构化的开发计划。字段缺失时留空，不要编造。`;
-  const user = `项目 id：${projectId || '(未指定)'}\n\n用户描述：\n${text || ''}`;
-  return askStructured({ system, user, schemaHint });
+  return askStructured({ system, user, schemaHint, maxTokens: 1200 });
+}
+
+// AI 意见：针对具体记录给出评审意见 / 建议（返回 Markdown 文本）
+export async function generateOpinion({ entity, record, instruction = '' }) {
+  const ctxMap = {
+    bug: `标题：${record.title || ''}\n分类：${record.type || ''}\n严重度：${record.severity || ''}\n状态：${record.status || ''}\n描述：${record.description || ''}\n复现步骤：${record.steps || ''}\n预期：${record.expected || ''}\n实际：${record.actual || ''}\n代码位置：${record.code_location || ''}`,
+    plan: `标题：${record.title || ''}\n分类：${record.category || ''}\n优先级：${record.priority || ''}\n状态：${record.status || ''}\n概述：${(record.config?.summary) || record.summary || ''}\n验收标准：${(record.config?.acceptance) || record.acceptance || ''}`,
+    requirement: `编号：${record.id || ''}\n类型：${record.kind || ''}\n标题：${record.title || ''}\n分类：${record.category || ''}\n状态：${record.status || ''}\n实现状态：${record.impl_status || ''}\n依据：${record.basis || ''}\n关联：${record.related || ''}`,
+  };
+  const context = ctxMap[entity] || JSON.stringify(record).slice(0, 800);
+  const system = `你是资深评审专家（${entity === 'bug' ? '测试/修复' : entity === 'plan' ? '项目管理' : '产品'}方向）。针对下方记录给出具体、可执行的意见与建议。意见要具体到字段与动作，不要空泛套话。`;
+  const user = `请评审以下${entity === 'bug' ? 'Bug' : entity === 'plan' ? '计划' : '需求'}：\n${context}\n\n${instruction ? `补充要求：${instruction}` : ''}\n\n请给出具体意见。`;
+  const schemaHint = JSON.stringify({ opinion: 'string（Markdown 文本，分点列出具体意见与建议）' }, null, 2);
+  return askStructured({ system, user, schemaHint, maxTokens: 1500 });
 }

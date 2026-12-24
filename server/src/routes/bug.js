@@ -75,5 +75,11 @@ router.post('/:id/check', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// AI 意见落库：POST /api/bugs/:id/ai-opinion { opinion }
+router.post('/:id/ai-opinion', (req, res) => {
+  const r = m.setBugAiOpinion(req.params.id, req.body?.opinion, req.query.project_id || req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 
 export default router;

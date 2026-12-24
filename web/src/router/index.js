@@ -8,6 +8,7 @@ const routes = [
   { path: '/scripts', name: 'scripts', component: () => import('@/views/script/index.vue'), meta: { title: '脚本' } },
   { path: '/test-runs', name: 'test-runs', component: () => import('@/views/testrun/index.vue'), meta: { title: '测试记录' } },
   { path: '/library', name: 'library', component: () => import('@/views/library/index.vue'), meta: { title: '资料' } },
+  { path: '/ai-config', name: 'ai-config', component: () => import('@/views/ai/index.vue'), meta: { title: 'AI 设置' } },
 ];
 
 const router = createRouter({

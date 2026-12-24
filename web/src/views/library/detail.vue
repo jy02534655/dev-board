@@ -8,6 +8,8 @@
     @close="onClose"
   >
     <template #footer>
+      <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
+      <el-button v-if="type === 'requirement' && req" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
       <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
     </template>
     <!-- 文档原文 -->
@@ -77,6 +79,8 @@
         <span class="acc-id mono">{{ req.id }}</span>
         <el-tag size="small" type="primary" effect="plain">{{ $t('lib.kind.' + req.kind) }}</el-tag>
         <el-tag v-if="req.status" size="small" type="info" effect="plain">{{ req.status }}</el-tag>
+        <el-tag v-if="req.verified_at" size="small" type="success" effect="dark">{{ $t('lib.reqVerified') }}</el-tag>
+        <el-tag v-if="req.archived" size="small" type="warning" effect="plain">{{ $t('lib.reqArchive') }}</el-tag>
       </div>
       <div class="req-title">{{ req.title }}</div>
       <div class="acc-sub">{{ req.category }}</div>
@@ -112,9 +116,18 @@
         <div class="acc-label">{{ $t('lib.relatedBugs') }}</div>
         <el-tag v-for="b in req.bug_ids" :key="b" size="small" type="warning" effect="plain" class="chip" @click="$emit('goBug', b)">{{ b }}</el-tag>
       </div>
+      <div v-if="req.ai_opinion" class="acc-block ai-opinion-block">
+        <div class="acc-label">
+          {{ $t('ai.opinion') }}
+          <el-tag size="small" type="success" effect="plain">{{ $t('ai.saved') }}</el-tag>
+        </div>
+        <div class="acc-text">{{ req.ai_opinion }}</div>
+      </div>
       </div>
     </template>
   </el-dialog>
+
+    <AiOpinion ref="opinionRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" />
 </template>
 
 <script setup>
@@ -122,14 +135,16 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
+import AiOpinion from '@/components/AiOpinion.vue';
 
 const { t } = useI18n({ useScope: 'global' });
-defineEmits(['goPlan', 'goBug', 'openAcceptance']);
+defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq']);
 
 const type = ref('doc');
 const doc = ref(null);
 const acc = ref(null);
 const req = ref(null);
+const opinionRef = ref(null);
 const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
 
 const dialogTitle = computed(() => {

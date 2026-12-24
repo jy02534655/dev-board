@@ -91,6 +91,7 @@ const normalizeBug = (r) => (r ? {
   focus: !!r.focus,
   archived: !!r.archived,
   verified_at: r.verified_at || null,
+  ai_opinion: r.ai_opinion || '',
 } : r);
 const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), secret_params: parseJson(r.secret_params, []) } : r);
 
@@ -527,9 +528,16 @@ export function verifyBug(id, projectId) {
   pRun(loc.entry, 'UPDATE bug SET verified_at = ?, updated_at = ? WHERE id = ?', [now(), now(), id]);
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
+// AI 意见落库（详情页可回显）
+export function setBugAiOpinion(id, opinion, projectId) {
+  const loc = locate('bug', id, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE bug SET ai_opinion = ?, updated_at = ? WHERE id = ?', [String(opinion || ''), now(), id]);
+  return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
+}
 
 // ─── script ───
-export function listScripts({ projectId, q, type, page, limit } = {}) {
+export function listScripts({ projectId, q, type, regex, page, limit } = {}) {
   const rows = [];
   for (const entry of planEntries(projectId)) {
     const where = ['project_id = ?'];
@@ -538,7 +546,15 @@ export function listScripts({ projectId, q, type, page, limit } = {}) {
     if (type) { where.push('type = ?'); params.push(type); }
     rows.push(...pAll(entry, `SELECT * FROM script WHERE ${where.join(' AND ')}`, params).map(normalizeScript));
   }
-  return paginate(sortRows(rows), { page, limit });
+  // 意图正则收窄：在 q 模糊匹配基础上，用正则进一步筛（脚本数量增长后贴合「知道想做什么但记不起名字」）
+  let filtered = sortRows(rows);
+  if (regex) {
+    let re;
+    try { re = new RegExp(regex, 'i'); } catch { return { list: [], total: 0 }; }
+    filtered = filtered.filter((s) => re.test(s.name || '') || re.test(s.command || '') || re.test(s.description || '') || re.test(s.type || ''));
+    return { list: filtered, total: filtered.length }; // 意图搜索返回全量，不截断分页
+  }
+  return paginate(filtered, { page, limit });
 }
 export function getScript(id, projectId) {
   const loc = locate('script', id, projectId);
@@ -846,8 +862,9 @@ function busyRuns(entry, scriptId = null) {
 function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason, scriptSnapshot = null }) {
   const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped', scriptSnapshot });
   try {
+    const snap = scriptSnapshot ? `[script-snapshot] ${JSON.stringify(scriptSnapshot)}\n` : '';
     pRun(entry, 'UPDATE test_run SET exit_code = NULL, output = ?, finished_at = ? WHERE id = ?',
-      [`${cmdHeader}\n[已跳过] ${reason}`, now(), run.id]);
+      [`${snap}${cmdHeader}\n[已跳过] ${reason}`, now(), run.id]);
   } catch (err) {
     console.error('[runScript] 跳过记录落库失败:', err.message);
   }
@@ -943,7 +960,8 @@ function startJob(job) {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    let output = `${cmdHeader}\n${job.note || ''}${Buffer.concat(chunks).toString('utf8')}`;
+    const snap = job.scriptSnapshot ? `[script-snapshot] ${JSON.stringify(job.scriptSnapshot)}\n` : '';
+    let output = `${snap}${cmdHeader}\n${job.note || ''}${Buffer.concat(chunks).toString('utf8')}`;
     if (note) output += (output ? '\n' : '') + note;
     if (job.secretValues?.length) output = maskSecretsInText(output, job.secretValues);
     if (truncated) output += '\n...[输出已截断，仅保留前 200KB]';
@@ -1181,6 +1199,7 @@ const normalizeRequirement = (r) => (r ? {
   extra: parseJson(r.extra, {}),
   archived: !!r.archived,
   verified_at: r.verified_at || null,
+  ai_opinion: r.ai_opinion || '',
 } : r);
 
 export function listDocs({ projectId, q, category, page, limit } = {}) {
@@ -1271,6 +1290,13 @@ export function verifyRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
   pRun(loc.entry, 'UPDATE requirement SET verified_at = ? WHERE key = ?', [now(), key]);
+  return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
+}
+// AI 意见落库（详情页可回显）
+export function setRequirementAiOpinion(key, opinion, projectId) {
+  const loc = getByKey('requirement', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE requirement SET ai_opinion = ? WHERE key = ?', [String(opinion || ''), key]);
   return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
 }
 export function deleteRequirement(key, projectId) {

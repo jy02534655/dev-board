@@ -1,15 +1,57 @@
-// routes/ai.js — AI 辅助录入：自由文本 → 结构化字段（只提取，不落库；落库仍走 managers 校验层）
+// routes/ai.js — AI 辅助录入 + AI 意见 + 多模型配置
 import { Router } from 'express';
-import { extractBug, extractRequirement, extractPlan, aiConfigured } from '../core/ai.js';
+import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, aiConfigured } from '../core/ai.js';
+import * as cfg from '../core/aiConfig.js';
+import * as m from '../core/managers.js';
 
 const router = Router();
 
-// GET /api/ai/status — 前端判断 AI 是否可用
+// GET /api/ai/status — 前端判断 AI 是否可用 + 当前模型摘要
 router.get('/status', (_req, res) => {
-  res.json({ success: true, data: { configured: aiConfigured() } });
+  const active = cfg.getActiveModel();
+  res.json({
+    success: true,
+    data: {
+      configured: aiConfigured(),
+      active: active?.id || null,
+      activeName: active?.name || null,
+      model: active?.model || null,
+    },
+  });
 });
 
-// POST /api/ai/extract — { entity: 'bug'|'requirement', project_id, text }
+// GET /api/ai/config — 列出模型（api_key 已脱敏）
+router.get('/config', (_req, res) => {
+  res.json({ success: true, data: { active: cfg.loadConfig().active, models: cfg.listModels() } });
+});
+
+// POST /api/ai/config — 保存模型配置（api_key 为 '***' 或空表示保留原值）
+router.post('/config', (req, res) => {
+  const body = req.body || {};
+  if (!Array.isArray(body.models)) return res.status(400).json({ success: false, errors: [{ field: 'models', message: 'models 必须是数组' }] });
+  const models = body.models.map((mm) => {
+    const existing = cfg.loadConfig().models.find((x) => x.id === mm.id);
+    return {
+      ...mm,
+      id: mm.id || `m${Date.now()}`,
+      name: String(mm.name || mm.id || '模型').slice(0, 64),
+      base_url: String(mm.base_url || '').trim().replace(/\/+$/, ''),
+      api_key: mm.api_key === '***' || mm.api_key === undefined ? (existing?.api_key || '') : String(mm.api_key || '').trim(),
+      model: String(mm.model || '').trim(),
+    };
+  });
+  const next = cfg.saveConfig({ active: body.active, models });
+  res.json({ success: true, data: { active: next.active, models: cfg.listModels() } });
+});
+
+// POST /api/ai/config/active — 切换当前模型
+router.post('/config/active', (req, res) => {
+  const r = cfg.setActive(req.body?.id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// POST /api/ai/extract — { entity: 'bug'|'requirement'|'plan', project_id, text }
 router.post('/extract', async (req, res) => {
   const { entity, project_id, text } = req.body || {};
   if (!entity || !['bug', 'requirement', 'plan'].includes(entity)) {
@@ -24,6 +66,44 @@ router.post('/extract', async (req, res) => {
       : entity === 'plan'
         ? await extractPlan({ projectId: project_id, text })
         : await extractRequirement({ projectId: project_id, text });
+    if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
+    res.json({ success: true, data: r.data });
+  } catch (e) {
+    res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
+  }
+});
+
+// POST /api/ai/opinion — { entity, id, project_id, instruction }
+router.post('/opinion', async (req, res) => {
+  const { entity, id, project_id, instruction } = req.body || {};
+  if (!entity || !['bug', 'plan', 'requirement'].includes(entity)) {
+    return res.status(400).json({ success: false, errors: [{ field: 'entity', message: 'entity 只能是 bug / plan / requirement' }] });
+  }
+  if (!id) return res.status(400).json({ success: false, errors: [{ field: 'id', message: 'id 必填' }] });
+  let record;
+  try {
+    if (entity === 'bug') record = m.getBug(id, project_id)?.data;
+    else if (entity === 'plan') record = m.getPlan(id, project_id)?.data;
+    else record = m.getRequirement(id, project_id)?.data;
+  } catch { record = null; }
+  if (!record) return res.status(404).json({ success: false, errors: [{ field: 'id', message: '记录不存在' }] });
+  try {
+    const r = await generateOpinion({ entity, record, instruction: String(instruction || '') });
+    if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
+    res.json({ success: true, data: { opinion: r.data?.opinion || '' } });
+  } catch (e) {
+    res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
+  }
+});
+
+// POST /api/ai/plan-draft — { project_id, bug_id, instruction } → AI 基于 Bug 生成计划草稿
+router.post('/plan-draft', async (req, res) => {
+  const { project_id, bug_id, instruction } = req.body || {};
+  if (!bug_id) return res.status(400).json({ success: false, errors: [{ field: 'bug_id', message: 'bug_id 必填' }] });
+  const record = m.getBug(bug_id, project_id)?.data;
+  if (!record) return res.status(404).json({ success: false, errors: [{ field: 'bug_id', message: 'Bug 不存在' }] });
+  try {
+    const r = await generatePlanDraft({ record, instruction: String(instruction || '') });
     if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
     res.json({ success: true, data: r.data });
   } catch (e) {

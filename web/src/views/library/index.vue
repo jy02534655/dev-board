@@ -189,7 +189,7 @@
       </el-tabs>
     </div>
 
-    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" />
+    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
     <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" @extracted="onReqAiExtracted" />
   </div>
@@ -338,6 +338,12 @@ const openDocEdit = async (row) => {
 };
 
 const openAdd = () => { editRef.value?.show(tab.value, null); };
+
+// 需求详情里的「编辑」：打开编辑弹窗（修改数据 / 调整状态）
+const onDetailEditReq = (req) => {
+  detailRef.value?.hideDialog();
+  editRef.value?.show('requirement', req);
+};
 
 // AI 快速录入需求
 const onReqAiExtracted = async ({ data }) => {

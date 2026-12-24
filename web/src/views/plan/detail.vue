@@ -5,6 +5,7 @@
       <div class="detail-actions">
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
+        <el-button v-if="plan" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -168,6 +169,8 @@
       </div>
     </template>
   </el-dialog>
+
+    <AiOpinion ref="opinionRef" entity="plan" :id="plan?.id || ''" :project-id="plan?.project_id || ''" />
 </template>
 
 <script setup>
@@ -181,12 +184,14 @@ import { ajaxBack } from '@/utils/request';
 import { removePlan } from '@/api/plan';
 import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
+import AiOpinion from '@/components/AiOpinion.vue';
 
 const router = useRouter();
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['closed', 'edit']);
 
 const plan = ref(null);
+const opinionRef = ref(null);
 const planBugs = ref([]);
 const activeTab = ref('');
 const activeTcKey = ref('');

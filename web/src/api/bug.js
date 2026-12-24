@@ -52,3 +52,8 @@ export function setBugArchived(id, archived, projectId) {
 export function checkBug(id, projectId) {
   return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/check`, { project_id: projectId });
 }
+
+/** AI 意见落库 */
+export function saveBugAiOpinion(id, opinion, projectId) {
+  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/ai-opinion`, { opinion, project_id: projectId });
+}

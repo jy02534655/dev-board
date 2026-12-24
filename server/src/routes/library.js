@@ -86,6 +86,8 @@ requirementsRouter.put('/:key', handle((req) => lw.updateRequirement(req.params.
 requirementsRouter.post('/:key/archive', handle((req) => m.setRequirementArchived(req.params.key, req.body?.archived !== false, req.query.project_id)));
 // 人工核验：POST /api/requirements/:key/check
 requirementsRouter.post('/:key/check', handle((req) => m.verifyRequirement(req.params.key, req.query.project_id)));
+// AI 意见落库：POST /api/requirements/:key/ai-opinion { opinion }
+requirementsRouter.post('/:key/ai-opinion', handle((req) => m.setRequirementAiOpinion(req.params.key, req.body?.opinion, req.query.project_id)));
 // 删除：DELETE /api/requirements/:key
 requirementsRouter.delete('/:key', handle((req) => m.deleteRequirement(req.params.key, req.query.project_id)));
 

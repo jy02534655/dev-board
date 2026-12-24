@@ -9,6 +9,8 @@
           @click="onArchive"
         >{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
+        <el-button v-if="bug" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
+        <el-button v-if="bug" @click="openPlanDraft">{{ $t('ai.planDraft') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -109,6 +111,14 @@
         </el-collapse>
       </template>
 
+      <div v-if="bug.ai_opinion" class="detail-block ai-opinion-block">
+        <div class="detail-block__label">
+          {{ $t('ai.opinion') }}
+          <el-tag size="small" type="success" effect="plain">{{ $t('ai.saved') }}</el-tag>
+        </div>
+        <div class="detail-block__text">{{ bug.ai_opinion }}</div>
+      </div>
+
       <div class="verify-header">
         <span class="verify-title">{{ $t('bug.verify.title') }}</span>
         <el-button size="small" type="primary" plain @click="openVerify">{{ $t('bug.verify.action') }}</el-button>
@@ -187,6 +197,36 @@
       <el-button type="primary" :loading="verifySaving" @click="submitVerify">{{ $t('bug.verify.submit') }}</el-button>
     </template>
   </el-dialog>
+
+    <AiOpinion ref="opinionRef" entity="bug" :id="bug?.id || ''" :project-id="bug?.project_id || ''" />
+
+    <!-- AI 生成计划草稿：确认后建计划并关联本 Bug -->
+    <el-dialog v-model="planDraftVisible" :title="$t('ai.planDraftTitle')" width="680px" @close="resetPlanDraft">
+      <div class="ai-hint">{{ $t('ai.planDraftHint') }}</div>
+      <el-form label-width="90px" :model="planDraft">
+        <el-form-item :label="$t('ai.fields.title')">
+          <el-input v-model="planDraft.title" />
+        </el-form-item>
+        <el-form-item :label="$t('ai.fields.category')">
+          <el-input v-model="planDraft.category" />
+        </el-form-item>
+        <el-form-item :label="$t('ai.fields.priority')">
+          <el-select v-model="planDraft.priority" clearable>
+            <el-option v-for="p in ['P0', 'P1', 'P2', 'P3']" :key="p" :label="p" :value="p" />
+          </el-select>
+        </el-form-item>
+        <el-form-item :label="$t('ai.fields.summary')">
+          <el-input v-model="planDraft.summary" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item :label="$t('ai.fields.acceptance')">
+          <el-input v-model="planDraft.acceptance" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="planDraftVisible = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="planSaving" @click="confirmPlanDraft">{{ $t('ai.confirmCreate') }}</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <script setup>
@@ -196,15 +236,60 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
 import { ajaxBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
-import { verifyBug, removeBug, setBugArchived } from '@/api/bug';
+import { verifyBug, removeBug, setBugArchived, editBug } from '@/api/bug';
+import { addPlan } from '@/api/plan';
+import { getAiPlanDraft } from '@/api/ai';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
+import AiOpinion from '@/components/AiOpinion.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
 const emit = defineEmits(['updated', 'edit']);
 
 const bug = ref(null);
+const opinionRef = ref(null);
+
+// AI 生成计划草稿
+const planDraftVisible = ref(false);
+const planSaving = ref(false);
+const planDraft = reactive({ title: '', category: '', priority: '', summary: '', acceptance: '' });
+const openPlanDraft = async () => {
+  if (!bug.value) return;
+  Object.assign(planDraft, { title: '', category: '', priority: '', summary: '', acceptance: '' });
+  planDraftVisible.value = true;
+  try {
+    const data = await getAiPlanDraft({ project_id: bug.value.project_id, bug_id: bug.value.id });
+    Object.assign(planDraft, {
+      title: data?.title || bug.value.title || '',
+      category: data?.category || bug.value.type || '',
+      priority: data?.priority || '',
+      summary: data?.summary || '',
+      acceptance: data?.acceptance || '',
+    });
+  } catch { /* 错误已由 request 层提示 */ }
+};
+const resetPlanDraft = () => {
+  Object.assign(planDraft, { title: '', category: '', priority: '', summary: '', acceptance: '' });
+};
+const confirmPlanDraft = async () => {
+  if (!planDraft.title.trim()) return ElMessage.warning(t('ai.fields.title'));
+  planSaving.value = true;
+  try {
+    const created = await addPlan({
+      project_id: bug.value.project_id,
+      title: planDraft.title,
+      category: planDraft.category,
+      priority: planDraft.priority,
+      status: 'planning',
+      config: { summary: planDraft.summary, acceptance: planDraft.acceptance },
+    });
+    // 关联本 Bug 到新计划
+    if (created?.id) await editBug({ id: bug.value.id, project_id: bug.value.project_id, plan_id: created.id });
+    ElMessage.success(t('ai.planCreated'));
+    planDraftVisible.value = false;
+  } finally { planSaving.value = false; }
+};
 const attachments = ref([]);
 const attLoading = ref(false);
 const previewing = ref(null);
@@ -394,6 +479,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .detail-title { font-size: 17px; font-weight: 600; margin: 0 0 12px; color: var(--text-primary); line-height: 1.5; }
 .detail-focus { margin-bottom: 12px; }
 .detail-block { margin-top: 12px; }
+.ai-hint { font-size: 12px; color: var(--text-tertiary); margin-bottom: 12px; line-height: 1.6; }
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 220px; overflow-y: auto; }
 .raw-md { font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0; max-height: 320px; overflow-y: auto; color: var(--text-primary); font-family: inherit; }

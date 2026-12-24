@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS bug (
   raw_md        TEXT NOT NULL DEFAULT '',
   archived      INTEGER NOT NULL DEFAULT 0,
   verified_at   TEXT,
+  ai_opinion    TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL,
   updated_at    TEXT,
   client_request_id TEXT
@@ -180,6 +181,7 @@ CREATE TABLE IF NOT EXISTS requirement (
   extra          TEXT NOT NULL DEFAULT '{}',
   archived       INTEGER NOT NULL DEFAULT 0,
   verified_at    TEXT,
+  ai_opinion     TEXT NOT NULL DEFAULT '',
   created_at     TEXT NOT NULL,
   updated_at     TEXT,
   client_request_id TEXT
@@ -219,7 +221,9 @@ function ensureSchema(db) {
   migrateLibraryClientRequestId(db);
   migrateBugRawMd(db);
   migrateBugArchiveVerify(db);
+  migrateBugAiOpinion(db);
   migrateRequirementArchiveVerify(db);
+  migrateRequirementAiOpinion(db);
   ensureRunIndexes(db);
   ensureApprovalTable(db);
 }
@@ -254,6 +258,16 @@ function migrateRequirementArchiveVerify(db) {
   const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
   if (!cols.includes('archived')) db.exec('ALTER TABLE requirement ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
   if (!cols.includes('verified_at')) db.exec('ALTER TABLE requirement ADD COLUMN verified_at TEXT');
+}
+
+// 迁移 bug / requirement：老库补 AI 意见列（AI 生成的意见落库，详情页可回显）
+function migrateBugAiOpinion(db) {
+  const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
+  if (!cols.includes('ai_opinion')) db.exec('ALTER TABLE bug ADD COLUMN ai_opinion TEXT NOT NULL DEFAULT \'\'');
+}
+function migrateRequirementAiOpinion(db) {
+  const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
+  if (!cols.includes('ai_opinion')) db.exec('ALTER TABLE requirement ADD COLUMN ai_opinion TEXT NOT NULL DEFAULT \'\'');
 }
 
 // MCP 高风险写操作的人工确认队列：AI 发起的 update/delete script 需在 Web 界面批准后才生效
