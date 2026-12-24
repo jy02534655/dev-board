@@ -26,6 +26,12 @@
         <el-descriptions-item v-if="bug.plan_id" :label="$t('bug.card.plan')">
           <el-link type="primary" @click="goToPlan(bug.plan_id)">{{ bug.plan_id }}</el-link>
         </el-descriptions-item>
+        <el-descriptions-item v-if="bug.linked_plan" :label="$t('bug.card.planStatus')">
+          <el-tag size="small" :type="planStatusType(bug.linked_plan.status)" effect="plain">
+            {{ $t('plan.status.' + bug.linked_plan.status) }}
+          </el-tag>
+          <el-link v-if="bug.linked_plan.title" type="primary" class="plan-title-link" @click="goToPlan(bug.linked_plan.id)">{{ bug.linked_plan.title }}</el-link>
+        </el-descriptions-item>
         <el-descriptions-item :label="$t('bug.created')">{{ formatTime(bug.created_at) }}</el-descriptions-item>
         <el-descriptions-item :label="$t('bug.updated')">{{ formatTime(bug.updated_at) }}</el-descriptions-item>
         <el-descriptions-item v-if="bug.source" :label="$t('bug.fields.source')" :span="2">{{ bug.source }}</el-descriptions-item>
@@ -197,6 +203,10 @@ const statusType = (s) => ({
   wont_fix: 'info', duplicate: 'info',
 }[s] || 'info');
 
+const planStatusType = (s) => ({
+  planning: 'info', in_progress: 'warning', done: 'success', archived: 'info',
+}[s] || 'info');
+
 const formatTime = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -345,6 +355,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 220px; overflow-y: auto; }
 .raw-md { font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0; max-height: 320px; overflow-y: auto; color: var(--text-primary); font-family: inherit; }
 .clickable-tag { cursor: pointer; margin: 2px 4px 2px 0; }
+.plan-title-link { margin-left: 8px; }
 .hint-block { font-size: 12px; color: var(--text-tertiary); margin: 8px 0 4px; }
 .verify-header { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
 .verify-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }

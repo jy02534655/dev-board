@@ -54,6 +54,13 @@
               <div class="plan-card__badges">
                 <el-tag v-if="row.priority" size="small" :type="priorityType(row.priority)" effect="dark">{{ row.priority }}</el-tag>
                 <el-tag v-if="row.category" size="small" type="info" effect="plain">{{ row.category }}</el-tag>
+                <el-tag
+                  v-if="transferredBugCount(row) > 0"
+                  size="small"
+                  type="warning"
+                  effect="dark"
+                  class="plan-card__transferred"
+                >{{ $t('plan.card.fromBug') }}{{ transferredBugCount(row) > 1 ? 'ￗ' + transferredBugCount(row) : '' }}</el-tag>
               </div>
             </div>
             <div class="plan-card__title" :title="row.title">{{ row.title }}</div>
@@ -285,6 +292,7 @@ const testCasesOf = (row) => row.test_case_count ?? (configOf(row).test_cases?.l
 const configsOf = (row) => row.config_count ?? (configOf(row).configs?.tables?.length || 0);
 const docsOf = (row) => row.doc_count ?? (Object.keys(configOf(row).docs || {}).length || 0);
 const linkedBugsOf = (row) => configOf(row).linked_bugs?.length || 0;
+const transferredBugCount = (row) => row.transferred_bug_count ?? 0;
 </script>
 
 <style scoped>
@@ -303,6 +311,7 @@ const linkedBugsOf = (row) => configOf(row).linked_bugs?.length || 0;
 .plan-card--highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light, rgba(64, 158, 255, 0.25)); }
 .plan-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .plan-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.plan-card__transferred { cursor: default; }
 .plan-card__id { font-size: 12px; color: var(--text-secondary); }
 .plan-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

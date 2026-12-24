@@ -86,6 +86,7 @@
       "plan": "Linked Plan",
       "noPlan": "None",
       "transferred": "Transferred",
+      "planStatus": "Plan Status",
       "noDesc": "No description",
       "steps": "Steps"
     }

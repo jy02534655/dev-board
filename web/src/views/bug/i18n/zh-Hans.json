@@ -86,6 +86,7 @@
       "plan": "关联计划",
       "noPlan": "无关联",
       "transferred": "转需求",
+      "planStatus": "需求状态",
       "noDesc": "暂无描述",
       "steps": "复现"
     }

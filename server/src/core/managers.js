@@ -66,7 +66,7 @@ function sortRows(rows) {
 const normalizePlan = (r) => (r ? { ...r, config: parseJson(r.config, {}) } : r);
 
 // 列表用的精简计划：config 只保留卡片展示需要的字段 + 各类计数（完整内容用 GET /plans/:id 取）
-function slimPlan(row) {
+function slimPlan(row, transferredBugCount = 0) {
   const p = normalizePlan(row);
   const c = (p.config && typeof p.config === 'object') ? p.config : {};
   return {
@@ -81,6 +81,7 @@ function slimPlan(row) {
     test_case_count: Array.isArray(c.test_cases) ? c.test_cases.length : 0,
     config_count: Array.isArray(c.configs?.tables) ? c.configs.tables.length : 0,
     doc_count: (c.docs && typeof c.docs === 'object' && !Array.isArray(c.docs)) ? Object.keys(c.docs).length : 0,
+    transferred_bug_count: transferredBugCount,
   };
 }
 const normalizeBug = (r) => (r ? {
@@ -214,8 +215,13 @@ export function listPlans({ projectId, q, category, status, priority, page, limi
     if (status) { where.push('status = ?'); params.push(status); }
     if (priority) { where.push('priority = ?'); params.push(priority); }
     applyQ(where, params, q, PLAN_SEARCH_COLS);
-    const part = pAll(entry, `SELECT * FROM plan WHERE ${where.join(' AND ')}`, params).map(slimPlan);
-    rows.push(...part);
+    const part = pAll(entry, `SELECT * FROM plan WHERE ${where.join(' AND ')}`, params);
+    // 统计各计划被转需求的 Bug 数（status='transferred' 且 plan_id 指向该计划）
+    const transferredCounts = {};
+    for (const r of pAll(entry, "SELECT plan_id, COUNT(*) c FROM bug WHERE status = 'transferred' AND plan_id IS NOT NULL GROUP BY plan_id")) {
+      transferredCounts[r.plan_id] = r.c;
+    }
+    rows.push(...part.map((row) => slimPlan(row, transferredCounts[row.id] || 0)));
   }
   return paginate(sortRows(rows), { page, limit });
 }
@@ -421,7 +427,13 @@ export function getBugStatusCounts({ projectId, planId, q, category, severity, f
 export function getBug(id, projectId) {
   const loc = locate('bug', id, projectId);
   if (loc.errors) return { errors: loc.errors };
-  return { data: normalizeBug(loc.row) };
+  const data = normalizeBug(loc.row);
+  // 转需求的 Bug 带上关联计划的状态/标题，供前端展示「需求是否完成」
+  if (data.plan_id) {
+    const plan = pGet(loc.entry, 'SELECT id, title, status FROM plan WHERE id = ?', [data.plan_id]);
+    if (plan) data.linked_plan = { id: plan.id, title: plan.title, status: plan.status };
+  }
+  return { data };
 }
 
 export function createBug(body) {
@@ -984,6 +996,20 @@ export function runScript(scriptId, options = {}) {
   }
   startJob(job);
   return { data: pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]) };
+}
+
+// 运行态势：供 /api/health 暴露当前运行中 / 排队中任务数（以 test_run 表为准）
+export function getRunStats() {
+  let running = 0;
+  let queued = 0;
+  for (const entry of listProjectDbs()) {
+    try {
+      const row = pGet(entry, "SELECT SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running, SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) AS queued FROM test_run WHERE status IN ('running', 'queued')");
+      running += Number(row?.running || 0);
+      queued += Number(row?.queued || 0);
+    } catch { /* 忽略单个项目异常 */ }
+  }
+  return { running, queued };
 }
 
 // 服务启动时把上次残留的 running / queued 记录置为 error（排队中的任务随进程退出而失效）

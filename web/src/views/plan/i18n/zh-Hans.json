@@ -47,7 +47,8 @@
       "noSummary": "暂无概述",
       "checklistCount": "进度记录",
       "testCasesCount": "测试用例",
-      "linkedBugs": "关联 Bug"
+      "linkedBugs": "关联 Bug",
+      "fromBug": "由 Bug 转需求"
     }
   }
 }

@@ -89,6 +89,21 @@
             <div class="bug-card__tags">
               <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
               <el-tag
+                v-if="row.status === 'transferred'"
+                size="small"
+                type="warning"
+                effect="dark"
+                class="bug-card__transferred"
+              >{{ $t('bug.card.transferred') }}</el-tag>
+              <el-tag
+                v-if="row.status === 'transferred' && row.linked_plan"
+                size="small"
+                :type="planStatusType(row.linked_plan.status)"
+                effect="plain"
+                class="clickable"
+                @click.stop="goToPlan(row.linked_plan.id)"
+              >{{ $t('bug.card.planStatus') }}：{{ $t('plan.status.' + row.linked_plan.status) }}</el-tag>
+              <el-tag
                 v-if="row.plan_id"
                 size="small"
                 type="warning"
@@ -277,6 +292,10 @@ const statusType = (s) => ({
   open: 'danger', in_progress: 'warning', fixed: 'success',
   verified: 'primary', closed: 'info', transferred: 'warning',
   wont_fix: 'info', duplicate: 'info',
+}[s] || 'info');
+
+const planStatusType = (s) => ({
+  planning: 'info', in_progress: 'warning', done: 'success', archived: 'info',
 }[s] || 'info');
 
 const cleanText = (s) => String(s || '')

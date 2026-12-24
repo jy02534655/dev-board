@@ -136,11 +136,14 @@
               v-for="bid in linkedBugIds"
               :key="bid"
               size="small"
-              type="warning"
-              effect="plain"
+              :type="isTransferredBug(bid) ? 'warning' : 'info'"
+              :effect="isTransferredBug(bid) ? 'dark' : 'plain'"
               class="clickable-tag"
               @click="goToBug(bid)"
-            >{{ bid }}</el-tag>
+            >
+              {{ bid }}
+              <span v-if="isTransferredBug(bid)" class="transferred-mark"> · {{ $t('plan.card.fromBug') }}</span>
+            </el-tag>
           </div>
         </el-tab-pane>
 
@@ -244,6 +247,12 @@ const linkedBugIds = computed(() => {
   for (const b of planBugs.value) set.add(b.id);
   return [...set];
 });
+
+// 转需求的 Bug（status='transferred' 且 plan_id 指向本计划）
+const transferredBugIds = computed(() => new Set(
+  planBugs.value.filter((b) => b.status === 'transferred').map((b) => b.id),
+));
+const isTransferredBug = (bid) => transferredBugIds.value.has(bid);
 
 // 标签页顺序（决定默认选中项）
 const tabs = computed(() => {
@@ -368,4 +377,5 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .config-table th, .config-table td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; line-height: 1.6; word-break: break-word; }
 .config-table th { background: var(--bg-secondary); color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
 .clickable-tag { cursor: pointer; }
+.transferred-mark { font-weight: 600; }
 </style>

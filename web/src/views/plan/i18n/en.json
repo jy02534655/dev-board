@@ -47,7 +47,8 @@
       "noSummary": "No summary",
       "checklistCount": "Checklist",
       "testCasesCount": "Test Cases",
-      "linkedBugs": "Linked Bugs"
+      "linkedBugs": "Linked Bugs",
+      "fromBug": "From Bug"
     }
   }
 }
