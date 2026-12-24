@@ -1,0 +1,22 @@
+{
+  "testrun": {
+    "title": "Test Runs",
+    "allProjects": "All Projects",
+    "script": "Script",
+    "bug": "Linked Bug",
+    "filter": {
+      "allStatuses": "All statuses"
+    },
+    "status": {
+      "running": "Running",
+      "passed": "Passed",
+      "failed": "Failed",
+      "error": "Error"
+    },
+    "exitCode": "Exit Code",
+    "started": "Started",
+    "finished": "Finished",
+    "output": "Output",
+    "outputTitle": "Execution Output"
+  }
+}

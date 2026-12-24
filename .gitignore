@@ -1,0 +1,11 @@
+node_modules/
+dist/
+server/data/*.db*
+server/data/backup/
+.temp/
+.workbuddy-ai/
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

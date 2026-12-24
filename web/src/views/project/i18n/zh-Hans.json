@@ -1,0 +1,19 @@
+{
+  "project": {
+    "title": "项目管理",
+    "empty": "暂无项目",
+    "emptyHint": "先创建一个项目，再管理它的计划、Bug 和测试脚本",
+    "name": "项目名称",
+    "nameRequired": "请输入项目名称",
+    "path": "项目路径",
+    "pathRequired": "请输入项目路径",
+    "created": "创建时间",
+    "addTitle": "新增项目",
+    "editTitle": "编辑项目",
+    "card": {
+      "plans": "计划",
+      "bugs": "Bug",
+      "scripts": "脚本"
+    }
+  }
+}

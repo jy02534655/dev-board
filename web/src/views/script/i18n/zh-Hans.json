@@ -1,0 +1,44 @@
+{
+  "script": {
+    "title": "测试脚本",
+    "allProjects": "全部项目",
+    "name": "脚本名称",
+    "nameRequired": "请输入脚本名称",
+    "typeRequired": "请选择类型",
+    "type": {
+      "unit": "单元测试",
+      "e2e": "端到端",
+      "human-sim": "仿真人",
+      "audit": "审计",
+      "other": "其他"
+    },
+    "project": "项目",
+    "projectRequired": "请选择项目",
+    "command": "调用命令",
+    "commandRequired": "请输入调用命令",
+    "commandPlaceholder": "例如：check_all.cmd --gut --test=xxx.gd",
+    "params": "参数（JSON）",
+    "paramsPlaceholder": "{\"test\": \"xxx.gd\"}",
+    "paramsInvalid": "参数不是合法 JSON",
+    "timeout": "超时（秒）",
+    "run": "执行",
+    "runConfirm": "确认执行脚本「{name}」？",
+    "runStarted": "已触发执行",
+    "link": "关联",
+    "linkTitle": "关联 Bug / 计划",
+    "linkSource": "关联对象",
+    "linkTarget": "选择目标",
+    "linkTargetPlaceholder": "选择 Bug 或计划",
+    "linkRelation": "关联类型",
+    "relation": {
+      "regression": "回归验证",
+      "verify": "验证修复",
+      "feature": "功能验证",
+      "other": "其他"
+    },
+    "existingLinks": "已有关联",
+    "addLink": "添加关联",
+    "addTitle": "注册脚本",
+    "editTitle": "编辑脚本"
+  }
+}

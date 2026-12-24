@@ -1,0 +1,73 @@
+{
+  "bug": {
+    "title": "Bug 管理",
+    "titleLabel": "标题",
+    "allProjects": "全部项目",
+    "severityLabel": "严重度",
+    "severity": {
+      "critical": "致命",
+      "high": "严重",
+      "normal": "一般",
+      "low": "轻微"
+    },
+    "status": {
+      "open": "待处理",
+      "in_progress": "处理中",
+      "fixed": "已修复",
+      "verified": "已验证",
+      "closed": "已关闭",
+      "transferred": "转需求",
+      "wont_fix": "不修",
+      "duplicate": "重复"
+    },
+    "focusBadge": "重点关注",
+    "filter": {
+      "searchPlaceholder": "搜索编号 / 标题 / 描述 / 代码位置",
+      "allCategories": "全部分类",
+      "allStatuses": "全部状态",
+      "allSeverities": "全部严重度",
+      "focusOnly": "仅看重点关注"
+    },
+    "fields": {
+      "type": "分类",
+      "typePlaceholder": "如：界面、战斗、地图",
+      "actual": "实际结果",
+      "expected": "预期结果",
+      "codeLocation": "代码位置",
+      "source": "来源",
+      "relatedBugs": "关联 Bug",
+      "relatedPlaceholder": "多个用逗号分隔，如 BUG-界面-028, BUG-界面-045",
+      "focus": "重点关注",
+      "focusReason": "关注原因",
+      "planPlaceholder": "选择关联计划",
+      "fixInfo": "修复信息",
+      "fixDate": "修复日期",
+      "commit": "提交",
+      "gateResult": "门禁结果"
+    },
+    "project": "项目",
+    "projectRequired": "请选择项目",
+    "selectProject": "请选择项目",
+    "titleRequired": "请输入标题",
+    "description": "描述",
+    "steps": "复现步骤",
+    "env": "环境",
+    "created": "创建时间",
+    "detail": "详情",
+    "detailTitle": "Bug 详情",
+    "attachments": "附件",
+    "noAttachments": "暂无附件",
+    "preview": "预览",
+    "download": "下载",
+    "upload": "上传附件",
+    "addTitle": "新增 Bug",
+    "editTitle": "编辑 Bug",
+    "card": {
+      "plan": "关联计划",
+      "noPlan": "无关联",
+      "transferred": "转需求",
+      "noDesc": "暂无描述",
+      "steps": "复现"
+    }
+  }
+}

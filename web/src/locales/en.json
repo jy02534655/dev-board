@@ -1,0 +1,39 @@
+{
+  "nav": {
+    "projects": "Projects",
+    "plans": "Plans",
+    "bugs": "Bugs",
+    "scripts": "Test Scripts",
+    "testRuns": "Test Runs"
+  },
+  "common": {
+    "add": "Add",
+    "edit": "Edit",
+    "delete": "Delete",
+    "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "OK",
+    "search": "Search",
+    "reset": "Reset",
+    "refresh": "Refresh",
+    "actions": "Actions",
+    "id": "ID",
+    "name": "Name",
+    "status": "Status",
+    "type": "Type",
+    "loading": "Loading...",
+    "empty": "No data",
+    "yes": "Yes",
+    "no": "No",
+    "confirm_delete": "Confirm Delete"
+  },
+  "file": {
+    "syntaxOk": "Syntax OK"
+  },
+  "message": {
+    "saveSuccess": "Saved",
+    "deleteSuccess": "Deleted",
+    "networkError": "Network error, please retry",
+    "fieldError": "Submit failed, please check the form"
+  }
+}

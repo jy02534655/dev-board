@@ -1,0 +1,19 @@
+{
+  "project": {
+    "title": "Projects",
+    "empty": "No projects",
+    "emptyHint": "Create a project first, then manage its plans, bugs and test scripts",
+    "name": "Project Name",
+    "nameRequired": "Project name is required",
+    "path": "Project Path",
+    "pathRequired": "Project path is required",
+    "created": "Created",
+    "addTitle": "Add Project",
+    "editTitle": "Edit Project",
+    "card": {
+      "plans": "Plans",
+      "bugs": "Bugs",
+      "scripts": "Scripts"
+    }
+  }
+}

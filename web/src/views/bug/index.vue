@@ -1,0 +1,242 @@
+<!-- index.vue — Bug 管理（卡片式 + 模糊搜索 / 分类 / 状态 / 严重度 / 重点关注筛选） -->
+<template>
+  <div class="page-view">
+    <div class="page-section">
+      <div class="section-header">
+        <span class="section-title">{{ $t('bug.title') }}</span>
+        <span class="section-count">{{ dataStore.proxy.total }}</span>
+      </div>
+      <div class="section-actions">
+        <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
+          <el-icon><Plus /></el-icon>{{ $t('common.add') }}
+        </el-button>
+      </div>
+
+      <div class="filter-bar">
+        <el-input
+          v-model="filters.q"
+          clearable
+          class="filter-bar__search"
+          :placeholder="$t('bug.filter.searchPlaceholder')"
+          @keyup.enter="search"
+          @clear="search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-select v-model="filters.category" clearable class="filter-bar__select" :placeholder="$t('bug.filter.allCategories')" @change="search">
+          <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
+        </el-select>
+        <el-select v-model="filters.status" clearable class="filter-bar__select" :placeholder="$t('bug.filter.allStatuses')" @change="search">
+          <el-option v-for="s in statuses" :key="s" :label="$t('bug.status.' + s)" :value="s" />
+        </el-select>
+        <el-select v-model="filters.severity" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('bug.filter.allSeverities')" @change="search">
+          <el-option v-for="s in severities" :key="s" :label="$t('bug.severity.' + s)" :value="s" />
+        </el-select>
+        <el-checkbox v-model="filters.focusOnly" @change="search">{{ $t('bug.filter.focusOnly') }}</el-checkbox>
+        <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
+        <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+      </div>
+
+      <div v-loading="dataStore.isLoading">
+        <BrandEmpty v-if="dataStore.data.length === 0 && !dataStore.isLoading" :text="$t('bug.title')" :hint="$t('bug.card.noDesc')" />
+
+        <div v-else class="card-grid">
+          <el-card
+            v-for="row in dataStore.data"
+            :key="row.id"
+            shadow="hover"
+            class="bug-card"
+            :class="{ 'bug-card--focus': row.focus }"
+            @click="openDetail(row)"
+          >
+            <div class="bug-card__header">
+              <span class="bug-card__id mono">{{ row.id }}</span>
+              <div class="bug-card__badges">
+                <el-tag v-if="row.focus" size="small" type="danger" effect="dark">{{ $t('bug.focusBadge') }}</el-tag>
+                <el-tag v-if="row.type" size="small" type="info" effect="plain">{{ row.type }}</el-tag>
+                <el-tag size="small" :class="'tag-' + row.severity" effect="plain">{{ $t('bug.severity.' + row.severity) }}</el-tag>
+              </div>
+            </div>
+            <div class="bug-card__title" :title="row.title">{{ row.title }}</div>
+
+            <div v-if="snippetOf(row)" class="bug-card__desc">{{ snippetOf(row) }}</div>
+
+            <div class="bug-card__tags">
+              <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
+              <el-tag
+                v-if="row.plan_id"
+                size="small"
+                type="warning"
+                effect="plain"
+                class="clickable"
+                @click.stop="goToPlan(row.plan_id)"
+              >{{ $t('bug.card.plan') }} → {{ row.plan_id }}</el-tag>
+            </div>
+
+            <div class="bug-card__footer">
+              <span class="bug-card__date">{{ formatTime(row.created_at) }}</span>
+              <div class="bug-card__actions" @click.stop>
+                <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
+                <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
+              </div>
+            </div>
+          </el-card>
+        </div>
+      </div>
+
+      <div v-if="dataStore.proxy.total > 0" class="pager">
+        <el-pagination
+          v-model:current-page="dataStore.proxy.page"
+          v-model:page-size="dataStore.proxy.pageSize"
+          :total="dataStore.proxy.total"
+          :page-sizes="dataStore.pageSizes"
+          layout="total, sizes, prev, pager, next, jumper"
+          background
+          @current-change="dataStore.loadPage"
+          @size-change="dataStore.loadPageSize"
+        />
+      </div>
+    </div>
+
+    <BugEdit ref="dialogRef" @submitSuccess="search" />
+    <BugDetail ref="detailRef" />
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import { ElMessageBox, ElMessage } from 'element-plus';
+import { Plus, Search } from '@element-plus/icons-vue';
+import { compositionTableData } from '@/composition/table/Data';
+import { getBugList, removeBug, getBugCategories } from '@/api/bug';
+import { compositionDialogContainer } from '@/composition/dialog/Container';
+import { useProjectStore } from '@/composition/projectStore';
+import BugEdit from './edit.vue';
+import BugDetail from './detail.vue';
+import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+
+const { t } = useI18n({ useScope: 'global' });
+const route = useRoute();
+const router = useRouter();
+const dialogCtrl = compositionDialogContainer();
+const { currentProjectId } = useProjectStore();
+
+const severities = ['critical', 'high', 'normal', 'low'];
+const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
+
+const categories = ref([]);
+const filters = reactive({
+  q: route.query.q ? String(route.query.q) : '',
+  category: '',
+  status: '',
+  severity: '',
+  focusOnly: false,
+});
+
+// 每次加载都自动带上当前项目 id（刷新/分页/重新查询都不会丢项目过滤）
+const dataStore = compositionTableData({
+  requestFun: getBugList,
+  defaultParams: {},
+  transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+  // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
+  pageSize: 24,
+  pageSizes: [12, 24, 36, 48, 60, 96],
+  pageSizeKey: 'bugs',
+});
+
+const buildParams = () => ({
+  q: filters.q ? filters.q.trim() : undefined,
+  category: filters.category || undefined,
+  status: filters.status || undefined,
+  severity: filters.severity || undefined,
+  focus: filters.focusOnly ? true : undefined,
+});
+
+const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const resetFilters = () => {
+  filters.q = ''; filters.category = ''; filters.status = ''; filters.severity = ''; filters.focusOnly = false;
+  search();
+};
+
+const loadCategories = async (pid) => {
+  if (!pid) { categories.value = []; return; }
+  try { categories.value = await getBugCategories(pid); } catch { categories.value = []; }
+};
+
+watch(currentProjectId, (id) => {
+  if (!id) return;
+  loadCategories(id);
+  search();
+}, { immediate: true });
+
+watch(() => route.query.q, (q) => {
+  if (q === undefined) return;
+  filters.q = String(q || '');
+  search();
+});
+
+const dialogRef = ref(null);
+const detailRef = ref(null);
+
+const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
+const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
+
+const onRemove = (row) => {
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + row.title + '"?', t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removeBug(row.id, row.project_id);
+      ElMessage.success(t('message.deleteSuccess'));
+      dataStore.refresh({ state: 2 });
+    }).catch(() => {});
+};
+
+const statusType = (s) => ({
+  open: 'danger', in_progress: 'warning', fixed: 'success',
+  verified: 'primary', closed: 'info', transferred: 'warning',
+  wont_fix: 'info', duplicate: 'info',
+}[s] || 'info');
+
+const cleanText = (s) => String(s || '')
+  .replace(/\[meta\][\s\S]*$/, '')
+  .replace(/[#>*`]/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+const snippetOf = (row) => {
+  const text = cleanText(row.description) || cleanText(row.actual) || cleanText(row.expected) || cleanText(row.steps);
+  return text.length > 120 ? text.slice(0, 120) + '…' : text;
+};
+
+const formatTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+</script>
+
+<style scoped>
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 14px 16px; margin-bottom: 14px;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.filter-bar__search { width: 340px; }
+.filter-bar__select { width: 170px; }
+.filter-bar__select--sm { width: 140px; }
+.bug-card { cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s; }
+.bug-card:hover { box-shadow: var(--shadow-md); }
+.bug-card--focus { border-left: 3px solid var(--danger); }
+.bug-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.bug-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.bug-card__id { font-size: 12px; color: var(--text-secondary); }
+.bug-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bug-card__desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bug-card__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.clickable { cursor: pointer; }
+.bug-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bug-card__date { font-size: 12px; color: var(--text-tertiary); }
+.bug-card__actions { display: flex; gap: 4px; }
+</style>

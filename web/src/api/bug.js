@@ -1,0 +1,34 @@
+/**
+ * Bug 管理相关 API
+ */
+import { ajaxBack, ajaxBackRaw, ajaxPostBack, ajaxPutBack, ajaxDeleteBack } from '@/utils/request';
+
+/** 获取 Bug 列表（分页；不传 page/limit 返回全部） */
+export function getBugList(params = {}) {
+  return ajaxBackRaw('/bugs', params);
+}
+
+/** 获取单个 Bug */
+export function getBug(id, projectId) {
+  return ajaxBack(`/bugs/${encodeURIComponent(id)}`, { project_id: projectId });
+}
+
+/** 获取 Bug 分类清单（type 去重，供筛选下拉） */
+export function getBugCategories(projectId) {
+  return ajaxBack('/bugs/categories', { project_id: projectId });
+}
+
+/** 新增 Bug */
+export function addBug(data) {
+  return ajaxPostBack('/bugs', data);
+}
+
+/** 更新 Bug */
+export function editBug(data) {
+  return ajaxPutBack(`/bugs/${encodeURIComponent(data.id)}`, data);
+}
+
+/** 删除 Bug（需传 project_id 定位项目库） */
+export function removeBug(id, projectId) {
+  return ajaxDeleteBack(`/bugs/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
+}

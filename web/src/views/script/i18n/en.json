@@ -1,0 +1,44 @@
+{
+  "script": {
+    "title": "Test Scripts",
+    "allProjects": "All Projects",
+    "name": "Script Name",
+    "nameRequired": "Script name is required",
+    "typeRequired": "Select a type",
+    "type": {
+      "unit": "Unit Test",
+      "e2e": "E2E",
+      "human-sim": "Human Sim",
+      "audit": "Audit",
+      "other": "Other"
+    },
+    "project": "Project",
+    "projectRequired": "Select a project",
+    "command": "Command",
+    "commandRequired": "Command is required",
+    "commandPlaceholder": "e.g. check_all.cmd --gut --test=xxx.gd",
+    "params": "Params (JSON)",
+    "paramsPlaceholder": "{\"test\": \"xxx.gd\"}",
+    "paramsInvalid": "Invalid JSON",
+    "timeout": "Timeout (s)",
+    "run": "Run",
+    "runConfirm": "Run script \"{name}\"?",
+    "runStarted": "Execution triggered",
+    "link": "Link",
+    "linkTitle": "Link Bug / Plan",
+    "linkSource": "Source",
+    "linkTarget": "Select target",
+    "linkTargetPlaceholder": "Select a bug or plan",
+    "linkRelation": "Relation",
+    "relation": {
+      "regression": "Regression",
+      "verify": "Verify Fix",
+      "feature": "Feature Check",
+      "other": "Other"
+    },
+    "existingLinks": "Existing Links",
+    "addLink": "Add Link",
+    "addTitle": "Register Script",
+    "editTitle": "Edit Script"
+  }
+}

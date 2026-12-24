@@ -1,0 +1,160 @@
+<!-- edit.vue — 计划新增/编辑（基础信息 + 动态字段配置） -->
+<template>
+  <el-dialog
+    v-model="isShow"
+    :title="isEdit ? $t('plan.editTitle') : $t('plan.addTitle')"
+    width="680px"
+    :close-on-click-modal="false"
+    @close="resetForm"
+  >
+    <el-form ref="formRef" :model="form" label-width="90px">
+      <el-form-item :label="$t('plan.project')" prop="project_id" :rules="[{ required: true, message: $t('plan.projectRequired'), trigger: 'change' }]">
+        <el-select v-model="form.project_id" :placeholder="$t('plan.selectProject')" filterable>
+          <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="$t('plan.titleLabel')" prop="title" :rules="[{ required: true, message: $t('plan.titleRequired'), trigger: 'blur' }]">
+        <el-input v-model="form.title" />
+      </el-form-item>
+      <el-row :gutter="12">
+        <el-col :span="8">
+          <el-form-item :label="$t('plan.fields.category')">
+            <el-input v-model="form.category" :placeholder="$t('plan.fields.categoryPlaceholder')" />
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item :label="$t('plan.fields.priority')">
+            <el-select v-model="form.priority" clearable style="width:100%" :placeholder="$t('plan.fields.priorityPlaceholder')">
+              <el-option v-for="p in priorities" :key="p" :label="p" :value="p" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="8">
+          <el-form-item :label="$t('common.status')">
+            <el-select v-model="form.status" style="width:100%">
+              <el-option v-for="s in statuses" :key="s" :label="$t('plan.status.' + s)" :value="s" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+      </el-row>
+      <el-form-item :label="$t('plan.fields.summary')">
+        <el-input v-model="form.summary" type="textarea" :rows="2" :placeholder="$t('plan.fields.summaryPlaceholder')" />
+      </el-form-item>
+      <el-form-item :label="$t('plan.acceptance')">
+        <el-input v-model="form.acceptance" type="textarea" :rows="2" />
+      </el-form-item>
+
+      <el-divider content-position="left">{{ $t('plan.dynamicFields') }}</el-divider>
+      <div v-for="(f, idx) in form.fields" :key="idx" class="field-row" style="margin-bottom:10px">
+        <el-input v-model="f.name" size="small" style="width:160px" :placeholder="$t('plan.fieldName')" />
+        <el-select v-model="f.type" size="small" style="width:110px">
+          <el-option label="文本" value="text" />
+          <el-option label="数字" value="number" />
+          <el-option label="开关" value="boolean" />
+        </el-select>
+        <el-input v-if="f.type === 'text'" v-model="f.value" size="small" style="width:180px" />
+        <el-input-number v-else-if="f.type === 'number'" v-model="f.value" size="small" style="width:150px" />
+        <el-switch v-else v-model="f.value" />
+        <el-button size="small" type="danger" link @click="removeField(idx)"><el-icon><Delete /></el-icon></el-button>
+      </div>
+      <el-button size="small" type="primary" plain @click="addField"><el-icon><Plus /></el-icon>{{ $t('plan.addField') }}</el-button>
+    </el-form>
+    <template #footer>
+      <el-button @click="hideDialog">{{ $t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="saving" @click="onSubmit">{{ $t('common.save') }}</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { ElMessage } from 'element-plus';
+import { Plus, Delete } from '@element-plus/icons-vue';
+import { ajaxPostBack, ajaxPutBack } from '@/utils/request';
+import { compositionDialogForm } from '@/composition/dialog/Form';
+import { useProjectStore } from '@/composition/projectStore';
+
+const { t } = useI18n({ useScope: 'global' });
+const { projects, currentProjectId } = useProjectStore();
+
+const statuses = ['planning', 'in_progress', 'done', 'archived'];
+const priorities = ['P0', 'P1', 'P2', 'P3'];
+
+const parseConfig = (c) => {
+  if (!c) return {};
+  if (typeof c === 'object') return c;
+  try { return JSON.parse(c); } catch { return {}; }
+};
+
+const emptyForm = () => ({
+  id: undefined,
+  project_id: currentProjectId.value || projects.value[0]?.id || null,
+  title: '',
+  category: '',
+  priority: '',
+  status: 'planning',
+  summary: '',
+  acceptance: '',
+  fields: [],
+});
+
+const form = ref(emptyForm());
+const saving = ref(false);
+
+const {
+  isEdit, isShow, showDialog, hideDialog, showDialogByData,
+  submitDialogForm, resetForm,
+} = compositionDialogForm({
+  addFun: async (data) => { await ajaxPostBack('/plans', data); },
+  editFun: async (data) => { await ajaxPutBack(`/plans/${data.id}`, data); },
+  initfun: async ({ data }) => {
+    if (data) {
+      const cfg = parseConfig(data.config);
+      form.value = {
+        id: data.id,
+        project_id: data.project_id,
+        title: data.title || '',
+        category: data.category || '',
+        priority: data.priority || '',
+        status: data.status || 'planning',
+        summary: cfg.summary || '',
+        acceptance: cfg.acceptance || '',
+        fields: (cfg.fields || []).map((f) => ({ ...f })),
+      };
+    } else {
+      form.value = emptyForm();
+    }
+  },
+});
+
+const addField = () => { form.value.fields.push({ name: '', type: 'text', value: '' }); };
+const removeField = (idx) => { form.value.fields.splice(idx, 1); };
+
+const onSubmit = async () => {
+  saving.value = true;
+  try {
+    const payload = {
+      id: form.value.id,
+      project_id: form.value.project_id,
+      title: form.value.title,
+      category: form.value.category,
+      priority: form.value.priority,
+      status: form.value.status,
+      // 只提交这几个 config 字段，后端会与已有 config 浅合并（checklist/test_cases/linked_bugs 不丢）
+      config: {
+        summary: form.value.summary,
+        acceptance: form.value.acceptance,
+        fields: form.value.fields,
+      },
+    };
+    if (!payload.id) delete payload.id;
+    await submitDialogForm(payload);
+    ElMessage.success(t('message.saveSuccess'));
+  } finally {
+    saving.value = false;
+  }
+};
+
+defineExpose({ showDialog, hideDialog, showDialogByData });
+</script>

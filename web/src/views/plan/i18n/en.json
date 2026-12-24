@@ -1,0 +1,51 @@
+{
+  "plan": {
+    "title": "Plans",
+    "titleLabel": "Plan Title",
+    "allProjects": "All Projects",
+    "project": "Project",
+    "projectRequired": "Select a project",
+    "selectProject": "Select project",
+    "titleRequired": "Plan title is required",
+    "status": {
+      "planning": "Planning",
+      "in_progress": "In Progress",
+      "done": "Done",
+      "archived": "Archived"
+    },
+    "fields": {
+      "category": "Category",
+      "categoryPlaceholder": "e.g. Map, UI, Combat",
+      "priority": "Priority",
+      "priorityPlaceholder": "Select priority",
+      "summary": "Summary",
+      "summaryPlaceholder": "One sentence about what this plan does"
+    },
+    "filter": {
+      "searchPlaceholder": "Search ID / title / category / content",
+      "allCategories": "All categories",
+      "allStatuses": "All statuses",
+      "allPriorities": "All priorities"
+    },
+    "acceptance": "Acceptance",
+    "dynamicFields": "Dynamic Fields",
+    "fieldName": "Field Name",
+    "addField": "Add Field",
+    "noFields": "No dynamic fields on this plan",
+    "created": "Created",
+    "detail": "Detail",
+    "detailTitle": "Plan Detail",
+    "addTitle": "Add Plan",
+    "editTitle": "Edit Plan",
+    "configTab": "Config",
+    "docsTab": "Docs",
+    "tcNoDetail": "No detail available (the source doc only lists the ID)",
+    "card": {
+      "summary": "Summary",
+      "noSummary": "No summary",
+      "checklistCount": "Checklist",
+      "testCasesCount": "Test Cases",
+      "linkedBugs": "Linked Bugs"
+    }
+  }
+}

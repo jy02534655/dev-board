@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="light" style="transition: background-color .2s, color .2s">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>dev-board · 计划与 Bug 管理</title>
+    <style>
+      /* 多主题基础样式（迁移自 codewhale-tool） */
+      :root,
+      [data-theme="light"] {
+        --bg-primary: #faf8f5; --bg-secondary: #f2efe9; --bg-tertiary: #e8e4dc; --bg-card: #ffffff;
+        --border: #dbd7d0; --text-primary: #1f2328; --text-secondary: #6b6f76; --accent: #0d5c75;
+        --accent-hover: #094a5e; --success: #1a7f37; --danger: #cf222e; --warning: #9a6700;
+        --radius: 6px; --shadow-sm: 0 1px 3px rgba(0,0,0,0.06); --shadow-xs: 0 1px 2px rgba(0,0,0,0.04);
+        --radius-sm: 4px; --radius-md: 6px; --log-bg: #1e1e1e; --log-color: #d4d4d4;
+        --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+        --text-tertiary: #6b7280; --text-disabled: #b0b0b0; --text-placeholder: #9ca3af;
+        --shadow-md: 0 4px 6px rgba(0,0,0,0.07); --shadow-lg: 0 10px 15px rgba(0,0,0,0.1);
+        --radius-lg: 8px; --radius-xl: 12px;
+        --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 15px;
+        --text-lg: 16px; --text-xl: 18px; --text-2xl: 20px;
+        --leading-tight: 1.25; --leading-normal: 1.5; --leading-relaxed: 1.6;
+        --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --font-body: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
+      }
+      [data-theme="sage"] {
+        --bg-primary: #f5f7f3; --bg-secondary: #edf0e8; --bg-tertiary: #e3e7dc; --bg-card: #ffffff;
+        --border: #d5dbcc; --text-primary: #1f2328; --text-secondary: #5d6b5a; --accent: #2d8a4e;
+        --accent-hover: #23703e; --radius: 8px; --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+      }
+      [data-theme="ocean"] {
+        --bg-primary: #f4f6fa; --bg-secondary: #eceff5; --bg-tertiary: #e2e6ef; --bg-card: #ffffff;
+        --border: #d4d8e0; --text-primary: #1f2328; --text-secondary: #5d6a7a; --accent: #1a73e8;
+        --accent-hover: #1457b3; --radius: 6px;
+      }
+      [data-theme="dark"] {
+        --bg-primary: #0d1117; --bg-secondary: #161b22; --bg-tertiary: #21262d; --bg-card: #1c2128;
+        --border: #30363d; --text-primary: #e6edf3; --text-secondary: #8b949e; --accent: #58a6ff;
+        --accent-hover: #79c0ff; --success: #3fb950; --danger: #f85149; --warning: #d29922;
+        --radius: 6px; --log-bg: #0d1117; --log-color: #e6edf3;
+        --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+        --text-tertiary: #9eabb8; --text-disabled: #484f58; --text-placeholder: #b0b8c1;
+        --shadow-xs: 0 1px 2px rgba(0,0,0,0.2); --shadow-sm: 0 1px 3px rgba(0,0,0,0.3);
+        --shadow-md: 0 4px 6px rgba(0,0,0,0.4); --shadow-lg: 0 10px 15px rgba(0,0,0,0.5);
+        --radius-lg: 8px; --radius-xl: 12px;
+        --text-2xs: 11px; --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 15px;
+        --text-lg: 16px; --text-xl: 18px; --text-2xl: 20px;
+        --leading-tight: 1.25; --leading-normal: 1.5; --leading-relaxed: 1.6;
+        --el-bg-color: var(--bg-primary); --el-bg-color-overlay: var(--bg-card);
+        --el-border-color: var(--border); --el-border-color-light: var(--border);
+        --el-text-color-primary: var(--text-primary); --el-text-color-regular: var(--text-primary);
+        --el-text-color-secondary: var(--text-secondary);
+        --el-fill-color: var(--bg-secondary); --el-fill-color-light: var(--bg-tertiary);
+        --el-fill-color-blank: var(--bg-card); --el-bg-color-page: var(--bg-primary);
+        --el-color-primary-light-9: #1a2533; --el-color-primary-light-8: #1f3054;
+        --el-color-primary-light-7: #2a4373; --el-color-primary: var(--accent);
+        --el-color-success: #3fb950; --el-color-warning: #d29922; --el-color-danger: #f85149;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        font-family: var(--font-body); background: var(--bg-primary); color: var(--text-primary);
+        font-size: var(--text-base); line-height: var(--leading-normal);
+      }
+      [data-theme="dark"] .el-card { --el-card-bg-color: var(--bg-card); color: var(--text-primary); }
+      [data-theme="dark"] .el-card__body { color: var(--text-primary); }
+      [data-theme="dark"] .el-dialog { --el-dialog-bg-color: var(--bg-card); }
+      [data-theme="dark"] .el-tag.el-tag--info {
+        --el-tag-bg-color: var(--bg-tertiary); --el-tag-text-color: var(--text-secondary);
+        --el-tag-border-color: var(--border);
+      }
+      [data-theme="dark"] .el-alert--info { --el-alert-bg-color: var(--bg-tertiary); }
+      [data-theme="dark"] .el-button {
+        --el-button-bg-color: #21262d; --el-button-border-color: #30363d; --el-button-text-color: #c9d1d9;
+        --el-button-hover-bg-color: #2d333b; --el-button-hover-border-color: #3a4149;
+        --el-button-active-bg-color: #1c2128;
+      }
+      [data-theme="dark"] .el-button.is-plain {
+        --el-button-bg-color: transparent; --el-button-border-color: #30363d; --el-button-text-color: #c9d1d9;
+        --el-button-hover-bg-color: #21262d; --el-button-hover-border-color: #3a4149;
+      }
+      [data-theme="dark"] .el-button--primary {
+        --el-button-bg-color: #1a3055; --el-button-border-color: #1a3055; --el-button-text-color: #79c0ff;
+        --el-button-hover-bg-color: #1f3d6a; --el-button-hover-border-color: #1f3d6a;
+        --el-button-active-bg-color: #162849;
+      }
+      [data-theme="dark"] .el-button--primary.is-plain {
+        --el-button-bg-color: transparent; --el-button-border-color: #2a5090; --el-button-text-color: #58a6ff;
+        --el-button-hover-bg-color: #1a3055; --el-button-hover-border-color: #3a70b0;
+      }
+      [data-theme="dark"] .el-tag.el-tag--success {
+        --el-tag-bg-color: #1c3a28; --el-tag-text-color: #7ee787; --el-tag-border-color: #238636;
+      }
+      [data-theme="dark"] .el-tag.el-tag--primary {
+        --el-tag-bg-color: #1a2533; --el-tag-text-color: #79c0ff; --el-tag-border-color: #2a5090;
+      }
+      [data-theme="dark"] .el-tag.el-tag--warning {
+        --el-tag-bg-color: #2d2a14; --el-tag-text-color: #d29922; --el-tag-border-color: #5a4d1a;
+      }
+      [data-theme="dark"] .el-tag.el-tag--danger {
+        --el-tag-bg-color: #3d1a1a; --el-tag-text-color: #f87171; --el-tag-border-color: #8b1a1a;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

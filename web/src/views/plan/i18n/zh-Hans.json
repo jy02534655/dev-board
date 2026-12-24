@@ -1,0 +1,51 @@
+{
+  "plan": {
+    "title": "计划管理",
+    "titleLabel": "计划名称",
+    "allProjects": "全部项目",
+    "project": "项目",
+    "projectRequired": "请选择项目",
+    "selectProject": "请选择项目",
+    "titleRequired": "请输入计划名称",
+    "status": {
+      "planning": "规划中",
+      "in_progress": "进行中",
+      "done": "已完成",
+      "archived": "已归档"
+    },
+    "fields": {
+      "category": "分类",
+      "categoryPlaceholder": "如：地图、界面、战斗",
+      "priority": "优先级",
+      "priorityPlaceholder": "选择优先级",
+      "summary": "概述",
+      "summaryPlaceholder": "一句话说明这个计划要做什么"
+    },
+    "filter": {
+      "searchPlaceholder": "搜索编号 / 标题 / 分类 / 内容",
+      "allCategories": "全部分类",
+      "allStatuses": "全部状态",
+      "allPriorities": "全部优先级"
+    },
+    "acceptance": "验收标准",
+    "dynamicFields": "动态配置字段",
+    "fieldName": "字段名",
+    "addField": "添加字段",
+    "noFields": "该计划暂无动态字段",
+    "created": "创建时间",
+    "detail": "详情",
+    "detailTitle": "计划详情",
+    "addTitle": "新增计划",
+    "editTitle": "编辑计划",
+    "configTab": "配置",
+    "docsTab": "原始文档",
+    "tcNoDetail": "该用例暂无详情（源文档仅列出编号）",
+    "card": {
+      "summary": "概述",
+      "noSummary": "暂无概述",
+      "checklistCount": "进度记录",
+      "testCasesCount": "测试用例",
+      "linkedBugs": "关联 Bug"
+    }
+  }
+}

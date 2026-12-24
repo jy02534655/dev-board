@@ -1,0 +1,73 @@
+{
+  "bug": {
+    "title": "Bug Tracking",
+    "titleLabel": "Title",
+    "allProjects": "All Projects",
+    "severityLabel": "Severity",
+    "severity": {
+      "critical": "Critical",
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "status": {
+      "open": "Open",
+      "in_progress": "In Progress",
+      "fixed": "Fixed",
+      "verified": "Verified",
+      "closed": "Closed",
+      "transferred": "Transferred",
+      "wont_fix": "Won't Fix",
+      "duplicate": "Duplicate"
+    },
+    "focusBadge": "Focus",
+    "filter": {
+      "searchPlaceholder": "Search ID / title / description / code",
+      "allCategories": "All categories",
+      "allStatuses": "All statuses",
+      "allSeverities": "All severities",
+      "focusOnly": "Focus only"
+    },
+    "fields": {
+      "type": "Category",
+      "typePlaceholder": "e.g. UI, Combat, Map",
+      "actual": "Actual",
+      "expected": "Expected",
+      "codeLocation": "Code Location",
+      "source": "Source",
+      "relatedBugs": "Related Bugs",
+      "relatedPlaceholder": "Comma separated, e.g. BUG-UI-028, BUG-UI-045",
+      "focus": "Focus",
+      "focusReason": "Focus Reason",
+      "planPlaceholder": "Select a plan",
+      "fixInfo": "Fix Info",
+      "fixDate": "Fix Date",
+      "commit": "Commit",
+      "gateResult": "Gate Result"
+    },
+    "project": "Project",
+    "projectRequired": "Select a project",
+    "selectProject": "Select project",
+    "titleRequired": "Title is required",
+    "description": "Description",
+    "steps": "Steps to Reproduce",
+    "env": "Environment",
+    "created": "Created",
+    "detail": "Detail",
+    "detailTitle": "Bug Detail",
+    "attachments": "Attachments",
+    "noAttachments": "No attachments",
+    "preview": "Preview",
+    "download": "Download",
+    "upload": "Upload",
+    "addTitle": "Add Bug",
+    "editTitle": "Edit Bug",
+    "card": {
+      "plan": "Linked Plan",
+      "noPlan": "None",
+      "transferred": "Transferred",
+      "noDesc": "No description",
+      "steps": "Steps"
+    }
+  }
+}

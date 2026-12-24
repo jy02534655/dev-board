@@ -1,0 +1,17 @@
+import { createRouter, createWebHashHistory } from 'vue-router';
+
+const routes = [
+  { path: '/', redirect: '/projects' },
+  { path: '/projects', name: 'projects', component: () => import('@/views/project/index.vue'), meta: { title: '项目' } },
+  { path: '/plans', name: 'plans', component: () => import('@/views/plan/index.vue'), meta: { title: '计划' } },
+  { path: '/bugs', name: 'bugs', component: () => import('@/views/bug/index.vue'), meta: { title: 'Bug' } },
+  { path: '/scripts', name: 'scripts', component: () => import('@/views/script/index.vue'), meta: { title: '脚本' } },
+  { path: '/test-runs', name: 'test-runs', component: () => import('@/views/testrun/index.vue'), meta: { title: '测试记录' } },
+];
+
+const router = createRouter({
+  history: createWebHashHistory(),
+  routes,
+});
+
+export default router;

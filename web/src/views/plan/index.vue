@@ -1,0 +1,267 @@
+<!-- index.vue — 计划管理（卡片式 + 模糊搜索 / 分类 / 状态 / 优先级筛选） -->
+<template>
+  <div class="page-view">
+    <div class="page-section">
+      <div class="section-header">
+        <span class="section-title">{{ $t('plan.title') }}</span>
+        <span class="section-count">{{ dataStore.proxy.total }}</span>
+      </div>
+      <div class="section-actions">
+        <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
+          <el-icon><Plus /></el-icon>{{ $t('common.add') }}
+        </el-button>
+      </div>
+
+      <div class="filter-bar">
+        <el-input
+          v-model="filters.q"
+          clearable
+          class="filter-bar__search"
+          :placeholder="$t('plan.filter.searchPlaceholder')"
+          @keyup.enter="search"
+          @clear="search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-select v-model="filters.category" clearable class="filter-bar__select" :placeholder="$t('plan.filter.allCategories')" @change="search">
+          <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
+        </el-select>
+        <el-select v-model="filters.status" clearable class="filter-bar__select" :placeholder="$t('plan.filter.allStatuses')" @change="search">
+          <el-option v-for="s in statuses" :key="s" :label="$t('plan.status.' + s)" :value="s" />
+        </el-select>
+        <el-select v-model="filters.priority" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('plan.filter.allPriorities')" @change="search">
+          <el-option v-for="p in priorities" :key="p" :label="p" :value="p" />
+        </el-select>
+        <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
+        <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+      </div>
+
+      <div v-loading="dataStore.isLoading">
+        <BrandEmpty v-if="dataStore.data.length === 0 && !dataStore.isLoading" :text="$t('plan.title')" :hint="$t('plan.card.noSummary')" />
+
+        <div v-else class="card-grid">
+          <el-card
+            v-for="row in dataStore.data"
+            :key="row.id"
+            shadow="hover"
+            class="plan-card"
+            :class="{ 'plan-card--highlight': highlightId && row.id === highlightId }"
+            @click="openDetail(row)"
+          >
+            <div class="plan-card__header">
+              <span class="plan-card__id mono">{{ row.id }}</span>
+              <div class="plan-card__badges">
+                <el-tag v-if="row.priority" size="small" :type="priorityType(row.priority)" effect="dark">{{ row.priority }}</el-tag>
+                <el-tag v-if="row.category" size="small" type="info" effect="plain">{{ row.category }}</el-tag>
+              </div>
+            </div>
+            <div class="plan-card__title" :title="row.title">{{ row.title }}</div>
+
+            <div v-if="summaryOf(row)" class="plan-card__summary">{{ summaryOf(row) }}</div>
+
+            <div class="plan-card__meta">
+              <span v-if="checklistOf(row)">
+                <el-icon><Document /></el-icon>{{ $t('plan.card.checklistCount') }} {{ checklistOf(row) }}
+              </span>
+              <span v-if="testCasesOf(row)">
+                <el-icon><List /></el-icon>{{ $t('plan.card.testCasesCount') }} {{ testCasesOf(row) }}
+              </span>
+              <span v-if="configsOf(row)">
+                <el-icon><Setting /></el-icon>{{ $t('plan.configTab') }} {{ configsOf(row) }}
+              </span>
+              <span v-if="docsOf(row)">
+                <el-icon><Files /></el-icon>{{ $t('plan.docsTab') }} {{ docsOf(row) }}
+              </span>
+              <span v-if="linkedBugsOf(row)">
+                <el-icon><Warning /></el-icon>{{ $t('plan.card.linkedBugs') }} {{ linkedBugsOf(row) }}
+              </span>
+            </div>
+
+            <div class="plan-card__footer">
+              <el-tag size="small" :type="planStatusType(row.status)" effect="plain">{{ $t('plan.status.' + row.status) }}</el-tag>
+              <div class="plan-card__actions" @click.stop>
+                <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
+                <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
+              </div>
+            </div>
+          </el-card>
+        </div>
+      </div>
+
+      <div v-if="dataStore.proxy.total > 0" class="pager">
+        <el-pagination
+          v-model:current-page="dataStore.proxy.page"
+          v-model:page-size="dataStore.proxy.pageSize"
+          :total="dataStore.proxy.total"
+          :page-sizes="dataStore.pageSizes"
+          layout="total, sizes, prev, pager, next, jumper"
+          background
+          @current-change="dataStore.loadPage"
+          @size-change="dataStore.loadPageSize"
+        />
+      </div>
+    </div>
+
+    <PlanEdit ref="dialogRef" @submitSuccess="search" />
+    <PlanDetail ref="detailRef" @closed="clearFocusQuery" />
+  </div>
+</template>
+
+<script setup>
+import { ref, reactive, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
+import { ElMessageBox, ElMessage } from 'element-plus';
+import { Plus, Search, Document, List, Warning, Setting, Files } from '@element-plus/icons-vue';
+import { compositionTableData } from '@/composition/table/Data';
+import { getPlanList, getPlan, getPlanCategories, removePlan } from '@/api/plan';
+import { compositionDialogContainer } from '@/composition/dialog/Container';
+import { useProjectStore } from '@/composition/projectStore';
+import PlanEdit from './edit.vue';
+import PlanDetail from './detail.vue';
+import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+
+const { t } = useI18n({ useScope: 'global' });
+const route = useRoute();
+const router = useRouter();
+const dialogCtrl = compositionDialogContainer();
+const { currentProjectId } = useProjectStore();
+
+const statuses = ['planning', 'in_progress', 'done', 'archived'];
+const priorities = ['P0', 'P1', 'P2', 'P3'];
+
+const categories = ref([]);
+const filters = reactive({
+  q: '',
+  category: '',
+  status: '',
+  priority: '',
+});
+
+// 每次加载自动带上当前项目 id（分页/刷新/查询都不会丢项目过滤）
+const dataStore = compositionTableData({
+  requestFun: getPlanList,
+  defaultParams: {},
+  transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+  // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
+  pageSize: 24,
+  pageSizes: [12, 24, 36, 48, 60, 96],
+  pageSizeKey: 'plans',
+});
+
+const buildParams = () => ({
+  q: filters.q ? filters.q.trim() : undefined,
+  category: filters.category || undefined,
+  status: filters.status || undefined,
+  priority: filters.priority || undefined,
+});
+
+const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const resetFilters = () => {
+  filters.q = ''; filters.category = ''; filters.status = ''; filters.priority = '';
+  search();
+};
+
+const loadCategories = async (pid) => {
+  if (!pid) { categories.value = []; return; }
+  try { categories.value = await getPlanCategories(pid); } catch { categories.value = []; }
+};
+
+watch(currentProjectId, (id) => {
+  if (!id) return;
+  loadCategories(id);
+  search();
+}, { immediate: true });
+
+const dialogRef = ref(null);
+const detailRef = ref(null);
+const highlightId = ref('');
+
+const openDetail = async (row) => {
+  try {
+    // 列表只返回精简 config，详情用完整数据
+    const full = await getPlan(row.id, row.project_id);
+    detailRef.value?.showDialogByData(0, full || row);
+  } catch { /* 错误已由 request 层提示 */ }
+};
+
+// 从 Bug 详情/卡片跳转过来：定位并打开指定计划
+const openPlanById = async (planId) => {
+  try {
+    const plan = await getPlan(planId, currentProjectId.value || undefined);
+    if (plan) detailRef.value?.showDialogByData(0, plan);
+  } catch { /* 错误已由 request 层提示 */ }
+};
+
+watch(() => route.query.focusPlan, (val) => {
+  if (!val) { highlightId.value = ''; return; }
+  highlightId.value = String(val);
+  openPlanById(highlightId.value);
+}, { immediate: true });
+
+// 关闭详情后清掉 focusPlan，便于再次从 Bug 跳到同一计划时仍能触发打开
+const clearFocusQuery = () => {
+  if (route.query.focusPlan) {
+    router.replace({ name: 'plans', query: {} });
+  }
+};
+
+const onRemove = (row) => {
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + row.title + '"?', t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removePlan(row.id, row.project_id);
+      ElMessage.success(t('message.deleteSuccess'));
+      dataStore.refresh({ state: 2 });
+    }).catch(() => {});
+};
+
+const planStatusType = (s) => ({
+  planning: 'info', in_progress: 'warning', done: 'success', archived: 'info'
+}[s] || 'info');
+
+const priorityType = (p) => ({
+  P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info'
+}[p] || 'info');
+
+const configOf = (row) => {
+  const c = row?.config;
+  if (!c) return {};
+  if (typeof c === 'object') return c;
+  try { return JSON.parse(c); } catch { return {}; }
+};
+
+const cleanText = (s) => String(s || '').replace(/[#>*`]/g, '').replace(/\s+/g, ' ').trim();
+const summaryOf = (row) => {
+  const s = cleanText(configOf(row).summary);
+  return s.length > 140 ? s.slice(0, 140) + '…' : s;
+};
+const checklistOf = (row) => row.checklist_count ?? (configOf(row).checklist?.length || 0);
+const testCasesOf = (row) => row.test_case_count ?? (configOf(row).test_cases?.length || 0);
+const configsOf = (row) => row.config_count ?? (configOf(row).configs?.tables?.length || 0);
+const docsOf = (row) => row.doc_count ?? (Object.keys(configOf(row).docs || {}).length || 0);
+const linkedBugsOf = (row) => configOf(row).linked_bugs?.length || 0;
+</script>
+
+<style scoped>
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 14px 16px; margin-bottom: 14px;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.filter-bar__search { width: 340px; }
+.filter-bar__select { width: 170px; }
+.filter-bar__select--sm { width: 140px; }
+.plan-card { cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s; }
+.plan-card:hover { box-shadow: var(--shadow-md); }
+.plan-card--highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light, rgba(64, 158, 255, 0.25)); }
+.plan-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.plan-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.plan-card__id { font-size: 12px; color: var(--text-secondary); }
+.plan-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
+.plan-card__meta span { display: flex; align-items: center; gap: 4px; }
+.plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-card__actions { display: flex; gap: 4px; }
+</style>
