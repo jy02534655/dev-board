@@ -39,6 +39,11 @@
     "existingLinks": "Existing Links",
     "addLink": "Add Link",
     "addTitle": "Register Script",
-    "editTitle": "Edit Script"
+    "editTitle": "Edit Script",
+    "emptyHint": "No test scripts registered in this project",
+    "filter": {
+      "searchPlaceholder": "Search name / command / type",
+      "allTypes": "All types"
+    }
   }
 }

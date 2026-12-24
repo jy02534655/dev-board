@@ -39,6 +39,11 @@
     "existingLinks": "已有关联",
     "addLink": "添加关联",
     "addTitle": "注册脚本",
-    "editTitle": "编辑脚本"
+    "editTitle": "编辑脚本",
+    "emptyHint": "当前项目还没有注册测试脚本",
+    "filter": {
+      "searchPlaceholder": "搜索脚本名称 / 命令 / 类型",
+      "allTypes": "全部类型"
+    }
   }
 }

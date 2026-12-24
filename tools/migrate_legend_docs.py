@@ -391,6 +391,21 @@ def parse_configs(text: str):
 
 PLAN_DOC_SKIP = {"checklists.md", "testcases.md", "configs.md"}
 
+# 旧库只登记了 7 条脚本，自动测试规范里还有地图连通/巡路探针等入口未登记，这里按名称幂等补齐
+DEFAULT_SCRIPTS = [
+    ("script_map_connectivity", "全图连通审计（地图全格可达）", "audit",
+     "python tools/gate/map_connectivity.py --all --report reports/latest/map_connectivity_full.json", 1800),
+    ("script_map_probe", "全图巡路（地图点位仿真人探针）", "human-sim",
+     "python tools/sim/run_map_probe.py --report reports/latest/map_connectivity_full.json --all", 2400),
+    ("script_reachability_baseline", "全量点位可达性基线", "audit",
+     "bash tools/run_reachability_baseline.sh", 1800),
+    ("script_content_validate", "内容配置校验", "audit",
+     "python -B tools/validate_content.py --json --output reports/latest/content_validation.json", 300),
+    ("script_static_gate", "静态门禁（无引擎）", "audit", "check_static.cmd", 900),
+    ("script_ui_baseline", "UI 截图基线", "audit",
+     "python tools/gate/check_ui_baseline.py --require-baseline", 300),
+]
+
 
 def collect_docs(plan_dir: Path):
     """收集计划目录下的原始 Markdown 文档（plan.md / requirements.md / research.md / 其他）"""
@@ -893,6 +908,19 @@ def main():
             print(f"[legacy] 复制 script/link 失败（忽略）: {e}")
         legacy.close()
 
+    # ── 补充默认测试脚本（按名称幂等） ──
+    added_scripts = 0
+    for sid, name, stype, command, timeout in DEFAULT_SCRIPTS:
+        exists = conn.execute("SELECT 1 FROM script WHERE project_id = ? AND name = ?",
+                              (project_id, name)).fetchone()
+        if exists:
+            continue
+        conn.execute(
+            "INSERT OR IGNORE INTO script (id, project_id, name, type, command, params, timeout, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (sid, project_id, name, stype, command, "{}", timeout,
+             "2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z", None))
+        added_scripts += 1
+
     # ── 清理悬挂关联：source_id 不在 bug/plan 中，或 script_id 不存在 ──
     dangling_links = []
     for lid, st, sid, scid in conn.execute("SELECT id, source_type, source_id, script_id FROM link").fetchall():
@@ -944,7 +972,7 @@ def main():
     print(f"Bug 描述非空: {desc_ok} / {total_bugs}")
     print(f"Bug 实际行为非空: {actual_ok} / {total_bugs}")
     print(f"Bug 复现步骤非空: {steps_ok} / {total_bugs}")
-    print(f"脚本: 库内 {scripts_total} 条（本次从旧库复制 {copied_scripts}）")
+    print(f"脚本: 库内 {scripts_total} 条（本次从旧库复制 {copied_scripts}，补充默认 {added_scripts}）")
     print(f"关联: 库内 {links_total} 条（本次从旧库复制 {copied_links}，清理悬挂 {len(dangling_links)}）")
     if dangling_links:
         print("清理悬挂关联（引用的 Bug/计划或脚本已不存在）:")

@@ -1,4 +1,4 @@
-<!-- index.vue — 测试脚本注册与关联 -->
+<!-- index.vue — 测试脚本注册与关联（卡片式 + 模糊搜索 / 类型筛选） -->
 <template>
   <div class="page-view">
     <div class="page-section">
@@ -7,51 +7,70 @@
         <span class="section-count">{{ dataStore.proxy.total }}</span>
       </div>
       <div class="section-actions">
-        <el-button type="primary" size="small" @click="dialogCtrl.showAddDialog(null)">
+        <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
       </div>
-      <el-card shadow="never" class="table-panel">
-        <el-table :data="dataStore.data" v-loading="dataStore.isLoading" stripe>
-          <el-table-column prop="id" :label="$t('common.id')" width="150" show-overflow-tooltip>
-            <template #default="{ row }"><span class="mono">{{ row.id }}</span></template>
-          </el-table-column>
-          <el-table-column prop="name" :label="$t('script.name')" min-width="180" show-overflow-tooltip />
-          <el-table-column :label="$t('common.type')" width="110">
-            <template #default="{ row }">
-              <el-tag size="small" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="command" :label="$t('script.command')" min-width="200" show-overflow-tooltip>
-            <template #default="{ row }"><span class="mono">{{ row.command }}</span></template>
-          </el-table-column>
-          <el-table-column prop="timeout" :label="$t('script.timeout')" width="90">
-            <template #default="{ row }">{{ row.timeout }}s</template>
-          </el-table-column>
-          <el-table-column :label="$t('common.actions')" width="280" fixed="right">
-            <template #default="{ row }">
+
+      <div class="filter-bar">
+        <el-input
+          v-model="filters.q"
+          clearable
+          class="filter-bar__search"
+          :placeholder="$t('script.filter.searchPlaceholder')"
+          @keyup.enter="search"
+          @clear="search"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-select v-model="filters.type" clearable class="filter-bar__select" :placeholder="$t('script.filter.allTypes')" @change="search">
+          <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
+        </el-select>
+        <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
+        <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+      </div>
+
+      <div v-loading="dataStore.isLoading">
+        <BrandEmpty v-if="dataStore.data.length === 0 && !dataStore.isLoading" :text="$t('script.title')" :hint="$t('script.emptyHint')" />
+
+        <div v-else class="card-grid">
+          <el-card v-for="row in dataStore.data" :key="row.id" shadow="hover" class="script-card">
+            <div class="script-card__header">
+              <span class="script-card__id mono">{{ row.id }}</span>
+              <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
+            </div>
+            <div class="script-card__title" :title="row.name">{{ row.name }}</div>
+            <div class="script-card__command mono" :title="row.command">{{ row.command }}</div>
+            <div class="script-card__meta">
+              <span>{{ $t('script.timeout') }}: {{ row.timeout }}s</span>
+              <span v-if="hasParams(row)" class="script-card__params mono" :title="paramsText(row)">{{ paramsText(row) }}</span>
+            </div>
+            <div class="script-card__footer">
               <el-button size="small" type="success" :loading="runningId === row.id" @click="onRun(row)">
                 <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
               </el-button>
-              <el-button size="small" link type="primary" @click="openLink(row)">{{ $t('script.link') }}</el-button>
-              <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
-              <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-        <div class="pager">
-          <el-pagination
-            v-model:current-page="dataStore.proxy.page"
-            v-model:page-size="dataStore.proxy.pageSize"
-            :total="dataStore.proxy.total"
-            :page-sizes="dataStore.pageSizes"
-            layout="total, sizes, prev, pager, next, jumper"
-            background
-            @current-change="dataStore.loadPage"
-            @size-change="dataStore.loadPageSize"
-          />
+              <div class="script-card__actions">
+                <el-button size="small" link type="primary" @click="openLink(row)">{{ $t('script.link') }}</el-button>
+                <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
+              </div>
+            </div>
+          </el-card>
         </div>
-      </el-card>
+      </div>
+
+      <div v-if="dataStore.proxy.total > 0" class="pager">
+        <el-pagination
+          v-model:current-page="dataStore.proxy.page"
+          v-model:page-size="dataStore.proxy.pageSize"
+          :total="dataStore.proxy.total"
+          :page-sizes="dataStore.pageSizes"
+          layout="total, sizes, prev, pager, next, jumper"
+          background
+          @current-change="dataStore.loadPage"
+          @size-change="dataStore.loadPageSize"
+        />
+      </div>
     </div>
 
     <ScriptEdit ref="dialogRef" @submitSuccess="() => dataStore.refreshTable({ state: 0 })" />
@@ -60,27 +79,43 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue';
+import { ref, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, VideoPlay } from '@element-plus/icons-vue';
+import { Plus, Search, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { getScriptList, removeScript, runScript } from '@/api/script';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import ScriptEdit from './edit.vue';
 import ScriptLink from './link.vue';
+import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const dialogCtrl = compositionDialogContainer();
 const { currentProjectId } = useProjectStore();
+
+const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+const filters = reactive({ q: '', type: '' });
 
 const dataStore = compositionTableData({
   requestFun: getScriptList,
   delItemFun: (id) => removeScript(id, currentProjectId.value),
   defaultParams: {},
   transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+  // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
+  pageSize: 24,
+  pageSizes: [12, 24, 36, 48, 60, 96],
+  pageSizeKey: 'scripts',
 });
+
+const buildParams = () => ({
+  q: filters.q ? filters.q.trim() : undefined,
+  type: filters.type || undefined,
+});
+
+const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const resetFilters = () => { filters.q = ''; filters.type = ''; search(); };
 
 const runningId = ref(null);
 const dialogRef = ref(null);
@@ -88,10 +123,19 @@ const linkRef = ref(null);
 
 watch(currentProjectId, (id) => {
   if (!id) return;
-  dataStore.loadByParams({});
+  search();
 }, { immediate: true });
 
 const openLink = (row) => { linkRef.value?.showDialogByData(0, row); };
+
+const typeTag = (tp) => ({
+  unit: 'primary', e2e: 'success', 'human-sim': 'warning', audit: 'info', other: 'info',
+}[tp] || 'info');
+
+const hasParams = (row) => row.params && typeof row.params === 'object' && Object.keys(row.params).length > 0;
+const paramsText = (row) => {
+  try { return JSON.stringify(row.params || {}); } catch { return ''; }
+};
 
 const onRun = (row) => {
   ElMessageBox.confirm(t('script.runConfirm', { name: row.name }), t('common.confirm'), { type: 'info' })
@@ -114,3 +158,26 @@ const onRemove = (row) => {
     }).catch(() => {});
 };
 </script>
+
+<style scoped>
+.filter-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 14px 16px; margin-bottom: 14px;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.filter-bar__search { width: 340px; }
+.filter-bar__select { width: 170px; }
+.script-card { display: flex; flex-direction: column; }
+.script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.script-card__id { font-size: 12px; color: var(--text-secondary); }
+.script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.script-card__command {
+  font-size: 12px; color: var(--text-secondary); background: var(--bg-secondary);
+  border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px;
+  word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.script-card__meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-tertiary); margin-bottom: 10px; }
+.script-card__params { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.script-card__actions { display: flex; gap: 4px; }
+</style>

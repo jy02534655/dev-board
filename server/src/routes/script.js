@@ -8,6 +8,7 @@ router.get('/', (req, res) => {
   const r = m.listScripts({
     projectId: req.query.project_id,
     q: req.query.q,
+    type: req.query.type,
     page: req.query.page,
     limit: req.query.limit,
   });

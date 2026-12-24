@@ -13,7 +13,10 @@
     "card": {
       "plans": "Plans",
       "bugs": "Bugs",
-      "scripts": "Scripts"
+      "scripts": "Scripts",
+      "current": "Current",
+      "switch": "Switch to this project",
+      "switched": "Switched to project \"{name}\""
     }
   }
 }

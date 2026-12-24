@@ -13,7 +13,10 @@
     "card": {
       "plans": "计划",
       "bugs": "Bug",
-      "scripts": "脚本"
+      "scripts": "脚本",
+      "current": "当前项目",
+      "switch": "切换到该项目",
+      "switched": "已切换到项目「{name}」"
     }
   }
 }

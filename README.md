@@ -73,7 +73,8 @@ npm run dev
 - `q`：模糊查询（多关键词空格分隔 AND，跨列 OR，`%`/`_` 转义）
   - 计划搜索列：id / title / category / config
   - Bug 搜索列：id / title / description / actual / expected / code_location / source / steps / type
-- `category`：计划按 `category`、Bug 按 `type` 过滤
+  - 脚本搜索列：name / command / type
+- `category`：计划按 `category`、Bug 按 `type` 过滤；脚本按 `type` 过滤
 - `status`、`priority`（计划）、`severity` / `focus`（Bug）
 - `plan_id`（Bug）、`script_id` / `source_type` / `source_id`（关联）、`bug_id`（测试记录）
 - `page` / `limit`：**不传则返回全部**（避免 AI/MCP 被静默截断），传了才分页
@@ -97,12 +98,12 @@ npm run dev
 
 ## 前端
 
-- 项目：卡片网格 + 计划/Bug/脚本数量统计
+- 项目：卡片网格 + 计划/Bug/脚本数量统计（来自 `GET /api/projects` 的 `planCount/bugCount/scriptCount`）；卡片上「切换到该项目」一键切换当前项目并跳到计划页，当前项目带「当前项目」标签
 - 计划：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 优先级），卡片展示编号、优先级、分类、状态、概述、进度记录/测试用例/配置/原始文档/关联 Bug 数量；详情弹窗分标签页：**进度记录**、**测试用例（点击用例标签查看详情：表格列或小节正文）**、**配置（configs.md 原文渲染）**、**原始文档（plan.md / requirements.md / research.md 等 Markdown 预览）**、**关联 Bug（可点击跳转）**、动态字段
 - 计划列表接口返回精简 config（只含 summary/acceptance/linked_bugs/fields + 各类计数），打开详情时再取完整数据（`GET /plans/:id`）
 - Bug：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传
-- 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（脚本/测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
-- 脚本：注册、编辑、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行
+- 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
+- 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、命令、参数、超时；支持注册、编辑、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行
 - 测试记录：脚本名/关联 Bug/状态/退出码/时间/输出，运行中自动轮询
 - 编辑弹窗保存成功后自动关闭并刷新列表；编辑时携带 `id` 正确更新
 
@@ -116,7 +117,7 @@ python tools/migrate_legend_docs.py --rebuild  # 清空项目库重建
 
 - 来源：`E:\游戏\我的传奇\docs\plans/**` 与 `docs/bugs/**/*.md`
 - 目标：`E:\游戏\我的传奇\.dev-board\dev-board.db`（同时把 project 行写入 `registry.db`）
-- 当前结果：计划 101（13 分类）、Bug 112（9 类型；fixed 73 / open 23 / transferred 16）、重点关注 25 条、计划关联 Bug 28 个、Bug 关联计划 67 条、脚本 7 条；测试用例 1158 条（含详情 1041 条）、configs.md 配置 92 个计划 313 张表、原始文档 132 份 md（plan.md / requirements.md / research.md 等）
+- 当前结果：计划 101（13 分类）、Bug 112（9 类型；fixed 73 / open 23 / transferred 16）、重点关注 25 条、计划关联 Bug 28 个、Bug 关联计划 67 条、脚本 13 条（旧库 7 条 + 补齐：全图连通审计、全图巡路（地图点位仿真人探针）、全量点位可达性基线、内容配置校验、静态门禁（无引擎）、UI 截图基线）；测试用例 1158 条（含详情 1041 条）、configs.md 配置 92 个计划 313 张表、原始文档 132 份 md（plan.md / requirements.md / research.md 等）
 - 治理动作：跳过已合并的重复计划目录 `PERF-010-长期性能优化`；3 条编号冲突重编号（BUG-场景-002→003、BUG-界面-018→067、BUG-界面-019→068，原编号记入 `fix_info.legacy_id`）；清理 1 条悬挂关联；`[meta]` 块拆为独立列
 - 目标项目 `.gitignore` 已追加 `.dev-board/`
 

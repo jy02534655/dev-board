@@ -397,12 +397,13 @@ export function deleteBug(id, projectId) {
 }
 
 // ─── script ───
-export function listScripts({ projectId, q, page, limit } = {}) {
+export function listScripts({ projectId, q, type, page, limit } = {}) {
   const rows = [];
   for (const entry of planEntries(projectId)) {
     const where = ['project_id = ?'];
     const params = [entry.project.id];
     applyQ(where, params, q, ['name', 'command', 'type']);
+    if (type) { where.push('type = ?'); params.push(type); }
     rows.push(...pAll(entry, `SELECT * FROM script WHERE ${where.join(' AND ')}`, params).map(normalizeScript));
   }
   return paginate(sortRows(rows), { page, limit });

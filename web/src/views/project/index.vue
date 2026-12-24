@@ -18,8 +18,12 @@
               <div class="card-header">
                 <div class="card-title">
                   <span class="card-alias">{{ p.name }}</span>
+                  <el-tag v-if="isCurrent(p)" size="small" type="success" effect="plain">{{ $t('project.card.current') }}</el-tag>
                 </div>
                 <div class="card-actions">
+                  <el-button size="small" type="success" plain @click="onSwitch(p)">
+                    <el-icon><Switch /></el-icon>{{ $t('project.card.switch') }}
+                  </el-button>
                   <el-button size="small" type="primary" plain @click="dialogCtrl.showEditDialog(p)">
                     <el-icon><Edit /></el-icon>{{ $t('common.edit') }}
                   </el-button>
@@ -65,9 +69,10 @@
 
 <script setup>
 import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Edit, Delete } from '@element-plus/icons-vue';
+import { Plus, Edit, Delete, Switch } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -75,8 +80,9 @@ import ProjectEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
+const router = useRouter();
 const dialogCtrl = compositionDialogContainer();
-const { refreshProjects } = useProjectStore();
+const { currentProjectId, selectProject, refreshProjects } = useProjectStore();
 
 const list = ref([]);
 const loading = ref(false);
@@ -86,6 +92,17 @@ const fetchList = async () => {
   loading.value = true;
   try { list.value = await getAllProjects(); } finally { loading.value = false; }
   refreshProjects();
+};
+
+const isCurrent = (p) => p.id === currentProjectId.value;
+
+// 切换到该项目：写入当前项目并跳到计划页
+const onSwitch = async (p) => {
+  if (!isCurrent(p)) {
+    selectProject(p.id);
+    ElMessage.success(t('project.card.switched', { name: p.name }));
+  }
+  await router.push({ name: 'plans' });
 };
 
 const onRemove = (row) => {
