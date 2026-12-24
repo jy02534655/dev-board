@@ -114,8 +114,8 @@
       </div>
     </div>
 
-    <PlanEdit ref="dialogRef" @submitSuccess="search" />
-    <PlanDetail ref="detailRef" @closed="clearFocusQuery" />
+    <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
+    <PlanDetail ref="detailRef" @closed="clearFocusQuery" @edit="onEditFromDetail" />
     <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" @extracted="onAiExtracted" />
   </div>
 </template>
@@ -280,6 +280,16 @@ const clearFocusQuery = () => {
   if (route.query.focusPlan) {
     router.replace({ name: 'plans', query: {} });
   }
+};
+
+const onDataChanged = () => {
+  dataStore.refresh({ state: 1 });
+  loadStatusCounts();
+};
+
+const onEditFromDetail = (row) => {
+  detailRef.value?.hideDialog();
+  dialogRef.value?.showEditDialog(row);
 };
 
 const onRemove = (row) => {

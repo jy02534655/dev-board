@@ -159,8 +159,8 @@
       </div>
     </div>
 
-    <BugEdit ref="dialogRef" @submitSuccess="search" />
-    <BugDetail ref="detailRef" @updated="search" />
+    <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
+    <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" />
     <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" @extracted="onAiExtracted" />
 
     <el-image-viewer
@@ -327,6 +327,16 @@ const onArchive = async (row) => {
   await setBugArchived(row.id, !row.archived, row.project_id);
   ElMessage.success(t('message.saveSuccess'));
   search();
+};
+
+const onDataChanged = () => {
+  dataStore.refresh({ state: 1 });
+  loadStatusCounts();
+};
+
+const onEditFromDetail = (row) => {
+  detailRef.value?.hideDialog();
+  dialogRef.value?.showEditDialog(row);
 };
 
 const onRemove = (row) => {

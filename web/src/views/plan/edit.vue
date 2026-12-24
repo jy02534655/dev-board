@@ -3,7 +3,7 @@
   <el-dialog
     v-model="isShow"
     :title="isEdit ? $t('plan.editTitle') : $t('plan.addTitle')"
-    width="680px"
+    :fullscreen="true"
     :close-on-click-modal="false"
     @close="resetForm"
   >
@@ -158,3 +158,10 @@ const onSubmit = async () => {
 
 defineExpose({ showDialog, hideDialog, showDialogByData });
 </script>
+
+<style scoped>
+:deep(.el-dialog) { display: flex; flex-direction: column; }
+:deep(.el-dialog__header) { flex: none; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; padding: 20px; }
+:deep(.el-dialog__footer) { flex: none; padding: 12px 20px; border-top: 1px solid var(--border); }
+</style>

@@ -9,3 +9,5 @@ server/data/backup/
 Thumbs.db
 __pycache__/
 *.pyc
+# 项目自身本地数据（计划/Bug/需求/验收等，不进 git）
+.dev-board/

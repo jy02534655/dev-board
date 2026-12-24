@@ -2,7 +2,11 @@
 <template>
   <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('plan.detailTitle')" @close="onClose">
     <template #footer>
-      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+      <div class="detail-actions">
+        <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
+        <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
+        <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
+      </div>
     </template>
     <template v-if="plan">
       <div class="detail-head">
@@ -170,15 +174,17 @@
 import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import { ajaxBack } from '@/utils/request';
+import { removePlan } from '@/api/plan';
 import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
 
 const router = useRouter();
 const { t } = useI18n({ useScope: 'global' });
-const emit = defineEmits(['closed']);
+const emit = defineEmits(['closed', 'edit']);
 
 const plan = ref(null);
 const planBugs = ref([]);
@@ -322,6 +328,21 @@ const resetState = () => {
   activeDoc.value = '';
 };
 
+const onEdit = () => {
+  emit('edit', plan.value);
+};
+
+const onDelete = () => {
+  if (!plan.value) return;
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + plan.value.title + '"?', t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removePlan(plan.value.id, plan.value.project_id);
+      ElMessage.success(t('message.deleteSuccess'));
+      hideDialog();
+      emit('closed');
+    }).catch(() => {});
+};
+
 const onClose = () => { resetState(); emit('closed'); };
 
 const goToBug = (bugId) => {
@@ -388,4 +409,5 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .config-table th { background: var(--bg-secondary); color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
 .clickable-tag { cursor: pointer; }
 .transferred-mark { font-weight: 600; }
+.detail-actions { display: flex; gap: 8px; justify-content: flex-end; }
 </style>

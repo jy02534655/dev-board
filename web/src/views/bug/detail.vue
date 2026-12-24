@@ -2,7 +2,15 @@
 <template>
   <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('bug.detailTitle')" @close="onClose">
     <template #footer>
-      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+      <div class="detail-actions">
+        <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
+        <el-button
+          :type="bug?.archived ? 'warning' : 'info'"
+          @click="onArchive"
+        >{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
+        <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
+        <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
+      </div>
     </template>
     <template v-if="bug">
       <div class="detail-head">
@@ -12,6 +20,8 @@
           <el-tag v-if="bug.type" size="small" type="info" effect="plain">{{ bug.type }}</el-tag>
           <el-tag size="small" :class="'tag-' + bug.severity" effect="plain">{{ $t('bug.severity.' + bug.severity) }}</el-tag>
           <el-tag size="small" :type="statusType(bug.status)" effect="plain">{{ $t('bug.status.' + bug.status) }}</el-tag>
+          <el-tag v-if="bug.verified_at" size="small" type="success" effect="dark">{{ $t('bug.checkVerified') }}</el-tag>
+          <el-tag v-if="bug.archived" size="small" type="warning" effect="plain">{{ $t('bug.archive') }}</el-tag>
         </div>
       </div>
       <h3 class="detail-title">{{ bug.title }}</h3>
@@ -186,13 +196,13 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
 import { ajaxBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
-import { verifyBug } from '@/api/bug';
+import { verifyBug, removeBug, setBugArchived } from '@/api/bug';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
-const emit = defineEmits(['updated']);
+const emit = defineEmits(['updated', 'edit']);
 
 const bug = ref(null);
 const attachments = ref([]);
@@ -324,6 +334,29 @@ const submitVerify = async () => {
   } catch { /* 错误已由 request 层提示 */ } finally { verifySaving.value = false; }
 };
 
+const onEdit = () => {
+  emit('edit', bug.value);
+};
+
+const onArchive = async () => {
+  if (!bug.value) return;
+  await setBugArchived(bug.value.id, !bug.value.archived, bug.value.project_id);
+  ElMessage.success(t('message.saveSuccess'));
+  bug.value = { ...bug.value, archived: !bug.value.archived };
+  emit('updated', bug.value);
+};
+
+const onDelete = () => {
+  if (!bug.value) return;
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + bug.value.title + '"?', t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removeBug(bug.value.id, bug.value.project_id);
+      ElMessage.success(t('message.deleteSuccess'));
+      hideDialog();
+      emit('updated', bug.value);
+    }).catch(() => {});
+};
+
 const onClose = () => {
   bug.value = null; attachments.value = []; previewing.value = null;
   manualRuns.value = []; verifyVisible.value = false;
@@ -380,4 +413,5 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .att-item__head { display: flex; align-items: center; gap: 8px; }
 .att-item__name { flex: 1; font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-item__preview { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; height: 320px; }
+.detail-actions { display: flex; gap: 8px; justify-content: flex-end; }
 </style>
