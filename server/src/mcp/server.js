@@ -41,7 +41,7 @@ server.tool(
 );
 
 // ─── 项目 ───
-server.tool('list_projects', '列出全部项目（含计划/Bug/脚本数量统计）', {}, async () => ok(m.listProjects()));
+server.tool('list_projects', '列出全部项目（含计划/Bug/脚本数量及按状态细分统计）', {}, async () => ok(m.listProjects()));
 server.tool(
   'create_project',
   '登记项目。数据会存到 <path>/.dev-board/ 本地目录（不进 git）。client_request_id 为幂等键，重试时保持不变。',

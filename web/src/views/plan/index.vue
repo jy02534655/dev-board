@@ -12,6 +12,10 @@
         </el-button>
       </div>
 
+      <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
+        <el-tab-pane v-for="s in tabNames" :key="s" :name="s" :label="tabLabel(s)" />
+      </el-tabs>
+
       <div class="filter-bar">
         <el-input
           v-model="filters.q"
@@ -25,9 +29,6 @@
         </el-input>
         <el-select v-model="filters.category" clearable class="filter-bar__select" :placeholder="$t('plan.filter.allCategories')" @change="search">
           <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-        </el-select>
-        <el-select v-model="filters.status" clearable class="filter-bar__select" :placeholder="$t('plan.filter.allStatuses')" @change="search">
-          <el-option v-for="s in statuses" :key="s" :label="$t('plan.status.' + s)" :value="s" />
         </el-select>
         <el-select v-model="filters.priority" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('plan.filter.allPriorities')" @change="search">
           <el-option v-for="p in priorities" :key="p" :label="p" :value="p" />
@@ -115,7 +116,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, Document, List, Warning, Setting, Files } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getPlanList, getPlan, getPlanCategories, removePlan } from '@/api/plan';
+import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
@@ -129,13 +130,16 @@ const dialogCtrl = compositionDialogContainer();
 const { currentProjectId } = useProjectStore();
 
 const statuses = ['planning', 'in_progress', 'done', 'archived'];
+const tabNames = ['all', ...statuses];
 const priorities = ['P0', 'P1', 'P2', 'P3'];
 
 const categories = ref([]);
+const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
+const statusCounts = reactive({ total: 0, counts: {} });
 const filters = reactive({
   q: '',
   category: '',
-  status: '',
+  status: activeTab.value === 'all' ? '' : activeTab.value,
   priority: '',
 });
 
@@ -157,9 +161,41 @@ const buildParams = () => ({
   priority: filters.priority || undefined,
 });
 
-const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const loadStatusCounts = async () => {
+  if (!currentProjectId.value) return;
+  try {
+    const res = await getPlanStatusCounts({
+      project_id: currentProjectId.value,
+      q: filters.q.trim() || undefined,
+      category: filters.category || undefined,
+      priority: filters.priority || undefined,
+    });
+    statusCounts.total = res?.total ?? 0;
+    statusCounts.counts = res?.counts || {};
+  } catch { statusCounts.total = 0; statusCounts.counts = {}; }
+};
+
+const tabLabel = (name) => {
+  const base = name === 'all' ? t('plan.filter.allStatuses') : t('plan.status.' + name);
+  const count = name === 'all' ? statusCounts.total : (statusCounts.counts[name] || 0);
+  return `${base}（${count}）`;
+};
+
+const onTabChange = (name) => {
+  filters.status = name === 'all' ? '' : name;
+  if (route.query.status) router.replace({ name: 'plans', query: {} });
+  search();
+};
+
+const search = () => {
+  if (!currentProjectId.value) return;
+  dataStore.loadByParams(buildParams());
+  loadStatusCounts();
+};
 const resetFilters = () => {
-  filters.q = ''; filters.category = ''; filters.status = ''; filters.priority = '';
+  filters.q = ''; filters.category = ''; filters.priority = '';
+  activeTab.value = 'all';
+  filters.status = '';
   search();
 };
 
@@ -173,6 +209,14 @@ watch(currentProjectId, (id) => {
   loadCategories(id);
   search();
 }, { immediate: true });
+
+// 从项目卡牌状态统计跳转过来：直接定位对应状态 tab
+watch(() => route.query.status, (s) => {
+  if (!s || !statuses.includes(String(s))) return;
+  activeTab.value = String(s);
+  filters.status = String(s);
+  search();
+});
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
@@ -244,6 +288,8 @@ const linkedBugsOf = (row) => configOf(row).linked_bugs?.length || 0;
 </script>
 
 <style scoped>
+.status-tabs { margin-bottom: 2px; }
+.status-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 16px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;

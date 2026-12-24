@@ -84,7 +84,7 @@ npm run dev
 ## AI 接入
 
 - **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/templates/:entity`、`/api/docs`、`/api/acceptance`、`/api/requirements`、`/api/library/sync`（资料库支持 GET 查询 + POST/PUT 增改）
-  - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`
+  - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`；状态计数 `GET /plans/status-counts`、`GET /bugs/status-counts`（返回 `{ total, counts }`，不含 status 过滤）
   - 校验失败返回 400 + `{ success: false, errors: [{field, message}] }`；未知字段、非法枚举一律拒绝
   - `/api` 下未匹配路由与未捕获异常均返回 JSON（不再有 HTML 500）
 - **MCP Server**：`npm run mcp`（stdio），35 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
@@ -104,11 +104,11 @@ npm run dev
 
 ## 前端
 
-- 项目：卡片网格 + 计划/Bug/脚本数量统计（来自 `GET /api/projects` 的 `planCount/bugCount/scriptCount`）；卡片上「切换到该项目」一键切换当前项目并跳到计划页，当前项目带「当前项目」标签
-- 计划：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 优先级），卡片展示编号、优先级、分类、状态、概述、进度记录/测试用例/配置/原始文档/关联 Bug 数量；详情弹窗分标签页：**进度记录**、**测试用例（点击用例标签查看详情：表格列或小节正文）**、**配置（configs.md 原文渲染）**、**原始文档（plan.md / requirements.md / research.md 等 Markdown 预览）**、**关联 Bug（可点击跳转）**、动态字段
+- 项目：卡片网格 + 计划/Bug/脚本数量统计（来自 `GET /api/projects` 的 `planCount/bugCount/scriptCount`），并按状态细分展示 `planStatusCounts/bugStatusCounts` 彩标，点击状态彩标可切换项目并直达对应状态 tab；卡片上「切换到该项目」一键切换当前项目并跳到计划页，当前项目带「当前项目」标签
+- 计划：卡片式 + 状态标签页（全部 / 规划中 / 进行中 / 已完成 / 已归档，标签带数量，来自 `GET /api/plans/status-counts`）+ 筛选（模糊搜索 / 分类 / 优先级）；卡片展示编号、优先级、分类、状态、概述、进度记录/测试用例/配置/原始文档/关联 Bug 数量；详情弹窗分标签页：**进度记录**、**测试用例（点击用例标签查看详情：表格列或小节正文）**、**配置（configs.md 原文渲染）**、**原始文档（plan.md / requirements.md / research.md 等 Markdown 预览）**、**关联 Bug（可点击跳转）**、动态字段
 - 计划列表接口返回精简 config（只含 summary/acceptance/linked_bugs/fields + 各类计数），打开详情时再取完整数据（`GET /plans/:id`）
 - 计划详情保留 `checklist_raw` / `testcases_raw`（checklists.md、testcases.md 原文，上限 60000 字符）：进度记录与测试用例标签页底部可展开「完整原文」；checklists.md 支持日期行 / 普通表格 / `- [x]` 复选清单三种格式
-- Bug：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传；详情内「验证记录」支持一键**记录人工验证**（通过关闭/已验证、未通过打回待处理/处理中 + 验证说明 + 可选截图附件上传），保存后即时刷新 Bug 状态与验证历史
+- Bug：卡片式 + 状态标签页（全部 / 待处理 / 处理中 / 已修复 / 已验证 / 已关闭 / 转需求 / 不修 / 重复，标签带数量，来自 `GET /api/bugs/status-counts`）+ 筛选（模糊搜索 / 分类 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传；详情内「验证记录」支持一键**记录人工验证**（通过关闭/已验证、未通过打回待处理/处理中 + 验证说明 + 可选截图附件上传），保存后即时刷新 Bug 状态与验证历史
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
 - 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行（点击弹出**执行确认框**：实时预览命令行、临时改参数不污染脚本配置、指定本次关联 Bug/计划、一键把计划编号填入 `--plan`）。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
 - 测试记录：脚本名（人工验证记录显示「人工验证」标签）/关联 Bug/关联计划/状态/退出码/时间/输出，支持按状态与类型（脚本执行/人工验证）筛选，运行中自动轮询；输出弹窗支持关键字行过滤

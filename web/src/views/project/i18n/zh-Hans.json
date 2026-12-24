@@ -16,7 +16,8 @@
       "scripts": "脚本",
       "current": "当前项目",
       "switch": "切换到该项目",
-      "switched": "已切换到项目「{name}」"
+      "switched": "已切换到项目「{name}」",
+      "statusHint": "点击状态可查看对应列表"
     }
   }
 }

@@ -125,15 +125,18 @@ function dirExists(p) {
 // ─── project（注册库） ───
 function withCounts(project) {
   let planCount = 0, bugCount = 0, scriptCount = 0;
+  const planStatusCounts = {}, bugStatusCounts = {};
   try {
     const entry = getProjectDb(project.id);
     if (entry) {
       planCount = pGet(entry, 'SELECT COUNT(*) c FROM plan').c;
       bugCount = pGet(entry, 'SELECT COUNT(*) c FROM bug').c;
       scriptCount = pGet(entry, 'SELECT COUNT(*) c FROM script').c;
+      for (const r of pAll(entry, 'SELECT status, COUNT(*) c FROM plan GROUP BY status')) planStatusCounts[r.status] = r.c;
+      for (const r of pAll(entry, 'SELECT status, COUNT(*) c FROM bug GROUP BY status')) bugStatusCounts[r.status] = r.c;
     }
   } catch { /* 项目目录不可用时不阻塞列表 */ }
-  return { ...project, planCount, bugCount, scriptCount };
+  return { ...project, planCount, bugCount, scriptCount, planStatusCounts, bugStatusCounts };
 }
 
 export function listProjects({ page, limit } = {}) {
@@ -221,6 +224,24 @@ export function getPlanCategories({ projectId } = {}) {
     for (const r of pAll(entry, "SELECT DISTINCT category FROM plan WHERE category <> '' ORDER BY category")) set.add(r.category);
   }
   return [...set].sort();
+}
+
+// 按状态统计计划数量（支持 q/category/priority 过滤，不含 status，供状态 tab 标签计数）
+export function getPlanStatusCounts({ projectId, q, category, priority } = {}) {
+  const counts = {};
+  let total = 0;
+  for (const entry of planEntries(projectId)) {
+    const where = ['project_id = ?'];
+    const params = [entry.project.id];
+    if (category) { where.push('category = ?'); params.push(category); }
+    if (priority) { where.push('priority = ?'); params.push(priority); }
+    applyQ(where, params, q, PLAN_SEARCH_COLS);
+    for (const r of pAll(entry, `SELECT status, COUNT(*) c FROM plan WHERE ${where.join(' AND ')} GROUP BY status`, params)) {
+      counts[r.status || ''] = (counts[r.status || ''] || 0) + r.c;
+      total += r.c;
+    }
+  }
+  return { total, counts };
 }
 
 export function getPlan(id, projectId) {
@@ -315,6 +336,29 @@ export function getBugCategories({ projectId } = {}) {
     for (const r of pAll(entry, "SELECT DISTINCT type FROM bug WHERE type <> '' ORDER BY type")) set.add(r.type);
   }
   return [...set];
+}
+
+// 按状态统计 Bug 数量（支持 q/category/severity/focus 过滤，不含 status，供状态 tab 标签计数）
+export function getBugStatusCounts({ projectId, planId, q, category, severity, focus } = {}) {
+  const counts = {};
+  let total = 0;
+  for (const entry of planEntries(projectId)) {
+    const where = ['project_id = ?'];
+    const params = [entry.project.id];
+    if (planId) { where.push('plan_id = ?'); params.push(planId); }
+    if (category) { where.push('type = ?'); params.push(category); }
+    if (severity) { where.push('severity = ?'); params.push(severity); }
+    if (focus !== undefined && focus !== null && focus !== '') {
+      const f = focus === true || focus === 1 || focus === '1' || focus === 'true';
+      where.push('focus = ?'); params.push(f ? 1 : 0);
+    }
+    applyQ(where, params, q, BUG_SEARCH_COLS);
+    for (const r of pAll(entry, `SELECT status, COUNT(*) c FROM bug WHERE ${where.join(' AND ')} GROUP BY status`, params)) {
+      counts[r.status || ''] = (counts[r.status || ''] || 0) + r.c;
+      total += r.c;
+    }
+  }
+  return { total, counts };
 }
 
 export function getBug(id, projectId) {

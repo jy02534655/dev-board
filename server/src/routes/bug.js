@@ -22,6 +22,18 @@ router.get('/', (req, res) => {
 router.get('/categories', (req, res) => {
   res.json({ success: true, data: m.getBugCategories({ projectId: req.query.project_id }) });
 });
+// 按状态统计（供状态 tab 标签计数；必须放在 /:id 之前）
+router.get('/status-counts', (req, res) => {
+  const r = m.getBugStatusCounts({
+    projectId: req.query.project_id,
+    planId: req.query.plan_id,
+    q: req.query.q,
+    category: req.query.category,
+    severity: req.query.severity,
+    focus: req.query.focus,
+  });
+  res.json({ success: true, data: r });
+});
 router.get('/:id', (req, res) => {
   const r = m.getBug(req.params.id, req.query.project_id);
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });

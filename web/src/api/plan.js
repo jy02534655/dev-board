@@ -18,6 +18,11 @@ export function getPlanCategories(projectId) {
   return ajaxBack('/plans/categories', { project_id: projectId });
 }
 
+/** 获取计划按状态统计（供状态 tab 计数） */
+export function getPlanStatusCounts(params = {}) {
+  return ajaxBack('/plans/status-counts', params);
+}
+
 /** 新增计划 */
 export function addPlan(data) {
   return ajaxPostBack('/plans', data);

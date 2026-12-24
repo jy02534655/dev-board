@@ -58,6 +58,31 @@
                 <span class="stat-label">{{ $t('project.card.scripts') }}</span>
               </div>
             </div>
+
+            <div class="proj-breakdown" :title="$t('project.card.statusHint')">
+              <div class="breakdown-row">
+                <span class="breakdown-label">{{ $t('project.card.plans') }}</span>
+                <div class="breakdown-pills">
+                  <template v-for="s in planStatuses" :key="'plan-' + s">
+                    <span v-if="statusCount(p.planStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'plans', s)">
+                      {{ $t('plan.status.' + s) }} <b>{{ p.planStatusCounts[s] }}</b>
+                    </span>
+                  </template>
+                  <span v-if="!hasStatus(p.planStatusCounts, planStatuses)" class="breakdown-empty">—</span>
+                </div>
+              </div>
+              <div class="breakdown-row">
+                <span class="breakdown-label">{{ $t('project.card.bugs') }}</span>
+                <div class="breakdown-pills">
+                  <template v-for="s in bugStatuses" :key="'bug-' + s">
+                    <span v-if="statusCount(p.bugStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'bugs', s)">
+                      {{ $t('bug.status.' + s) }} <b>{{ p.bugStatusCounts[s] }}</b>
+                    </span>
+                  </template>
+                  <span v-if="!hasStatus(p.bugStatusCounts, bugStatuses)" class="breakdown-empty">—</span>
+                </div>
+              </div>
+            </div>
           </el-card>
         </div>
       </el-card>
@@ -83,6 +108,9 @@ const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
 const dialogCtrl = compositionDialogContainer();
 const { currentProjectId, selectProject, refreshProjects } = useProjectStore();
+
+const planStatuses = ['planning', 'in_progress', 'done', 'archived'];
+const bugStatuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
 
 const list = ref([]);
 const loading = ref(false);
@@ -114,6 +142,18 @@ const onRemove = (row) => {
     }).catch(() => {});
 };
 
+// 点击状态彩标：切换项目并跳到对应状态 tab
+const goStatus = async (p, routeName, status) => {
+  if (!isCurrent(p)) {
+    selectProject(p.id);
+    ElMessage.success(t('project.card.switched', { name: p.name }));
+  }
+  await router.push({ name: routeName, query: { status } });
+};
+
+const statusCount = (counts, status) => Number(counts?.[status] || 0);
+const hasStatus = (counts, list) => list.some((s) => statusCount(counts, s) > 0);
+
 const formatTime = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -131,4 +171,24 @@ onMounted(fetchList);
 .stat-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .stat-num { font-size: 20px; font-weight: 600; color: var(--accent); }
 .stat-label { font-size: 11px; color: var(--text-secondary); }
+.proj-breakdown {
+  display: flex; flex-direction: column; gap: 6px;
+  padding-top: 10px; margin-top: 10px; border-top: 1px dashed var(--border);
+}
+.breakdown-row { display: flex; align-items: flex-start; gap: 8px; }
+.breakdown-label { font-size: 11px; color: var(--text-secondary); flex: none; padding-top: 2px; }
+.breakdown-pills { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.status-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 1px 7px; font-size: 11px; line-height: 1.6; border-radius: 999px;
+  border: 1px solid currentColor; background: color-mix(in srgb, currentColor 10%, transparent);
+  cursor: pointer; user-select: none; transition: background 0.15s;
+}
+.status-pill:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.status-pill b { font-weight: 700; }
+.breakdown-empty { font-size: 11px; color: var(--text-tertiary); }
+.pill-planning, .pill-transferred, .pill-wont_fix, .pill-duplicate, .pill-archived, .pill-closed { color: var(--text-secondary); }
+.pill-in_progress { color: var(--warning); }
+.pill-done, .pill-fixed, .pill-verified { color: var(--success); }
+.pill-open { color: var(--danger); }
 </style>

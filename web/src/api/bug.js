@@ -18,6 +18,11 @@ export function getBugCategories(projectId) {
   return ajaxBack('/bugs/categories', { project_id: projectId });
 }
 
+/** 获取 Bug 按状态统计（供状态 tab 计数） */
+export function getBugStatusCounts(params = {}) {
+  return ajaxBack('/bugs/status-counts', params);
+}
+
 /** 新增 Bug */
 export function addBug(data) {
   return ajaxPostBack('/bugs', data);

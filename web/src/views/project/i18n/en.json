@@ -16,7 +16,8 @@
       "scripts": "Scripts",
       "current": "Current",
       "switch": "Switch to this project",
-      "switched": "Switched to project \"{name}\""
+      "switched": "Switched to project \"{name}\"",
+      "statusHint": "Click a status to view its list"
     }
   }
 }

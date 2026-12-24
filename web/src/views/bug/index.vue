@@ -12,6 +12,10 @@
         </el-button>
       </div>
 
+      <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
+        <el-tab-pane v-for="s in tabNames" :key="s" :name="s" :label="tabLabel(s)" />
+      </el-tabs>
+
       <div class="filter-bar">
         <el-input
           v-model="filters.q"
@@ -25,9 +29,6 @@
         </el-input>
         <el-select v-model="filters.category" clearable class="filter-bar__select" :placeholder="$t('bug.filter.allCategories')" @change="search">
           <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
-        </el-select>
-        <el-select v-model="filters.status" clearable class="filter-bar__select" :placeholder="$t('bug.filter.allStatuses')" @change="search">
-          <el-option v-for="s in statuses" :key="s" :label="$t('bug.status.' + s)" :value="s" />
         </el-select>
         <el-select v-model="filters.severity" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('bug.filter.allSeverities')" @change="search">
           <el-option v-for="s in severities" :key="s" :label="$t('bug.severity.' + s)" :value="s" />
@@ -111,7 +112,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getBugList, removeBug, getBugCategories } from '@/api/bug';
+import { getBugList, removeBug, getBugCategories, getBugStatusCounts } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import BugEdit from './edit.vue';
@@ -126,12 +127,15 @@ const { currentProjectId } = useProjectStore();
 
 const severities = ['critical', 'high', 'normal', 'low'];
 const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
+const tabNames = ['all', ...statuses];
 
 const categories = ref([]);
+const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
+const statusCounts = reactive({ total: 0, counts: {} });
 const filters = reactive({
   q: route.query.q ? String(route.query.q) : '',
   category: '',
-  status: '',
+  status: activeTab.value === 'all' ? '' : activeTab.value,
   severity: '',
   focusOnly: false,
 });
@@ -155,9 +159,42 @@ const buildParams = () => ({
   focus: filters.focusOnly ? true : undefined,
 });
 
-const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const loadStatusCounts = async () => {
+  if (!currentProjectId.value) return;
+  try {
+    const res = await getBugStatusCounts({
+      project_id: currentProjectId.value,
+      q: filters.q.trim() || undefined,
+      category: filters.category || undefined,
+      severity: filters.severity || undefined,
+      focus: filters.focusOnly ? true : undefined,
+    });
+    statusCounts.total = res?.total ?? 0;
+    statusCounts.counts = res?.counts || {};
+  } catch { statusCounts.total = 0; statusCounts.counts = {}; }
+};
+
+const tabLabel = (name) => {
+  const base = name === 'all' ? t('bug.filter.allStatuses') : t('bug.status.' + name);
+  const count = name === 'all' ? statusCounts.total : (statusCounts.counts[name] || 0);
+  return `${base}（${count}）`;
+};
+
+const onTabChange = (name) => {
+  filters.status = name === 'all' ? '' : name;
+  if (route.query.status) router.replace({ name: 'bugs', query: { ...route.query, status: undefined } });
+  search();
+};
+
+const search = () => {
+  if (!currentProjectId.value) return;
+  dataStore.loadByParams(buildParams());
+  loadStatusCounts();
+};
 const resetFilters = () => {
-  filters.q = ''; filters.category = ''; filters.status = ''; filters.severity = ''; filters.focusOnly = false;
+  filters.q = ''; filters.category = ''; filters.severity = ''; filters.focusOnly = false;
+  activeTab.value = 'all';
+  filters.status = '';
   search();
 };
 
@@ -175,6 +212,14 @@ watch(currentProjectId, (id) => {
 watch(() => route.query.q, (q) => {
   if (q === undefined) return;
   filters.q = String(q || '');
+  search();
+});
+
+// 从项目卡牌状态统计跳转过来：直接定位对应状态 tab
+watch(() => route.query.status, (s) => {
+  if (!s || !statuses.includes(String(s))) return;
+  activeTab.value = String(s);
+  filters.status = String(s);
   search();
 });
 
@@ -218,6 +263,8 @@ const formatTime = (iso) => {
 </script>
 
 <style scoped>
+.status-tabs { margin-bottom: 2px; }
+.status-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 12px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;
