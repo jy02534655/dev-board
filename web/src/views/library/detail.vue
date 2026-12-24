@@ -13,6 +13,7 @@
         <el-tag size="small" type="primary" effect="plain">{{ doc.category }}</el-tag>
         <span class="doc-path mono">{{ doc.path }}</span>
         <span class="doc-size">{{ sizeText(doc.size) }}</span>
+        <span class="doc-time">{{ timeText(doc.created_at, doc.mtime || doc.updated_at) }}</span>
       </div>
       <div class="doc-body">
         <FilePreview :path="doc.path" :content="doc.content" show-header />
@@ -26,6 +27,7 @@
         <el-tag size="small" type="primary" effect="plain">{{ $t('lib.seriesTag') }} {{ acc.series }}</el-tag>
         <span class="acc-section">{{ acc.section }}</span>
       </div>
+      <div class="acc-sub">{{ timeText(acc.created_at, acc.updated_at) }}</div>
       <div v-if="acc.must" class="acc-block">
         <div class="acc-label">{{ $t('lib.must') }}</div>
         <div class="acc-text">{{ acc.must }}</div>
@@ -71,6 +73,7 @@
       </div>
       <div class="req-title">{{ req.title }}</div>
       <div class="acc-sub">{{ req.category }}</div>
+      <div class="acc-sub">{{ timeText(req.created_at, req.updated_at) }}</div>
 
       <div v-if="req.impl_status" class="acc-block">
         <div class="acc-label">{{ req.kind === 'requirement' ? $t('lib.implStatus') : $t('lib.advice') }}</div>
@@ -126,6 +129,15 @@ const dialogTitle = computed(() => {
   return t('lib.reqDetail');
 });
 
+const formatDateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const timeText = (created, updated) => `${t('lib.time.created')} ${formatDateTime(created) || '—'} · ${t('lib.time.updated')} ${formatDateTime(updated) || '—'}`;
+
 const sizeText = (size) => {
   const kb = (size || 0) / 1024;
   return kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${kb.toFixed(1)} KB`;
@@ -148,6 +160,7 @@ defineExpose({ show, hideDialog });
 .doc-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .doc-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-size { font-size: 12px; color: var(--text-tertiary); flex: none; }
+.doc-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; flex: none; }
 .doc-body { height: 70vh; min-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 12px 10px; overflow: hidden; }
 .acc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .acc-id { font-size: 15px; font-weight: 700; color: var(--text-primary); }

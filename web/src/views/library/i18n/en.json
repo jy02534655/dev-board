@@ -26,6 +26,10 @@
       "anomaly": "Anomaly"
     },
     "seriesTag": "Series",
+    "time": {
+      "created": "Created",
+      "updated": "Updated"
+    },
     "must": "Must have",
     "forbid": "Forbidden / boundary",
     "method": "Method",

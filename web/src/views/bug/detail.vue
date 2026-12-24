@@ -27,6 +27,7 @@
           <el-link type="primary" @click="goToPlan(bug.plan_id)">{{ bug.plan_id }}</el-link>
         </el-descriptions-item>
         <el-descriptions-item :label="$t('bug.created')">{{ formatTime(bug.created_at) }}</el-descriptions-item>
+        <el-descriptions-item :label="$t('bug.updated')">{{ formatTime(bug.updated_at) }}</el-descriptions-item>
         <el-descriptions-item v-if="bug.source" :label="$t('bug.fields.source')" :span="2">{{ bug.source }}</el-descriptions-item>
         <el-descriptions-item v-if="bug.related_bugs?.length" :label="$t('bug.fields.relatedBugs')" :span="2">
           <el-tag

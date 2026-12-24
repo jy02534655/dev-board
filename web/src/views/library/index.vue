@@ -39,6 +39,7 @@
                 <div class="lib-row__main">
                   <div class="lib-row__title">{{ d.title }}</div>
                   <div class="lib-row__meta mono">{{ d.path }}</div>
+                  <div class="lib-row__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
                 </div>
                 <div class="lib-row__side">
                   <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
@@ -94,6 +95,7 @@
                 </div>
                 <div class="lib-must">{{ a.must || a.forbid }}</div>
                 <div v-if="a.forbid && a.must" class="lib-sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
+                <div class="lib-row__time">{{ timeText(a.created_at, a.updated_at) }}</div>
                 <div class="lib-row__actions">
                   <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
                 </div>
@@ -146,6 +148,7 @@
                 </div>
                 <div class="lib-must">{{ r.title }}</div>
                 <div v-if="r.impl_status" class="lib-sub">{{ r.impl_status }}</div>
+                <div class="lib-row__time">{{ timeText(r.created_at, r.updated_at) }}</div>
                 <div class="lib-row__actions">
                   <el-button size="small" link type="primary" @click.stop="editRef.show('requirement', r)">{{ $t('common.edit') }}</el-button>
                 </div>
@@ -214,6 +217,15 @@ const tabLabel = (name) => {
   const total = { docs: docState.total, acceptance: accState.total, requirement: reqState.total }[name];
   return total === null ? base : `${base}（${total}）`;
 };
+
+const formatDateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+const timeText = (created, updated) => `${t('lib.time.created')} ${formatDateTime(created) || '—'} · ${t('lib.time.updated')} ${formatDateTime(updated) || '—'}`;
 
 const formatSize = (size) => {
   const kb = (size || 0) / 1024;
@@ -388,6 +400,7 @@ onMounted(() => {
 .lib-row__main { min-width: 0; }
 .lib-row__title { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-row__meta { font-size: 12px; color: var(--text-secondary); }
+.lib-row__time { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; }
 .lib-row__side { display: flex; align-items: center; gap: 8px; flex: none; }
 .lib-row__size { font-size: 12px; color: var(--text-tertiary); }
 .lib-row__top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

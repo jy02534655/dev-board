@@ -26,6 +26,10 @@
       "anomaly": "异常"
     },
     "seriesTag": "系列",
+    "time": {
+      "created": "创建",
+      "updated": "更新"
+    },
     "must": "必须项 / 验收项",
     "forbid": "禁止项 / 边界",
     "method": "验收方式",

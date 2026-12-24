@@ -366,10 +366,12 @@ def main():
 
     prev_docs: dict[str, str] = {}
     prev_crids: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
+    prev_created: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
     for tbl, pk in (("doc", "id"), ("acceptance", "key"), ("requirement", "key")):
         tcols = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
         if tcols:
             prev_crids[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, client_request_id FROM {tbl}").fetchall()} if "client_request_id" in tcols else {}
+            prev_created[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, created_at FROM {tbl}").fetchall()}
             if tbl == "doc":
                 prev_docs = {r[0]: (r[1] or "") for r in conn.execute("SELECT path, category FROM doc").fetchall()}
 
@@ -381,7 +383,7 @@ def main():
             conn.execute(f"DROP TABLE IF EXISTS {tbl}")
         for stmt in SCHEMA_STATEMENTS:
             conn.execute(stmt)
-        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids)
+        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -392,7 +394,7 @@ def main():
     conn.close()
 
 
-def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict):
+def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict):
     project_id = arg_project_id
     if not project_id:
         row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
@@ -423,7 +425,7 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
         conn.execute(
             "INSERT OR REPLACE INTO doc (id, project_id, category, title, path, content, size, mtime, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (did, project_id, cat, title_of(content, p, cat), rel,
-             content, st.st_size, mtime, now, now, prev_crids["doc"].get(did)))
+             content, st.st_size, mtime, prev_created["doc"].get(did) or now, mtime, prev_crids["doc"].get(did)))
 
     known_plans = [r[0] for r in conn.execute("SELECT id FROM plan WHERE project_id = ?", (project_id,)).fetchall()]
     known_bugs = [r[0] for r in conn.execute("SELECT id FROM bug WHERE project_id = ?", (project_id,)).fetchall()]
@@ -434,12 +436,16 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
     if acc_file.exists():
         plan_titles = dict(conn.execute("SELECT id, title FROM plan WHERE project_id = ?", (project_id,)).fetchall())
         acc_items = build_acceptance(acc_file.read_text(encoding="utf-8-sig", errors="replace"), known_plans, known_bugs, plan_titles)
+    acc_mtime = now
+    if acc_file.exists():
+        acc_mtime = datetime.fromtimestamp(acc_file.stat().st_mtime, tz=timezone.utc).isoformat()
     for it in acc_items:
         conn.execute(
             "INSERT OR REPLACE INTO acceptance (key, id, project_id, series, section, must, forbid, method, status, test_file, test_type, test_status, plan_ids, bug_ids, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (it["key"], it["id"], project_id, it["series"], it["section"], it["must"], it["forbid"], it["method"], it["status"],
              it["test_file"], it["test_type"], it["test_status"],
-             json.dumps(it["plan_ids"], ensure_ascii=False), json.dumps(it["bug_ids"], ensure_ascii=False), now, now,
+             json.dumps(it["plan_ids"], ensure_ascii=False), json.dumps(it["bug_ids"], ensure_ascii=False),
+             prev_created["acceptance"].get(it["key"]) or now, acc_mtime,
              prev_crids["acceptance"].get(it["key"])))
     acc_key_by_id = {}
     for it in acc_items:
@@ -450,13 +456,17 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
     req_rows = []
     if req_file.exists():
         req_rows = build_requirements(req_file.read_text(encoding="utf-8-sig", errors="replace"), known_plans, known_bugs, acc_key_by_id)
+    req_mtime = now
+    if req_file.exists():
+        req_mtime = datetime.fromtimestamp(req_file.stat().st_mtime, tz=timezone.utc).isoformat()
     for r in req_rows:
         conn.execute(
             "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
              r["acceptance_raw"], json.dumps(r["acceptance_ids"], ensure_ascii=False), r["related"],
              json.dumps(r["plan_ids"], ensure_ascii=False), json.dumps(r["bug_ids"], ensure_ascii=False),
-             json.dumps(r["extra"], ensure_ascii=False), now, now,
+             json.dumps(r["extra"], ensure_ascii=False),
+             prev_created["requirement"].get(r["key"]) or now, req_mtime,
              prev_crids["requirement"].get(r["key"])))
 
     by_cat = {}

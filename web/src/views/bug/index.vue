@@ -99,7 +99,10 @@
             </div>
 
             <div class="bug-card__footer">
-              <span class="bug-card__date">{{ formatTime(row.created_at) }}</span>
+              <span class="bug-card__date">
+                {{ $t('bug.createdShort') }} {{ formatDateTime(row.created_at) }}
+                <template v-if="row.updated_at"> · {{ $t('bug.updatedShort') }} {{ formatDateTime(row.updated_at) }}</template>
+              </span>
               <div class="bug-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
@@ -324,6 +327,13 @@ const formatTime = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const formatDateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
 </script>
 
