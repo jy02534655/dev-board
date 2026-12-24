@@ -43,7 +43,9 @@
       "fixInfo": "修复信息",
       "fixDate": "修复日期",
       "commit": "提交",
-      "gateResult": "门禁结果"
+      "gateResult": "门禁结果",
+      "rawMd": "原始记录",
+      "rawMdHint": "展开查看 Markdown 原文（文档下线后追溯用）"
     },
     "project": "项目",
     "projectRequired": "请选择项目",

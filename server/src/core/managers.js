@@ -308,7 +308,7 @@ export function deletePlan(id, projectId) {
 }
 
 // ─── bug ───
-const BUG_SEARCH_COLS = ['id', 'title', 'description', 'actual', 'expected', 'code_location', 'source', 'steps', 'type'];
+const BUG_SEARCH_COLS = ['id', 'title', 'description', 'actual', 'expected', 'code_location', 'source', 'steps', 'type', 'raw_md'];
 
 export function listBugs({ projectId, planId, q, category, status, severity, focus, page, limit } = {}) {
   const rows = [];
@@ -381,13 +381,13 @@ export function createBug(body) {
   const id = genId('bug');
   pRun(entry,
     `INSERT INTO bug (id, project_id, plan_id, title, type, description, steps, actual, expected, code_location, source,
-       related_bugs, fix_info, env, severity, status, focus, focus_reason, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       related_bugs, fix_info, env, severity, status, focus, focus_reason, raw_md, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, entry.project.id, body.plan_id || null, body.title, body.type || '', body.description || '',
       body.steps || '', body.actual || '', body.expected || '', body.code_location || '', body.source || '',
       JSON.stringify(body.related_bugs || []), JSON.stringify(body.fix_info || {}), body.env || '',
       body.severity || 'normal', body.status || 'open', body.focus ? 1 : 0, body.focus_reason || '',
-      now(), now(), body.client_request_id || null]);
+      body.raw_md || '', now(), now(), body.client_request_id || null]);
   return { data: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 
@@ -398,7 +398,7 @@ export function updateBug(id, body) {
   if (loc.errors) return { errors: loc.errors };
   const { entry, row: existing } = loc;
   const next = { ...existing };
-  const assign = ['title', 'type', 'description', 'steps', 'actual', 'expected', 'code_location', 'source', 'env', 'severity', 'status', 'focus_reason'];
+  const assign = ['title', 'type', 'description', 'steps', 'actual', 'expected', 'code_location', 'source', 'env', 'severity', 'status', 'focus_reason', 'raw_md'];
   for (const k of assign) if (body[k] !== undefined) next[k] = body[k];
   if (body.plan_id !== undefined) next.plan_id = body.plan_id || null;
   if (body.focus !== undefined) next.focus = body.focus ? 1 : 0;
@@ -415,10 +415,10 @@ export function updateBug(id, body) {
   pRun(entry,
     `UPDATE bug SET plan_id = ?, title = ?, type = ?, description = ?, steps = ?, actual = ?, expected = ?,
        code_location = ?, source = ?, related_bugs = ?, fix_info = ?, env = ?, severity = ?, status = ?,
-       focus = ?, focus_reason = ?, updated_at = ? WHERE id = ?`,
+       focus = ?, focus_reason = ?, raw_md = ?, updated_at = ? WHERE id = ?`,
     [next.plan_id, next.title, next.type, next.description, next.steps, next.actual, next.expected,
       next.code_location, next.source, next.related_bugs, next.fix_info, next.env, next.severity, next.status,
-      next.focus, next.focus_reason, next.updated_at, id]);
+      next.focus, next.focus_reason, next.raw_md || '', next.updated_at, id]);
   return { data: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 

@@ -80,6 +80,7 @@ export const schemas = {
       status: { type: 'string', enum: BUG_STATUSES, description: '状态' },
       focus: { type: 'boolean', description: '是否重点关注（反复出现/复发）' },
       focus_reason: { type: 'string', maxLength: 500, description: '重点关注原因' },
+      raw_md: { type: 'string', maxLength: 60000, description: '原始 Markdown 章节原文（文档下线后追溯用）' },
       client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
     },
     required: ['project_id', 'title'],

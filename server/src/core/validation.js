@@ -22,7 +22,7 @@ const PLAN_FIELDS = ['project_id', 'title', 'category', 'priority', 'status', 'c
 const BUG_FIELDS = [
   'project_id', 'plan_id', 'title', 'type', 'description', 'steps', 'actual', 'expected',
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
-  'focus', 'focus_reason', ...META_FIELDS,
+  'focus', 'focus_reason', 'raw_md', ...META_FIELDS,
 ];
 const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
@@ -177,6 +177,7 @@ export function validateBug(body, { partial = false } = {}) {
     severity: { type: 'string', enum: BUG_SEVERITIES },
     status: { type: 'string', enum: BUG_STATUSES },
     focus_reason: { type: 'string', maxLength: 500 },
+    raw_md: { type: 'string', maxLength: 60000 },
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });

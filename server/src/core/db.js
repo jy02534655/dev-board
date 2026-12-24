@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS bug (
   status        TEXT NOT NULL DEFAULT 'open',
   focus         INTEGER NOT NULL DEFAULT 0,
   focus_reason  TEXT NOT NULL DEFAULT '',
+  raw_md        TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL,
   updated_at    TEXT,
   client_request_id TEXT
@@ -208,6 +209,7 @@ function ensureSchema(db) {
   migrateTestRun(db);
   migrateScriptDescription(db);
   migrateLibraryClientRequestId(db);
+  migrateBugRawMd(db);
   ensureRunIndexes(db);
 }
 
@@ -218,6 +220,14 @@ function migrateLibraryClientRequestId(db) {
     if (!cols.includes('client_request_id')) {
       db.exec(`ALTER TABLE ${tbl} ADD COLUMN client_request_id TEXT`);
     }
+  }
+}
+
+// 迁移 bug：老库补 raw_md（原始 Markdown 章节原文，供文档下线后追溯）列
+function migrateBugRawMd(db) {
+  const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
+  if (!cols.includes('raw_md')) {
+    db.exec("ALTER TABLE bug ADD COLUMN raw_md TEXT NOT NULL DEFAULT ''");
   }
 }
 

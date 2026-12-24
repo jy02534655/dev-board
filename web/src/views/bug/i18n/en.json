@@ -43,7 +43,9 @@
       "fixInfo": "Fix Info",
       "fixDate": "Fix Date",
       "commit": "Commit",
-      "gateResult": "Gate Result"
+      "gateResult": "Gate Result",
+      "rawMd": "Raw Record",
+      "rawMdHint": "Show original Markdown (kept for traceability after docs retire)"
     },
     "project": "Project",
     "projectRequired": "Select a project",

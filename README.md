@@ -38,6 +38,10 @@ dev-board/
 
 ## 启动
 
+**Windows 一键启动**：直接双击根目录 `start.bat`。脚本会自动检查 `node` / `npm`、按需安装前后端依赖，只在**一个窗口**内后台启动后端、前台运行前端（已运行的端口会自动跳过，避免重复启动）。启动后访问 `http://localhost:5175` 即可（后端 API 在 `http://127.0.0.1:5180`）；关闭这一个窗口即同时停止前后端。
+
+手动启动（或需要覆盖端口时）：
+
 后端（默认 `127.0.0.1:5180`，可用 `PORT` / `HOST` 覆盖）：
 
 ```powershell
@@ -58,7 +62,7 @@ npm run dev
 
 - 计划：`status = planning | in_progress | done | archived`；`priority = P0 | P1 | P2 | P3`；`category` 为分类（如 `01-世界地图与NPC`）
 - Bug：`status = open | in_progress | fixed | verified | closed | transferred | wont_fix | duplicate`；`severity = critical | high | normal | low`；`type` 为分类（界面/地图/NPC/…）
-- Bug 额外字段：`type / actual / expected / code_location / source / related_bugs / fix_info / focus / focus_reason`
+- Bug 额外字段：`type / actual / expected / code_location / source / related_bugs / fix_info / focus / focus_reason / raw_md`（`raw_md` 为原始 Markdown 章节原文，迁移时整段保留，详情页可展开查看，搜索 `q` 命中）
 - **重点关注**：反复出现的 Bug 用 `focus=1` + `focus_reason` 标记，列表可只看重点关注
 - `transferred` 必须有 `plan_id`（关联计划）
 - 计划 `config`：`{ summary, acceptance, checklist[], test_cases[]（对象：用例字段或 {id,title,detail}）, configs{tables,note,raw}, docs{文件名: markdown}, linked_bugs[], source_dir, fields? }`
@@ -137,6 +141,7 @@ python tools/sync_legend_library.py
 
   - 当前结果：文档 157 篇、验收条目 423 条（其中 360 条带测试文件映射）、台账条目 155 条
 - 脚本功能说明（`script.description`）统一数据源在 `tools/script_descriptions.py`（迁移时自动为空白说明补全，也可单独执行 `python tools/script_descriptions.py` 直接写库）。其中「仿真人冒烟」原命令 `--case human_smoke` 非合法参数（该工具仅支持 `list/validate/coverage/run` 子命令），已修正为 `python tools/sim/run_human_suite.py run --name human_smoke`。
+- Markdown ↔ 库一致性：`python tools/legend_md_sync.py check`（只读比对，漂移退出码 1）/ `backfill --apply`（把 docs/bugs 章节原文回填 `bug.raw_md`）；本次已回填 109 条、回灌 4 个计划的 9 处文档漂移，复查零漂移。
 - 治理动作：跳过已合并的重复计划目录 `PERF-010-长期性能优化`；3 条编号冲突重编号（BUG-场景-002→003、BUG-界面-018→067、BUG-界面-019→068，原编号记入 `fix_info.legacy_id`）；清理 1 条悬挂关联；`[meta]` 块拆为独立列
 - 目标项目 `.gitignore` 已追加 `.dev-board/`
 
@@ -146,6 +151,7 @@ python tools/sync_legend_library.py
 cd server && npm start                 # 先启动服务
 cd web && npm run build                # 前端构建
 python .temp/rest_regress.py           # REST 全链路回归（临时项目，跑完即删）
+node .temp/raw_md_smoke.mjs            # Bug 原文列 raw_md 冒烟（临时项目，跑完即删）
 node .temp/lib_regress.mjs             # 资料库写入回写源文件与同步回归（隔离临时项目）
 node .temp/mcp_smoke.mjs               # MCP 冒烟
 ```

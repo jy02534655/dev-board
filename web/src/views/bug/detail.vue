@@ -79,6 +79,15 @@
         </div>
       </template>
 
+      <template v-if="bug.raw_md">
+        <el-divider content-position="left">{{ $t('bug.fields.rawMd') }}</el-divider>
+        <el-collapse>
+          <el-collapse-item :title="$t('bug.fields.rawMdHint')" name="raw_md">
+            <pre class="raw-md">{{ bug.raw_md }}</pre>
+          </el-collapse-item>
+        </el-collapse>
+      </template>
+
       <div class="verify-header">
         <span class="verify-title">{{ $t('bug.verify.title') }}</span>
         <el-button size="small" type="primary" plain @click="openVerify">{{ $t('bug.verify.action') }}</el-button>
@@ -333,6 +342,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .detail-block { margin-top: 12px; }
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 220px; overflow-y: auto; }
+.raw-md { font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0; max-height: 320px; overflow-y: auto; color: var(--text-primary); font-family: inherit; }
 .clickable-tag { cursor: pointer; margin: 2px 4px 2px 0; }
 .hint-block { font-size: 12px; color: var(--text-tertiary); margin: 8px 0 4px; }
 .verify-header { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }

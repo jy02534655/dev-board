@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS bug (
   status        TEXT NOT NULL DEFAULT 'open',
   focus         INTEGER NOT NULL DEFAULT 0,
   focus_reason  TEXT NOT NULL DEFAULT '',
+  raw_md        TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL,
   updated_at    TEXT,
   client_request_id TEXT
@@ -808,6 +809,7 @@ def parse_bug_block(block: str, default_status: str, file_rel: str):
         "source": clean_md(source, 300),
         "related_bugs": related,
         "fix_info": fix_info,
+        "raw_md": body_text.strip()[:60000],
         "plan_id": plan_id,
         "created_at": iso(created),
         "updated_at": iso(updated),
@@ -1002,12 +1004,12 @@ def main():
         conn.execute(
             """INSERT OR REPLACE INTO bug
                (id, project_id, plan_id, title, type, description, steps, actual, expected, code_location,
-                source, related_bugs, fix_info, env, severity, status, focus, focus_reason, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                source, related_bugs, fix_info, env, severity, status, focus, focus_reason, raw_md, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (b["id"], project_id, b["plan_id"], b["title"], b["type"], b["description"], b["steps"],
              b["actual"], b["expected"], b["code_location"], b["source"], json.dumps(b["related_bugs"], ensure_ascii=False),
              json.dumps(b["fix_info"], ensure_ascii=False), "", b["severity"], b["status"], focus, reason,
-             b["created_at"], b["updated_at"]))
+             b.get("raw_md", ""), b["created_at"], b["updated_at"]))
         inserted_bugs += 1
 
     # ── 回填计划的 linked_bugs ──
