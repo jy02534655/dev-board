@@ -157,7 +157,8 @@ def cell_of(headers, row, *names) -> str:
 
 
 RANGE_RE = re.compile(r"^([A-Za-z]+)(\d+)(?:\.\d+)?[–\-~—](?:([A-Za-z]+))?(\d+)(?:\.\d+)?$")
-TOKEN_RE = re.compile(r"[A-Za-z]+\d+(?:\.\d+)?(?:[–\-~—][A-Za-z]*\d+(?:\.\d+)?)?")
+# 兼容带连字符后缀的编号：BAL2-1（数字后缀）、PATH2-a（字母后缀）；范围仍按 A1–A3 解析
+TOKEN_RE = re.compile(r"[A-Za-z]+\d+(?:\.\d+)?(?:[–\-~—](?:[A-Za-z]*\d+(?:\.\d+)?|[A-Za-z]+))?(?:\.\d+)?")
 
 
 def expand_ids(text: str, limit: int = 120) -> list[str]:
@@ -174,7 +175,8 @@ def expand_ids(text: str, limit: int = 120) -> list[str]:
             if 0 < n2 - n1 <= 60 and prefix:
                 out.extend(f"{prefix}{n}" for n in range(n1, n2 + 1))
             else:
-                out.append(f"{p1}{n1s}")
+                # 非法/歧义范围（如 BAL2-1 被读成 2→1）→ 整段当作字面编号保留
+                out.append(tok)
         else:
             out.append(tok)
         if len(out) >= limit:
@@ -252,7 +254,10 @@ def build_acceptance(text: str, known_plans: list[str], known_bugs: list[str], p
     for aid_cell, tfile, ttype, tstatus in mappings:
         pids = find_known_ids(aid_cell, known_plans)
         hints = " ".join(f"{p} {plan_titles.get(p, '')}" for p in pids)
-        hint_chars = {ch for ch in hints if '\u4e00' <= ch <= '\u9fff'}
+        # 跨章节重号（如基础交互 A1–A18 与 CARD-002 A1–A12 同 id 不同 section）：
+        # 把本行自身的类型/状态文本也并入 hint，让 section 匹配能区分同 id 的不同条目
+        row_text = f"{ttype or ''} {tstatus or ''}"
+        hint_chars = {ch for ch in (hints + " " + row_text) if '\u4e00' <= ch <= '\u9fff'}
         for eid in expand_ids(aid_cell):
             cands = by_id.get(eid, [])
             if not cands:
