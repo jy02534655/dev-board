@@ -68,7 +68,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Folder, Collection, Warning, Cpu, VideoPlay, Fold, Expand } from '@element-plus/icons-vue';
+import { Folder, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand } from '@element-plus/icons-vue';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
@@ -109,6 +109,7 @@ const navItems = [
   { route: 'bugs', icon: Warning, i18nKey: 'nav.bugs' },
   { route: 'scripts', icon: Cpu, i18nKey: 'nav.scripts' },
   { route: 'test-runs', icon: VideoPlay, i18nKey: 'nav.testRuns' },
+  { route: 'library', icon: Reading, i18nKey: 'nav.library' },
 ];
 
 const onLocaleChange = (val) => {

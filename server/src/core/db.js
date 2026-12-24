@@ -119,6 +119,55 @@ CREATE TABLE IF NOT EXISTS attachment (
   size       INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS doc (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  category   TEXT NOT NULL DEFAULT '',
+  title      TEXT NOT NULL DEFAULT '',
+  path       TEXT NOT NULL DEFAULT '',
+  content    TEXT NOT NULL DEFAULT '',
+  size       INTEGER NOT NULL DEFAULT 0,
+  mtime      TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS acceptance (
+  key         TEXT PRIMARY KEY,
+  id          TEXT NOT NULL,
+  project_id  TEXT NOT NULL,
+  series      TEXT NOT NULL DEFAULT '',
+  section     TEXT NOT NULL DEFAULT '',
+  must        TEXT NOT NULL DEFAULT '',
+  forbid      TEXT NOT NULL DEFAULT '',
+  method      TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT '',
+  test_file   TEXT NOT NULL DEFAULT '',
+  test_type   TEXT NOT NULL DEFAULT '',
+  test_status TEXT NOT NULL DEFAULT '',
+  plan_ids    TEXT NOT NULL DEFAULT '[]',
+  bug_ids     TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS requirement (
+  key            TEXT PRIMARY KEY,
+  id             TEXT NOT NULL,
+  project_id     TEXT NOT NULL,
+  kind           TEXT NOT NULL DEFAULT 'requirement',
+  category       TEXT NOT NULL DEFAULT '',
+  title          TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT '',
+  basis          TEXT NOT NULL DEFAULT '',
+  impl_status    TEXT NOT NULL DEFAULT '',
+  acceptance_raw TEXT NOT NULL DEFAULT '',
+  acceptance_ids TEXT NOT NULL DEFAULT '[]',
+  related        TEXT NOT NULL DEFAULT '',
+  plan_ids       TEXT NOT NULL DEFAULT '[]',
+  bug_ids        TEXT NOT NULL DEFAULT '[]',
+  extra          TEXT NOT NULL DEFAULT '{}',
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_plan_project ON plan(project_id);
 CREATE INDEX IF NOT EXISTS idx_plan_category ON plan(category);
 CREATE INDEX IF NOT EXISTS idx_bug_project ON bug(project_id);
@@ -130,6 +179,14 @@ CREATE INDEX IF NOT EXISTS idx_link_script ON link(script_id);
 CREATE INDEX IF NOT EXISTS idx_run_project ON test_run(project_id);
 CREATE INDEX IF NOT EXISTS idx_run_script ON test_run(script_id);
 CREATE INDEX IF NOT EXISTS idx_att_owner ON attachment(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_doc_project ON doc(project_id);
+CREATE INDEX IF NOT EXISTS idx_doc_category ON doc(category);
+CREATE INDEX IF NOT EXISTS idx_acc_project ON acceptance(project_id);
+CREATE INDEX IF NOT EXISTS idx_acc_series ON acceptance(series);
+CREATE INDEX IF NOT EXISTS idx_acc_id ON acceptance(id);
+CREATE INDEX IF NOT EXISTS idx_req_id ON requirement(id);
+CREATE INDEX IF NOT EXISTS idx_req_project ON requirement(project_id);
+CREATE INDEX IF NOT EXISTS idx_req_kind ON requirement(kind);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }

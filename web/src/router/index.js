@@ -7,6 +7,7 @@ const routes = [
   { path: '/bugs', name: 'bugs', component: () => import('@/views/bug/index.vue'), meta: { title: 'Bug' } },
   { path: '/scripts', name: 'scripts', component: () => import('@/views/script/index.vue'), meta: { title: '脚本' } },
   { path: '/test-runs', name: 'test-runs', component: () => import('@/views/testrun/index.vue'), meta: { title: '测试记录' } },
+  { path: '/library', name: 'library', component: () => import('@/views/library/index.vue'), meta: { title: '资料' } },
 ];
 
 const router = createRouter({

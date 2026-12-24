@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -126,6 +127,63 @@ CREATE TABLE IF NOT EXISTS attachment (
   size       INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS doc (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  category   TEXT NOT NULL DEFAULT '',
+  title      TEXT NOT NULL DEFAULT '',
+  path       TEXT NOT NULL DEFAULT '',
+  content    TEXT NOT NULL DEFAULT '',
+  size       INTEGER NOT NULL DEFAULT 0,
+  mtime      TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS acceptance (
+  key         TEXT PRIMARY KEY,
+  id          TEXT NOT NULL,
+  project_id  TEXT NOT NULL,
+  series      TEXT NOT NULL DEFAULT '',
+  section     TEXT NOT NULL DEFAULT '',
+  must        TEXT NOT NULL DEFAULT '',
+  forbid      TEXT NOT NULL DEFAULT '',
+  method      TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT '',
+  test_file   TEXT NOT NULL DEFAULT '',
+  test_type   TEXT NOT NULL DEFAULT '',
+  test_status TEXT NOT NULL DEFAULT '',
+  plan_ids    TEXT NOT NULL DEFAULT '[]',
+  bug_ids     TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS requirement (
+  key            TEXT PRIMARY KEY,
+  id             TEXT NOT NULL,
+  project_id     TEXT NOT NULL,
+  kind           TEXT NOT NULL DEFAULT 'requirement',
+  category       TEXT NOT NULL DEFAULT '',
+  title          TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT '',
+  basis          TEXT NOT NULL DEFAULT '',
+  impl_status    TEXT NOT NULL DEFAULT '',
+  acceptance_raw TEXT NOT NULL DEFAULT '',
+  acceptance_ids TEXT NOT NULL DEFAULT '[]',
+  related        TEXT NOT NULL DEFAULT '',
+  plan_ids       TEXT NOT NULL DEFAULT '[]',
+  bug_ids        TEXT NOT NULL DEFAULT '[]',
+  extra          TEXT NOT NULL DEFAULT '{}',
+  created_at     TEXT NOT NULL,
+  updated_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_doc_project ON doc(project_id);
+CREATE INDEX IF NOT EXISTS idx_doc_category ON doc(category);
+CREATE INDEX IF NOT EXISTS idx_acc_project ON acceptance(project_id);
+CREATE INDEX IF NOT EXISTS idx_acc_series ON acceptance(series);
+CREATE INDEX IF NOT EXISTS idx_acc_id ON acceptance(id);
+CREATE INDEX IF NOT EXISTS idx_req_id ON requirement(id);
+CREATE INDEX IF NOT EXISTS idx_req_project ON requirement(project_id);
+CREATE INDEX IF NOT EXISTS idx_req_kind ON requirement(kind);
 """
 
 
@@ -404,7 +462,17 @@ DEFAULT_SCRIPTS = [
     ("script_static_gate", "静态门禁（无引擎）", "audit", "check_static.cmd", 900),
     ("script_ui_baseline", "UI 截图基线", "audit",
      "python tools/gate/check_ui_baseline.py --require-baseline", 300),
+    ("script_plan_test_audit", "计划级测试审计", "audit",
+     "python -B tools/gate/plan_test_audit.py", 600),
+    ("script_run_plan_tests", "一键跑某计划全部测试（改 params 的 --plan）", "other",
+     "python -B tools/gate/run_plan_tests.py", 2400),
+    ("script_soak_autohunt", "挂机 soak（60 分钟，需 GODOT_BIN）", "human-sim",
+     "bash tools/gate/soak_autohunt.sh 60", 4200),
 ]
+# script_run_plan_tests 使用 params 追加参数（后端把 params 展开为 --key=value）
+DEFAULT_SCRIPT_PARAMS = {
+    "script_run_plan_tests": {"--plan": "DROP-003"},
+}
 
 
 def collect_docs(plan_dir: Path):
@@ -974,16 +1042,17 @@ def main():
             print(f"[legacy] 复制 script/link 失败（忽略）: {e}")
         legacy.close()
 
-    # ── 补充默认测试脚本（按名称幂等） ──
+    # ── 补充默认测试脚本（按 id 或名称幂等） ──
     added_scripts = 0
     for sid, name, stype, command, timeout in DEFAULT_SCRIPTS:
-        exists = conn.execute("SELECT 1 FROM script WHERE project_id = ? AND name = ?",
-                              (project_id, name)).fetchone()
+        exists = conn.execute("SELECT 1 FROM script WHERE project_id = ? AND (id = ? OR name = ?)",
+                              (project_id, sid, name)).fetchone()
         if exists:
             continue
+        params_json = json.dumps(DEFAULT_SCRIPT_PARAMS.get(sid, {}), ensure_ascii=False)
         conn.execute(
             "INSERT OR IGNORE INTO script (id, project_id, name, type, command, params, timeout, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (sid, project_id, name, stype, command, "{}", timeout,
+            (sid, project_id, name, stype, command, params_json, timeout,
              "2026-12-24T00:00:00Z", "2026-12-24T00:00:00Z", None))
         added_scripts += 1
 
@@ -1057,6 +1126,19 @@ def main():
     print("Bug 严重度分布:", dict(conn.execute("SELECT severity, COUNT(*) FROM bug GROUP BY severity").fetchall()))
     print("=" * 60)
     conn.close()
+
+    # ── 资料库（doc / acceptance / requirement）同步，失败不影响主迁移 ──
+    try:
+        sync_script = Path(__file__).resolve().parent / "sync_legend_library.py"
+        r = subprocess.run(
+            [sys.executable, str(sync_script), "--project-root", str(project_root), "--db", str(project_db)],
+            check=False, capture_output=True, text=True, timeout=300)
+        for line in (r.stdout or "").strip().splitlines():
+            print(f"[library] {line}")
+        if r.returncode != 0:
+            print(f"[library] 资料库同步返回码 {r.returncode}（忽略）: {(r.stderr or '').strip()[:300]}")
+    except Exception as e:
+        print(f"[library] 资料库同步失败（忽略）: {e}")
 
 
 if __name__ == "__main__":

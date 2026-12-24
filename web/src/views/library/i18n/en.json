@@ -1,0 +1,46 @@
+{
+  "lib": {
+    "title": "Library",
+    "syncHint": "Project docs, acceptance checklist and requirements are synced via tools/sync_legend_library.py",
+    "tabs": {
+      "docs": "Documents",
+      "acceptance": "Acceptance",
+      "requirement": "Requirements"
+    },
+    "filter": {
+      "docSearch": "Search title / path / content",
+      "allCategories": "All categories",
+      "accSearch": "Search ID / item / method / test file",
+      "reqSearch": "Search ID / title / status / acceptance ID",
+      "allSeries": "All series",
+      "allKinds": "All types"
+    },
+    "kind": {
+      "requirement": "Requirement",
+      "pending": "Pending",
+      "decision": "Decision",
+      "anomaly": "Anomaly"
+    },
+    "seriesTag": "Series",
+    "must": "Must have",
+    "forbid": "Forbidden / boundary",
+    "method": "Method",
+    "testMap": "Test file mapping",
+    "noTestMap": "No test file mapping in acceptance checklist §12",
+    "hasTest": "Mapped",
+    "relatedPlans": "Related plans (click to open)",
+    "relatedBugs": "Related bugs (click to open)",
+    "implStatus": "Implementation status",
+    "advice": "Advice / resolution",
+    "basis": "Basis / conflict",
+    "relatedRaw": "Raw related field",
+    "acceptanceIds": "Acceptance IDs",
+    "clickToView": "click to view item",
+    "docDetail": "Document",
+    "accDetail": "Acceptance item",
+    "reqDetail": "Requirement item",
+    "emptyDoc": "No documents synced yet, run python tools/sync_legend_library.py",
+    "emptyAcc": "Acceptance checklist not synced",
+    "emptyReq": "Requirement ledger not synced"
+  }
+}

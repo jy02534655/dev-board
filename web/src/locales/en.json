@@ -4,7 +4,8 @@
     "plans": "Plans",
     "bugs": "Bugs",
     "scripts": "Test Scripts",
-    "testRuns": "Test Runs"
+    "testRuns": "Test Runs",
+    "library": "Library"
   },
   "common": {
     "add": "Add",

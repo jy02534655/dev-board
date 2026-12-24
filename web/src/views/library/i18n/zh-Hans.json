@@ -1,0 +1,46 @@
+{
+  "lib": {
+    "title": "资料",
+    "syncHint": "项目级文档、验收清单与需求台账来自项目目录同步（tools/sync_legend_library.py）",
+    "tabs": {
+      "docs": "文档库",
+      "acceptance": "验收清单",
+      "requirement": "需求台账"
+    },
+    "filter": {
+      "docSearch": "搜索文档标题 / 路径 / 正文",
+      "allCategories": "全部文档分类",
+      "accSearch": "搜索编号 / 必须项 / 验收方式 / 测试文件",
+      "reqSearch": "搜索编号 / 标题 / 状态 / 验收编号",
+      "allSeries": "全部系列（A/B/U…）",
+      "allKinds": "全部类型"
+    },
+    "kind": {
+      "requirement": "需求",
+      "pending": "待拍板",
+      "decision": "裁决",
+      "anomaly": "异常"
+    },
+    "seriesTag": "系列",
+    "must": "必须项 / 验收项",
+    "forbid": "禁止项 / 边界",
+    "method": "验收方式",
+    "testMap": "测试文件映射",
+    "noTestMap": "验收清单 §12 暂无该编号的测试文件映射",
+    "hasTest": "有测试映射",
+    "relatedPlans": "关联计划（点击跳转）",
+    "relatedBugs": "关联 Bug（点击跳转）",
+    "implStatus": "实现状态",
+    "advice": "建议 / 处理意见",
+    "basis": "依据 / 冲突说明",
+    "relatedRaw": "原文关联项",
+    "acceptanceIds": "验收编号",
+    "clickToView": "点击查看条目",
+    "docDetail": "文档详情",
+    "accDetail": "验收条目详情",
+    "reqDetail": "需求条目详情",
+    "emptyDoc": "当前项目尚未同步文档，请运行 python tools/sync_legend_library.py",
+    "emptyAcc": "当前项目尚未同步验收清单",
+    "emptyReq": "当前项目尚未同步需求台账"
+  }
+}

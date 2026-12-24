@@ -755,3 +755,104 @@ export function deleteAttachment(id, projectId) {
   safeUnlink(loc.row.path);
   return { data: { deleted: true } };
 }
+
+// ─── 资料库：doc / acceptance / requirement（由 tools/sync_legend_library.py 同步，只读） ───
+function libEntries(projectId) {
+  if (!projectId) return listProjectDbs();
+  const entry = getProjectDb(projectId);
+  return entry ? [entry] : [];
+}
+
+function getByKey(table, key, projectId) {
+  for (const entry of libEntries(projectId)) {
+    const row = pGet(entry, `SELECT * FROM ${table} WHERE key = ?`, [key]);
+    if (row) return { entry, row };
+  }
+  return { errors: [{ field: 'key', message: '记录不存在' }], notFound: true };
+}
+
+const normalizeAcceptance = (r) => (r ? { ...r, plan_ids: parseJson(r.plan_ids, []), bug_ids: parseJson(r.bug_ids, []) } : r);
+const normalizeRequirement = (r) => (r ? {
+  ...r,
+  acceptance_ids: parseJson(r.acceptance_ids, []),
+  plan_ids: parseJson(r.plan_ids, []),
+  bug_ids: parseJson(r.bug_ids, []),
+  extra: parseJson(r.extra, {}),
+} : r);
+
+export function listDocs({ projectId, q, category, page, limit } = {}) {
+  const rows = [];
+  for (const entry of libEntries(projectId)) {
+    const where = ['project_id = ?'];
+    const params = [entry.project.id];
+    applyQ(where, params, q, ['title', 'path', 'category', 'content']);
+    if (category) { where.push('category = ?'); params.push(category); }
+    rows.push(...pAll(entry,
+      `SELECT id, project_id, category, title, path, size, mtime, created_at, updated_at FROM doc WHERE ${where.join(' AND ')} ORDER BY rowid`,
+      params));
+  }
+  return paginate(rows, { page, limit });
+}
+
+export function getDoc(id, projectId) {
+  const loc = locate('doc', id, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  return { data: loc.row };
+}
+
+export function getDocCategories(projectId) {
+  const out = new Map();
+  for (const entry of libEntries(projectId)) {
+    for (const r of pAll(entry, 'SELECT category, COUNT(*) c FROM doc GROUP BY category')) {
+      out.set(r.category, (out.get(r.category) || 0) + r.c);
+    }
+  }
+  return { data: [...out.entries()].map(([category, count]) => ({ category, count })) };
+}
+
+export function listAcceptance({ projectId, q, series, page, limit } = {}) {
+  const rows = [];
+  for (const entry of libEntries(projectId)) {
+    const where = ['project_id = ?'];
+    const params = [entry.project.id];
+    applyQ(where, params, q, ['id', 'series', 'section', 'must', 'forbid', 'method', 'status', 'test_file']);
+    if (series) { where.push('series = ?'); params.push(series); }
+    rows.push(...pAll(entry, `SELECT * FROM acceptance WHERE ${where.join(' AND ')} ORDER BY rowid`, params).map(normalizeAcceptance));
+  }
+  return paginate(rows, { page, limit });
+}
+
+export function getAcceptance(key, projectId) {
+  const loc = getByKey('acceptance', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  return { data: normalizeAcceptance(loc.row) };
+}
+
+export function getAcceptanceSeries(projectId) {
+  const out = new Map();
+  for (const entry of libEntries(projectId)) {
+    for (const r of pAll(entry, 'SELECT series, COUNT(*) c FROM acceptance GROUP BY series ORDER BY series')) {
+      out.set(r.series, (out.get(r.series) || 0) + r.c);
+    }
+  }
+  return { data: [...out.entries()].map(([series, count]) => ({ series, count })) };
+}
+
+export function listRequirements({ projectId, q, kind, status, page, limit } = {}) {
+  const rows = [];
+  for (const entry of libEntries(projectId)) {
+    const where = ['project_id = ?'];
+    const params = [entry.project.id];
+    applyQ(where, params, q, ['id', 'title', 'status', 'basis', 'impl_status', 'acceptance_raw', 'related', 'category']);
+    if (kind) { where.push('kind = ?'); params.push(kind); }
+    if (status) { where.push('status = ?'); params.push(status); }
+    rows.push(...pAll(entry, `SELECT * FROM requirement WHERE ${where.join(' AND ')} ORDER BY rowid`, params).map(normalizeRequirement));
+  }
+  return paginate(rows, { page, limit });
+}
+
+export function getRequirement(key, projectId) {
+  const loc = getByKey('requirement', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  return { data: normalizeRequirement(loc.row) };
+}

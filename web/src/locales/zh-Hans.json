@@ -4,7 +4,8 @@
     "plans": "计划",
     "bugs": "Bug",
     "scripts": "测试脚本",
-    "testRuns": "测试记录"
+    "testRuns": "测试记录",
+    "library": "资料"
   },
   "common": {
     "add": "新增",

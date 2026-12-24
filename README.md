@@ -75,13 +75,14 @@ npm run dev
   - Bug 搜索列：id / title / description / actual / expected / code_location / source / steps / type
   - 脚本搜索列：name / command / type
 - `category`：计划按 `category`、Bug 按 `type` 过滤；脚本按 `type` 过滤
+- 资料库筛选：文档 `category`、验收清单 `series`、需求台账 `kind`（requirement/pending/decision/anomaly）
 - `status`、`priority`（计划）、`severity` / `focus`（Bug）
-- `plan_id`（Bug）、`script_id` / `source_type` / `source_id`（关联）、`bug_id`（测试记录）
+- `plan_id`（Bug）、`script_id` / `source_type` / `source_id`（关联）、`bug_id`（测试记录）；资料库三张表同样支持 `project_id`
 - `page` / `limit`：**不传则返回全部**（避免 AI/MCP 被静默截断），传了才分页
 
 ## AI 接入
 
-- **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/templates/:entity`
+- **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/templates/:entity`、`/api/docs`、`/api/acceptance`、`/api/requirements`（资料库为只读接口）
   - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`
   - 校验失败返回 400 + `{ success: false, errors: [{field, message}] }`；未知字段、非法枚举一律拒绝
   - `/api` 下未匹配路由与未捕获异常均返回 JSON（不再有 HTML 500）
@@ -106,6 +107,10 @@ npm run dev
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
 - 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、命令、参数、超时；支持注册、编辑、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行
 - 测试记录：脚本名/关联 Bug/状态/退出码/时间/输出，运行中自动轮询
+- 资料（侧边栏「资料」，路由 `/library`）：三个标签页
+  - **文档库**：同步项目级文档（PRD、验收清单原文、数值表、界面交互规格、各类规范、decisions、reviews、assets_catalog、计划 README、盘点/交接文档、reports 下的 md 报告等）到项目库 `doc` 表；支持模糊搜索（标题/路径/正文）、分类筛选、分页与全文 Markdown 预览
+  - **验收清单**：解析 `docs/验收清单.md` 各章节的编号表为结构化条目（必须项/禁止项/验收方式/状态），并合并 §12 测试文件映射；支持关键词与系列（A/B/I/U…）筛选；详情可点击关联计划/Bug 跳转。源文档存在跨章重号（如 §11.8 卡牌 A1–A12 与 §1 基础交互 A1–A21），用内部主键 `key` 区分（界面显示原 `id`）
+  - **需求台账**：解析 `docs/需求台账.md` 主表（需求）+ 待拍板清单 + 产品裁决 + 异常条目；展开验收编号区间（如 `P1–P8`）并与计划/Bug 互链；详情中验收编号可点击查看对应验收条目
 - 编辑弹窗保存成功后自动关闭并刷新列表；编辑时携带 `id` 正确更新
 
 ## 数据迁移与治理
@@ -118,7 +123,14 @@ python tools/migrate_legend_docs.py --rebuild  # 清空项目库重建
 
 - 来源：`E:\游戏\我的传奇\docs\plans/**` 与 `docs/bugs/**/*.md`
 - 目标：`E:\游戏\我的传奇\.dev-board\dev-board.db`（同时把 project 行写入 `registry.db`）
-- 当前结果：计划 101（13 分类）、Bug 112（9 类型；fixed 73 / open 23 / transferred 16）、重点关注 25 条、计划关联 Bug 28 个、Bug 关联计划 67 条、脚本 13 条（旧库 7 条 + 补齐：全图连通审计、全图巡路（地图点位仿真人探针）、全量点位可达性基线、内容配置校验、静态门禁（无引擎）、UI 截图基线）；测试用例 1158 条（含详情 1041 条）、configs.md 配置 92 个计划 313 张表、原始文档 132 份 md（plan.md / requirements.md / research.md 等）
+- 当前结果：计划 101（13 分类）、Bug 112（9 类型；fixed 73 / open 23 / transferred 16）、重点关注 25 条、计划关联 Bug 28 个、Bug 关联计划 67 条、脚本 16 条（旧库 7 条 + 补齐 9 条：全图连通审计、全图巡路（地图点位仿真人探针）、全量点位可达性基线、内容配置校验、静态门禁（无引擎）、UI 截图基线、计划级测试审计、一键跑某计划全部测试（params `--plan`）、挂机 soak（需 GODOT_BIN））；测试用例 1158 条（含详情 1041 条）、configs.md 配置 92 个计划 313 张表、原始文档 132 份 md（plan.md / requirements.md / research.md 等）
+- 资料库同步（独立于计划/Bug 迁移，幂等重建 `doc / acceptance / requirement` 三张表）：
+
+```bash
+python tools/sync_legend_library.py
+```
+
+  - 当前结果：文档 157 篇、验收条目 423 条（其中 357 条带测试文件映射）、台账条目 155 条
 - 治理动作：跳过已合并的重复计划目录 `PERF-010-长期性能优化`；3 条编号冲突重编号（BUG-场景-002→003、BUG-界面-018→067、BUG-界面-019→068，原编号记入 `fix_info.legacy_id`）；清理 1 条悬挂关联；`[meta]` 块拆为独立列
 - 目标项目 `.gitignore` 已追加 `.dev-board/`
 
