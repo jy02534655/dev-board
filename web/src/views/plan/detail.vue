@@ -169,7 +169,7 @@ import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
 
 const router = useRouter();
-const i18n = useI18n({ useScope: 'global' });
+const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['closed']);
 
 const plan = ref(null);
@@ -201,8 +201,8 @@ const checklistRaw = computed(() => config.value.checklist_raw || '');
 const hasChecklist = computed(() => checklist.value.length > 0 || !!checklistRaw.value);
 const checklistTabLabel = computed(() => (
   checklist.value.length
-    ? `${i18n.global.t('plan.card.checklistCount')}（${checklist.value.length}）`
-    : i18n.global.t('plan.card.checklistCount')
+    ? `${t('plan.card.checklistCount')}（${checklist.value.length}）`
+    : t('plan.card.checklistCount')
 ));
 const rawPanels = ref([]);
 const fields = computed(() => (Array.isArray(config.value.fields) ? config.value.fields : []));
@@ -216,8 +216,8 @@ const testCases = computed(() => {
 const hasTestCases = computed(() => testCases.value.length > 0 || !!testcasesRaw.value);
 const testCasesTabLabel = computed(() => (
   testCases.value.length
-    ? `${i18n.global.t('plan.card.testCasesCount')}（${testCases.value.length}）`
-    : i18n.global.t('plan.card.testCasesCount')
+    ? `${t('plan.card.testCasesCount')}（${testCases.value.length}）`
+    : t('plan.card.testCasesCount')
 ));
 
 const configs = computed(() => {
