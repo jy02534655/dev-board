@@ -68,6 +68,8 @@ def check_plans(conn, project_id, docs_root):
         if not src:
             continue
         base = root / src
+        if not base.is_dir():
+            continue  # 源目录已下线（正文已入库），不再参与比对
         pairs = [(f"docs:{k}", v, base / k) for k, v in (cfg.get("docs") or {}).items()]
         pairs += [(field, cfg.get(field), base / name) for name, field in PLAN_RAWS]
         pairs += [("configs.raw", (cfg.get("configs") or {}).get("raw"), base / "configs.md")]
@@ -88,6 +90,8 @@ def check_bugs(conn, project_id, docs_root):
     cols = [c[1] for c in conn.execute("PRAGMA table_info(bug)")]
     drift, missing_md, empty_raw = [], [], []
     sections = bug_sections(docs_root)
+    if not sections:
+        return [], [], []  # docs/bugs 已下线，正文以 raw_md 为准
     for bid, raw_md in conn.execute("SELECT id, %s FROM bug WHERE project_id = ?" % ("raw_md" if "raw_md" in cols else "''"), (project_id,)):
         if bid not in sections:
             missing_md.append(bid)
@@ -150,6 +154,9 @@ def cmd_backfill(args):
     if added:
         print("已为 bug 表补 raw_md 列")
     sections = bug_sections(args.docs_root)
+    if not sections:
+        print('docs/bugs 不存在或为空，跳过回填')
+        return 0
     cols = [c[1] for c in conn.execute("PRAGMA table_info(bug)")]
     rows = conn.execute("SELECT id, raw_md FROM bug WHERE project_id = ?", (pid,)).fetchall()
     todo, skipped, no_md = [], 0, []
