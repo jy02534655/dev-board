@@ -69,6 +69,14 @@ app.use('/api', (req, res) => {
 
 // 统一错误处理：任何未捕获异常都返回 JSON（不再返回 HTML 500）
 app.use((err, _req, res, _next) => {
+  // body-parser 的 JSON 语法错误（客户端请求体非法）：返回干净的 400，不刷 [server error] 日志
+  if (err?.type === 'entity.parse.failed' || err?.statusCode === 400 || err?.status === 400 || err?.expose === true) {
+    return res.status(400).json({
+      success: false,
+      message: '请求体不是合法 JSON，请检查 payload（键与字符串需用双引号）',
+      errors: [{ field: 'body', message: err.message || '请求体非法' }],
+    });
+  }
   console.error('[server error]', err);
   const status = err.status || 500;
   res.status(status).json({
