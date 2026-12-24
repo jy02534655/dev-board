@@ -81,6 +81,11 @@
       "anomalyStatusHint": "Type column; defaults to 'Anomaly'",
       "accRawPlaceholder": "e.g. A22–A24, P1/P8; ranges expand and link on sync",
       "relatedPlaceholder": "Mentioning known plan/bug IDs auto-creates links"
-    }
+    },
+    "reqVerified": "Verified",
+    "reqCheckAction": "Verify",
+    "reqVerifiedDone": "Marked as verified",
+    "reqArchive": "Archive",
+    "reqUnarchive": "Unarchive"
   }
 }

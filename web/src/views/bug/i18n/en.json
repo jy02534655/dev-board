@@ -89,6 +89,11 @@
       "planStatus": "Plan Status",
       "noDesc": "No description",
       "steps": "Steps"
-    }
+    },
+    "checkVerified": "Verified",
+    "checkAction": "Verify",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "checked": "Marked as verified"
   }
 }

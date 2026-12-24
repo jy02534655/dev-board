@@ -154,14 +154,19 @@
                 <div class="lib-row__time">{{ timeText(r.created_at, r.updated_at) }}</div>
                 <div class="lib-row__actions">
                   <el-button size="small" link type="primary" @click.stop="editRef.show('requirement', r)">{{ $t('common.edit') }}</el-button>
+                  <el-tag
+                    v-if="(r.status === '已完成' || r.status === '已归档' || r.archived) && r.verified_at"
+                    size="small"
+                    type="success"
+                    effect="dark"
+                  >{{ $t('lib.reqVerified') }}</el-tag>
                   <el-button
-                    v-if="r.status === '已完成' || r.status === '已归档' || r.archived"
+                    v-if="(r.status === '已完成' || r.status === '已归档' || r.archived) && !r.verified_at"
                     size="small"
                     link
                     type="success"
-                    :disabled="!!r.verified_at"
                     @click.stop="onReqCheck(r)"
-                  >{{ $t('lib.reqVerified') }}</el-button>
+                  >{{ $t('lib.reqCheckAction') }}</el-button>
                   <el-button
                     size="small"
                     link

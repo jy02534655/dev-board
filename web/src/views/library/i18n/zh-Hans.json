@@ -83,6 +83,7 @@
       "relatedPlaceholder": "提及库内计划/Bug 编号时自动建立互链"
     },
     "reqVerified": "已人工核验",
+    "reqCheckAction": "人工核验",
     "reqVerifiedDone": "已标记人工核验",
     "reqArchive": "归档",
     "reqUnarchive": "开启"

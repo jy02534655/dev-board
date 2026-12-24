@@ -124,14 +124,19 @@
               <div class="bug-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-tag
+                  v-if="(row.status === 'fixed' || row.status === 'transferred') && row.verified_at"
+                  size="small"
+                  type="success"
+                  effect="dark"
+                >{{ $t('bug.checkVerified') }}</el-tag>
                 <el-button
-                  v-if="row.status === 'fixed' || row.status === 'transferred'"
+                  v-if="(row.status === 'fixed' || row.status === 'transferred') && !row.verified_at"
                   size="small"
                   link
                   type="success"
-                  :disabled="!!row.verified_at"
                   @click="onCheck(row)"
-                >{{ $t('bug.checkVerified') }}</el-button>
+                >{{ $t('bug.checkAction') }}</el-button>
                 <el-button
                   size="small"
                   link
