@@ -50,6 +50,8 @@ npm install
 npm start
 ```
 
+> **暴露面与令牌**：默认只监听本机、无需令牌。若把 `HOST` 设为非本机地址（如 `0.0.0.0`），必须同时设置 `DEVBOARD_TOKEN`，否则拒绝启动；此时所有写操作（POST/PUT/DELETE）需带 `Authorization: Bearer <DEVBOARD_TOKEN>`，只读 GET 与 `/api/health` 豁免。`GET /api/health` 会返回 `running` / `queued` 当前任务数。
+
 前端（自动选可用端口，`/api` 代理到 5180）：
 
 ```powershell

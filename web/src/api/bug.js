@@ -42,3 +42,13 @@ export function removeBug(id, projectId) {
 export function verifyBug(id, data) {
   return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/verify`, data);
 }
+
+/** 归档 / 取消归档 */
+export function setBugArchived(id, archived, projectId) {
+  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/archive`, { archived, project_id: projectId });
+}
+
+/** 人工核验标记 */
+export function checkBug(id, projectId) {
+  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/check`, { project_id: projectId });
+}

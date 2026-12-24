@@ -62,5 +62,18 @@ router.delete('/:id', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// 归档 / 取消归档：POST /api/bugs/:id/archive { archived: true|false }
+router.post('/:id/archive', (req, res) => {
+  const archived = req.body?.archived !== false; // 默认 true
+  const r = m.setBugArchived(req.params.id, archived, req.query.project_id || req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 人工核验：POST /api/bugs/:id/check
+router.post('/:id/check', (req, res) => {
+  const r = m.verifyBug(req.params.id, req.query.project_id || req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 
 export default router;

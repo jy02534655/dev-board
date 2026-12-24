@@ -26,7 +26,19 @@
     "empty": "暂无数据",
     "yes": "是",
     "no": "否",
-    "confirm_delete": "确认删除"
+    "confirm_delete": "确认删除",
+    "close": "关闭"
+  },
+  "ai": {
+    "title": "AI 辅助录入",
+    "intake": "AI 录入",
+    "notConfigured": "AI 未配置：请在服务端设置 DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL 环境变量后使用。",
+    "hint": "粘贴一段问题/需求描述，AI 会提取成结构化字段，确认后直接创建。",
+    "placeholder": "粘贴问题或需求描述…",
+    "extract": "AI 提取",
+    "textRequired": "请先填写内容",
+    "resultLabel": "提取结果（JSON）",
+    "apply": "确认创建"
   },
   "file": {
     "syntaxOk": "语法正确"

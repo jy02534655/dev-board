@@ -30,6 +30,32 @@
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
 
+      <!-- MCP 高风险写操作人工确认队列 -->
+      <el-card v-if="approvals.length" shadow="never" class="approval-card">
+        <template #header>
+          <div class="approval-card__head">
+            <span>{{ $t('script.approvalTitle') }}</span>
+            <el-button size="small" link @click="loadApprovals">{{ $t('common.refresh') }}</el-button>
+          </div>
+        </template>
+        <div v-for="a in approvals" :key="a.id" class="approval-item">
+          <div class="approval-item__main">
+            <el-tag size="small" :type="a.action === 'delete' ? 'danger' : 'warning'" effect="plain">
+              {{ a.action === 'delete' ? $t('script.approvalDelete') : $t('script.approvalUpdate') }}
+            </el-tag>
+            <span class="mono">{{ a.target_id }}</span>
+            <span class="approval-item__reason">{{ a.reason }}</span>
+            <el-tag v-if="a.status !== 'pending'" size="small" :type="a.status === 'approved' ? 'success' : 'info'" effect="plain">
+              {{ a.status === 'approved' ? $t('script.approvalApproved') : $t('script.approvalRejected') }}
+            </el-tag>
+          </div>
+          <div v-if="a.status === 'pending'" class="approval-item__actions">
+            <el-button size="small" type="success" @click="onDecide(a, true)">{{ $t('script.approvalApprove') }}</el-button>
+            <el-button size="small" type="danger" plain @click="onDecide(a, false)">{{ $t('script.approvalReject') }}</el-button>
+          </div>
+        </div>
+      </el-card>
+
       <div v-loading="dataStore.isLoading">
         <BrandEmpty v-if="dataStore.data.length === 0 && !dataStore.isLoading" :text="$t('script.title')" :hint="$t('script.emptyHint')" />
 
@@ -90,6 +116,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { getScriptList, removeScript } from '@/api/script';
+import { getApprovals, decideApproval } from '@/api/approval';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import ScriptEdit from './edit.vue';
@@ -129,6 +156,7 @@ const runRef = ref(null);
 
 watch(currentProjectId, (id) => {
   if (!id) return;
+  loadApprovals();
   search();
 }, { immediate: true });
 
@@ -148,6 +176,18 @@ const onRunStarted = (run) => {
   if (run?.status === 'queued') return ElMessage.info(t('script.runQueued', { pos: run.queue_position || '-' }));
   if (run?.status === 'skipped') return ElMessage.warning(t('script.runSkipped'));
   return ElMessage.success(t('script.runStarted'));
+};
+
+// MCP 高风险写操作人工确认队列
+const approvals = ref([]);
+const loadApprovals = async () => {
+  if (!currentProjectId.value) { approvals.value = []; return; }
+  try { approvals.value = await getApprovals({ project_id: currentProjectId.value }) || []; } catch { approvals.value = []; }
+};
+const onDecide = async (a, approved) => {
+  await decideApproval(a.id, approved, currentProjectId.value);
+  ElMessage.success(t('message.saveSuccess'));
+  loadApprovals();
 };
 
 const onRemove = (row) => {

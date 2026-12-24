@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS bug (
   focus         INTEGER NOT NULL DEFAULT 0,
   focus_reason  TEXT NOT NULL DEFAULT '',
   raw_md        TEXT NOT NULL DEFAULT '',
+  archived      INTEGER NOT NULL DEFAULT 0,
+  verified_at   TEXT,
   created_at    TEXT NOT NULL,
   updated_at    TEXT,
   client_request_id TEXT
@@ -86,6 +88,8 @@ CREATE TABLE IF NOT EXISTS script (
   description TEXT NOT NULL DEFAULT '',
   params     TEXT NOT NULL DEFAULT '{}',
   timeout    INTEGER NOT NULL DEFAULT 300,
+  gate       TEXT NOT NULL DEFAULT 'none',
+  secret_params TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT,
   client_request_id TEXT
@@ -111,6 +115,7 @@ CREATE TABLE IF NOT EXISTS test_run (
   status      TEXT NOT NULL DEFAULT 'running',
   exit_code   INTEGER,
   output      TEXT NOT NULL DEFAULT '',
+  script_snapshot TEXT NOT NULL DEFAULT '{}',
   started_at  TEXT NOT NULL,
   finished_at TEXT,
   client_request_id TEXT
@@ -173,6 +178,8 @@ CREATE TABLE IF NOT EXISTS requirement (
   plan_ids       TEXT NOT NULL DEFAULT '[]',
   bug_ids        TEXT NOT NULL DEFAULT '[]',
   extra          TEXT NOT NULL DEFAULT '{}',
+  archived       INTEGER NOT NULL DEFAULT 0,
+  verified_at    TEXT,
   created_at     TEXT NOT NULL,
   updated_at     TEXT,
   client_request_id TEXT
@@ -208,9 +215,13 @@ function ensureSchema(db) {
   db.exec(PROJECT_SCHEMA);
   migrateTestRun(db);
   migrateScriptDescription(db);
+  migrateScriptGate(db);
   migrateLibraryClientRequestId(db);
   migrateBugRawMd(db);
+  migrateBugArchiveVerify(db);
+  migrateRequirementArchiveVerify(db);
   ensureRunIndexes(db);
+  ensureApprovalTable(db);
 }
 
 // 迁移资料表：老库补 client_request_id 幂等键列（新建库已在 PROJECT_SCHEMA 中包含）
@@ -231,11 +242,56 @@ function migrateBugRawMd(db) {
   }
 }
 
+// 迁移 bug：老库补归档（archived）与人工核验时间（verified_at）列
+function migrateBugArchiveVerify(db) {
+  const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
+  if (!cols.includes('archived')) db.exec('ALTER TABLE bug ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('verified_at')) db.exec('ALTER TABLE bug ADD COLUMN verified_at TEXT');
+}
+
+// 迁移 requirement：老库补归档（archived）与人工核验时间（verified_at）列
+function migrateRequirementArchiveVerify(db) {
+  const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
+  if (!cols.includes('archived')) db.exec('ALTER TABLE requirement ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('verified_at')) db.exec('ALTER TABLE requirement ADD COLUMN verified_at TEXT');
+}
+
+// MCP 高风险写操作的人工确认队列：AI 发起的 update/delete script 需在 Web 界面批准后才生效
+function ensureApprovalTable(db) {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS approval (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  entity      TEXT NOT NULL,
+  action      TEXT NOT NULL,
+  target_id   TEXT NOT NULL,
+  payload     TEXT NOT NULL DEFAULT '{}',
+  status      TEXT NOT NULL DEFAULT 'pending',
+  reason      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  decided_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_approval_project ON approval(project_id);
+CREATE INDEX IF NOT EXISTS idx_approval_status ON approval(status);
+  `);
+}
+
 // 迁移 script：老库补 description（功能详细说明）列
 function migrateScriptDescription(db) {
   const cols = db.prepare('PRAGMA table_info(script)').all().map((c) => c.name);
   if (!cols.includes('description')) {
     db.exec("ALTER TABLE script ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+// 迁移 script：老库补确认门控（gate）与敏感参数（secret_params）列
+function migrateScriptGate(db) {
+  const cols = db.prepare('PRAGMA table_info(script)').all().map((c) => c.name);
+  if (!cols.includes('gate')) {
+    db.exec("ALTER TABLE script ADD COLUMN gate TEXT NOT NULL DEFAULT 'none'");
+  }
+  if (!cols.includes('secret_params')) {
+    db.exec("ALTER TABLE script ADD COLUMN secret_params TEXT NOT NULL DEFAULT '[]'");
   }
 }
 

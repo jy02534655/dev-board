@@ -89,6 +89,10 @@
       "planStatus": "需求状态",
       "noDesc": "暂无描述",
       "steps": "复现"
-    }
+    },
+    "checkVerified": "已人工核验",
+    "archive": "归档",
+    "unarchive": "开启",
+    "checked": "已标记人工核验"
   }
 }

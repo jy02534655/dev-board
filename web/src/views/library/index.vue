@@ -134,6 +134,9 @@
             </el-select>
             <el-button type="primary" @click="searchReq">{{ $t('common.search') }}</el-button>
             <el-button @click="resetReq">{{ $t('common.reset') }}</el-button>
+            <el-button @click="aiIntakeRef?.show()">
+              <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
+            </el-button>
           </div>
 
           <div v-loading="reqState.loading">
@@ -151,6 +154,21 @@
                 <div class="lib-row__time">{{ timeText(r.created_at, r.updated_at) }}</div>
                 <div class="lib-row__actions">
                   <el-button size="small" link type="primary" @click.stop="editRef.show('requirement', r)">{{ $t('common.edit') }}</el-button>
+                  <el-button
+                    v-if="r.status === '已完成' || r.status === '已归档' || r.archived"
+                    size="small"
+                    link
+                    type="success"
+                    :disabled="!!r.verified_at"
+                    @click.stop="onReqCheck(r)"
+                  >{{ $t('lib.reqVerified') }}</el-button>
+                  <el-button
+                    size="small"
+                    link
+                    :type="r.archived ? 'warning' : 'info'"
+                    @click.stop="onReqArchive(r)"
+                  >{{ r.archived ? $t('lib.reqUnarchive') : $t('lib.reqArchive') }}</el-button>
+                  <el-button size="small" link type="danger" @click.stop="onReqRemove(r)">{{ $t('common.delete') }}</el-button>
                 </div>
               </div>
             </div>
@@ -173,6 +191,7 @@
 
     <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
+    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" @extracted="onReqAiExtracted" />
   </div>
 </template>
 
@@ -180,16 +199,17 @@
 import { ref, reactive, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Search } from '@element-plus/icons-vue';
+import { Search, MagicStick } from '@element-plus/icons-vue';
 import { useProjectStore } from '@/composition/projectStore';
 import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
-  getRequirementList, syncLibrary,
+  getRequirementList, syncLibrary, createRequirement, setRequirementArchived, checkRequirement, removeRequirement,
 } from '@/api/library';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import LibraryDetail from './detail.vue';
 import LibraryEdit from './edit.vue';
+import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -210,6 +230,7 @@ const reqState = reactive({ list: [], total: null, loading: false, page: 1, limi
 
 const detailRef = ref(null);
 const editRef = ref(null);
+const aiIntakeRef = ref(null);
 const syncing = ref(false);
 
 const tabLabel = (name) => {
@@ -317,6 +338,42 @@ const openDocEdit = async (row) => {
 };
 
 const openAdd = () => { editRef.value?.show(tab.value, null); };
+
+// AI 快速录入需求
+const onReqAiExtracted = async ({ data }) => {
+  if (!data) return;
+  await createRequirement({
+    project_id: currentProjectId.value,
+    id: data.id || undefined,
+    kind: data.kind || 'requirement',
+    title: data.title || '(未命名需求)',
+    category: data.category || '',
+    basis: data.basis || '',
+    impl_status: data.impl_status || '',
+    related: data.related || '',
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  loadReq();
+};
+
+const onReqCheck = async (r) => {
+  await checkRequirement(r.key, currentProjectId.value);
+  ElMessage.success(t('lib.reqVerifiedDone'));
+  loadReq();
+};
+const onReqArchive = async (r) => {
+  await setRequirementArchived(r.key, !r.archived, currentProjectId.value);
+  ElMessage.success(t('message.saveSuccess'));
+  loadReq();
+};
+const onReqRemove = (r) => {
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + r.title + '"?', t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removeRequirement(r.key, currentProjectId.value);
+      ElMessage.success(t('message.deleteSuccess'));
+      loadReq();
+    }).catch(() => {});
+};
 
 const onEditSuccess = () => {
   loaders[tab.value]?.();

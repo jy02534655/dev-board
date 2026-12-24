@@ -1,6 +1,9 @@
 <!-- detail.vue — Bug 详情 + 附件预览 -->
 <template>
-  <el-dialog v-model="isShow" :title="$t('bug.detailTitle')" width="900px" top="6vh" @close="onClose">
+  <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('bug.detailTitle')" @close="onClose">
+    <template #footer>
+      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+    </template>
     <template v-if="bug">
       <div class="detail-head">
         <span class="detail-id mono">{{ bug.id }}</span>
@@ -13,6 +16,7 @@
       </div>
       <h3 class="detail-title">{{ bug.title }}</h3>
 
+      <div class="detail-scroll">
       <el-alert
         v-if="bug.focus && bug.focus_reason"
         :title="bug.focus_reason"
@@ -131,6 +135,7 @@
         <el-upload :show-file-list="false" :http-request="uploadAtt" accept="*">
           <el-button size="small" type="primary" plain><el-icon><Upload /></el-icon>{{ $t('bug.upload') }}</el-button>
         </el-upload>
+      </div>
       </div>
     </template>
   </el-dialog>
@@ -346,6 +351,11 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 
 <style scoped>
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+:deep(.el-dialog) { display: flex; flex-direction: column; }
+:deep(.el-dialog__header) { flex: none; }
+:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
+:deep(.el-dialog__footer) { flex: none; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .detail-id { font-size: 13px; color: var(--text-secondary); }
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .detail-title { font-size: 17px; font-weight: 600; margin: 0 0 12px; color: var(--text-primary); line-height: 1.5; }

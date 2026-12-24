@@ -7,7 +7,17 @@
         <div class="run-script-cmd mono">{{ previewCommand }}</div>
       </div>
 
+      <el-alert v-if="isHighRisk" :title="$t('script.runGateWarning')" type="warning" :closable="false" show-icon class="run-gate-alert" />
+
       <el-form label-width="110px" label-position="left">
+        <el-form-item v-if="isHighRisk" :label="$t('script.runConfirmNote')" required>
+          <el-input
+            v-model="form.confirm_note"
+            type="textarea"
+            :rows="2"
+            :placeholder="$t('script.runConfirmNotePlaceholder')"
+          />
+        </el-form-item>
         <el-form-item :label="$t('script.runParams')">
           <el-input
             v-model="paramsText"
@@ -72,7 +82,8 @@ const links = ref([]);
 const submitting = ref(false);
 const planTouched = ref(false);
 const paramsText = ref('');
-const form = reactive({ bug_id: null, plan_id: null });
+const form = reactive({ bug_id: null, plan_id: null, confirm_note: '' });
+const isHighRisk = computed(() => script.value?.gate === 'confirm');
 
 const bugLabel = (b) => `${b.id} · ${b.title}`;
 const planLabel = (p) => `${p.id} · ${p.title}`;
@@ -92,11 +103,20 @@ const parsedParams = computed(() => {
   try { return JSON.parse(paramsText.value || '{}'); } catch { return null; }
 });
 
+const secretKeySet = computed(() => {
+  const declared = Array.isArray(script.value?.secret_params) ? script.value.secret_params : [];
+  const p = parsedParams.value || {};
+  return new Set([
+    ...declared,
+    ...Object.keys(p).filter((k) => /token|secret|password|passwd|api[_-]?key|pwd/i.test(k)),
+  ]);
+});
+
 const previewCommand = computed(() => {
   if (!script.value) return '';
   const p = parsedParams.value;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return script.value.command;
-  const args = Object.entries(p).map(([k, v]) => `${k}=${v}`);
+  const args = Object.entries(p).map(([k, v]) => `${k}=${secretKeySet.value.has(k) ? '***' : v}`);
   return [script.value.command, ...args].join(' ');
 });
 
@@ -129,13 +149,23 @@ const onSubmit = async () => {
       return;
     }
   }
+  const confirmNote = form.confirm_note.trim();
+  if (isHighRisk.value && !confirmNote) {
+    ElMessage.warning(t('script.runConfirmNoteRequired'));
+    return;
+  }
   submitting.value = true;
   try {
-    const run = await runScript(script.value.id, {
+    const payload = {
       params,
       bug_id: form.bug_id || null,
       plan_id: form.plan_id || null,
-    });
+    };
+    if (isHighRisk.value) {
+      payload.confirm = true;
+      payload.confirm_note = confirmNote;
+    }
+    const run = await runScript(script.value.id, payload);
     emit('started', run);
     hideDialog();
   } catch { /* 错误已由 request 层提示 */ } finally { submitting.value = false; }
@@ -150,6 +180,7 @@ const showDialogByDataExternal = async (v, data) => {
   paramsText.value = JSON.stringify(data.params && typeof data.params === 'object' ? data.params : {}, null, 2);
   form.bug_id = null;
   form.plan_id = null;
+  form.confirm_note = '';
   try {
     const [bugList, planList, linkList] = await Promise.all([
       ajaxBack('/bugs', { project_id: data.project_id }),
@@ -174,6 +205,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 
 <style scoped>
 .run-script-summary { margin-bottom: 14px; }
+.run-gate-alert { margin-bottom: 14px; }
 .run-script-name { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
 .run-script-cmd {
   font-size: 12px; color: var(--text-secondary); background: var(--bg-secondary);

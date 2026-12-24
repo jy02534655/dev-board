@@ -1,7 +1,7 @@
 /**
  * 资料库相关 API（文档 / 验收清单 / 需求台账）
  */
-import { ajaxBackRaw, ajaxBack } from '@/utils/request';
+import { ajaxBackRaw, ajaxBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
 
 export function getDocList(params = {}) {
   return ajaxBackRaw('/docs', params);
@@ -51,4 +51,17 @@ export function updateRequirement(key, data) {
 }
 export function syncLibrary(projectId) {
   return ajaxPostBack('/library/sync', { project_id: projectId });
+}
+
+/** 需求归档 / 取消归档 */
+export function setRequirementArchived(key, archived, projectId) {
+  return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/archive`, { archived, project_id: projectId });
+}
+/** 需求人工核验标记 */
+export function checkRequirement(key, projectId) {
+  return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/check`, { project_id: projectId });
+}
+/** 删除需求 */
+export function removeRequirement(key, projectId) {
+  return ajaxDeleteBack(`/requirements/${encodeURIComponent(key)}`, projectId ? { project_id: projectId } : {});
 }

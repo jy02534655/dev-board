@@ -7,6 +7,8 @@ export const PLAN_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const BUG_SEVERITIES = ['critical', 'high', 'normal', 'low'];
 export const BUG_STATUSES = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
 export const SCRIPT_TYPES = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+// 脚本执行门控：none=默认无额外确认（沿用现有 confirm=true / 前端确认框）；confirm=高风险，REST 与 MCP 均需显式确认+复核理由
+export const SCRIPT_GATES = ['none', 'confirm'];
 export const LINK_SOURCE_TYPES = ['bug', 'plan'];
 export const LINK_RELATIONS = ['regression', 'verify', 'feature', 'other'];
 export const ATTACHMENT_OWNER_TYPES = ['bug', 'plan', 'script'];
@@ -26,7 +28,7 @@ const BUG_FIELDS = [
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
   'focus', 'focus_reason', 'raw_md', ...META_FIELDS,
 ];
-const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', ...META_FIELDS];
+const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
 const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...META_FIELDS];
 const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', ...META_FIELDS];
@@ -208,6 +210,7 @@ export function validateScript(body, { partial = false } = {}) {
     description: { type: 'string', maxLength: 8000 },
     params: { type: 'object' },
     timeout: { type: 'integer' },
+    gate: { type: 'string', enum: SCRIPT_GATES },
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
@@ -224,6 +227,14 @@ export function validateScript(body, { partial = false } = {}) {
         errors.push({ field: `params.${k}`, message: '参数值只允许字符串/数字/布尔' });
       }
     }
+  }
+  checkStringArray(body.secret_params, 'secret_params', errors);
+  if (Array.isArray(body.secret_params)) {
+    body.secret_params.forEach((k, i) => {
+      if (!/^[A-Za-z0-9_.-]+$/.test(k)) {
+        errors.push({ field: `secret_params[${i}]`, message: '敏感参数名只允许字母、数字、下划线、点、短横线' });
+      }
+    });
   }
   return errors;
 }
@@ -243,7 +254,7 @@ export function validateLink(body, { partial = false } = {}) {
   return errors;
 }
 
-const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode'];
+const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode', 'confirm', 'confirm_note'];
 const MANUAL_VERIFY_FIELDS = [
   'project_id', 'bug_id', 'result', 'note', 'target_status', 'plan_id', ...META_FIELDS,
 ];
@@ -275,6 +286,13 @@ export function validateScriptRunOptions(body = {}) {
   }
   if (body.mode !== undefined && body.mode !== null && !RUN_MODES.includes(body.mode)) {
     errors.push({ field: 'mode', message: 'mode 只能是 skip（同一脚本在跑就跳过）或 wait（排队等待）' });
+  }
+  if (body.confirm !== undefined && body.confirm !== null && body.confirm !== true) {
+    errors.push({ field: 'confirm', message: 'confirm 只能传 true 表示显式确认' });
+  }
+  if (body.confirm_note !== undefined && body.confirm_note !== null) {
+    if (!isString(body.confirm_note)) errors.push({ field: 'confirm_note', message: 'confirm_note 必须为字符串' });
+    else if (body.confirm_note.length > 500) errors.push({ field: 'confirm_note', message: 'confirm_note 长度不能超过 500' });
   }
   return errors;
 }

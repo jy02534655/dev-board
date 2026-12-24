@@ -33,6 +33,15 @@
       <el-form-item :label="$t('script.timeout')">
         <el-input-number v-model="form.timeout" :min="1" :max="7200" />
       </el-form-item>
+      <el-form-item :label="$t('script.gate')">
+        <el-select v-model="form.gate" style="width:100%">
+          <el-option v-for="g in gates" :key="g" :label="$t('script.gate.' + g)" :value="g" />
+        </el-select>
+        <div class="field-hint">{{ $t('script.gateHint') }}</div>
+      </el-form-item>
+      <el-form-item :label="$t('script.secretParams')">
+        <el-input v-model="secretParamsText" :placeholder="$t('script.secretParamsPlaceholder')" />
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="hideDialog">{{ $t('common.cancel') }}</el-button>
@@ -53,9 +62,11 @@ const { t } = useI18n({ useScope: 'global' });
 const { projects, currentProjectId } = useProjectStore();
 
 const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+const gates = ['none', 'confirm'];
 
-const form = ref({ id: undefined, project_id: null, name: '', type: 'unit', command: '', params: {}, timeout: 300 });
+const form = ref({ id: undefined, project_id: null, name: '', type: 'unit', command: '', params: {}, timeout: 300, gate: 'none', secret_params: [] });
 const paramsText = ref('{}');
+const secretParamsText = ref('');
 const saving = ref(false);
 
 const {
@@ -69,15 +80,18 @@ const {
       form.value = {
         id: data.id, project_id: data.project_id, name: data.name, type: data.type,
         command: data.command, description: data.description || '', params: data.params || {}, timeout: data.timeout || 300,
+        gate: data.gate || 'none', secret_params: Array.isArray(data.secret_params) ? data.secret_params : [],
       };
       paramsText.value = JSON.stringify(data.params || {}, null, 2);
+      secretParamsText.value = (form.value.secret_params || []).join(', ');
     } else {
       form.value = {
         id: undefined,
         project_id: currentProjectId.value || projects.value[0]?.id || null,
-        name: '', type: 'unit', command: '', description: '', params: {}, timeout: 300,
+        name: '', type: 'unit', command: '', description: '', params: {}, timeout: 300, gate: 'none', secret_params: [],
       };
       paramsText.value = '{}';
+      secretParamsText.value = '';
     }
   },
 });
@@ -87,7 +101,8 @@ const onSubmit = async () => {
   try { params = JSON.parse(paramsText.value || '{}'); } catch { ElMessage.error(t('script.paramsInvalid')); return; }
   saving.value = true;
   try {
-    const payload = { ...form.value, params };
+    const secret_params = secretParamsText.value.split(',').map((s) => s.trim()).filter(Boolean);
+    const payload = { ...form.value, params, secret_params };
     if (!payload.id) delete payload.id;
     await submitDialogForm(payload);
     ElMessage.success(t('message.saveSuccess'));
@@ -96,3 +111,7 @@ const onSubmit = async () => {
 
 defineExpose({ showDialog, hideDialog, showDialogByData });
 </script>
+
+<style scoped>
+.field-hint { font-size: 12px; color: var(--text-tertiary); line-height: 1.5; margin-top: 4px; }
+</style>

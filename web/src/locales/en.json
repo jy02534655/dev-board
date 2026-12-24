@@ -26,7 +26,19 @@
     "empty": "No data",
     "yes": "Yes",
     "no": "No",
-    "confirm_delete": "Confirm Delete"
+    "confirm_delete": "Confirm Delete",
+    "close": "Close"
+  },
+  "ai": {
+    "title": "AI Assisted Intake",
+    "intake": "AI Intake",
+    "notConfigured": "AI is not configured. Set DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL on the server to enable.",
+    "hint": "Paste a problem/requirement description; AI extracts structured fields, then create on confirm.",
+    "placeholder": "Paste the problem or requirement description…",
+    "extract": "Extract with AI",
+    "textRequired": "Please enter content first",
+    "resultLabel": "Extracted result (JSON)",
+    "apply": "Create"
   },
   "file": {
     "syntaxOk": "Syntax OK"

@@ -89,8 +89,10 @@ const normalizeBug = (r) => (r ? {
   related_bugs: parseJson(r.related_bugs, []),
   fix_info: parseJson(r.fix_info, {}),
   focus: !!r.focus,
+  archived: !!r.archived,
+  verified_at: r.verified_at || null,
 } : r);
-const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}) } : r);
+const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), secret_params: parseJson(r.secret_params, []) } : r);
 
 // 在指定项目库或全部项目库中定位一条记录
 function locate(table, id, projectId) {
@@ -318,7 +320,8 @@ export function deletePlan(id, projectId) {
 // ─── bug ───
 const BUG_SEARCH_COLS = ['id', 'title', 'description', 'actual', 'expected', 'code_location', 'source', 'steps', 'type', 'raw_md'];
 
-const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+// 缩略图只认位图，不含 svg（svg 内联存在脚本执行风险，见安全评估 2.2）
+const IMAGE_FILE_RE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 // 图片引用：既支持 ![](x.png)，也支持把截图当普通链接写的 [说明](x.png)
 const MD_LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
 
@@ -511,6 +514,20 @@ export function deleteBug(id, projectId) {
   return { data: { deleted: true } };
 }
 
+// Bug 归档 / 取消归档 / 人工核验
+export function setBugArchived(id, archived, projectId) {
+  const loc = locate('bug', id, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE bug SET archived = ?, updated_at = ? WHERE id = ?', [archived ? 1 : 0, now(), id]);
+  return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
+}
+export function verifyBug(id, projectId) {
+  const loc = locate('bug', id, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE bug SET verified_at = ?, updated_at = ? WHERE id = ?', [now(), now(), id]);
+  return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
+}
+
 // ─── script ───
 export function listScripts({ projectId, q, type, page, limit } = {}) {
   const rows = [];
@@ -537,10 +554,10 @@ export function createScript(body) {
   if (dup) return { data: normalizeScript(dup) };
   const id = genId('script');
   pRun(entry,
-    `INSERT INTO script (id, project_id, name, type, command, description, params, timeout, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO script (id, project_id, name, type, command, description, params, timeout, gate, secret_params, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, entry.project.id, body.name, body.type, body.command, body.description || '', JSON.stringify(body.params || {}),
-      body.timeout || 300, now(), now(), body.client_request_id || null]);
+      body.timeout || 300, body.gate || 'none', JSON.stringify(body.secret_params || []), now(), now(), body.client_request_id || null]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
 export function updateScript(id, body) {
@@ -550,12 +567,13 @@ export function updateScript(id, body) {
   if (loc.errors) return { errors: loc.errors };
   const { entry, row: existing } = loc;
   const next = { ...existing };
-  for (const k of ['name', 'type', 'command', 'timeout', 'description']) if (body[k] !== undefined) next[k] = body[k];
+  for (const k of ['name', 'type', 'command', 'timeout', 'description', 'gate']) if (body[k] !== undefined) next[k] = body[k];
   if (body.params !== undefined) next.params = JSON.stringify(body.params);
+  if (body.secret_params !== undefined) next.secret_params = JSON.stringify(body.secret_params);
   next.updated_at = now();
   pRun(entry,
-    'UPDATE script SET name = ?, type = ?, command = ?, description = ?, params = ?, timeout = ?, updated_at = ? WHERE id = ?',
-    [next.name, next.type, next.command, next.description || '', next.params, next.timeout, next.updated_at, id]);
+    'UPDATE script SET name = ?, type = ?, command = ?, description = ?, params = ?, timeout = ?, gate = ?, secret_params = ?, updated_at = ? WHERE id = ?',
+    [next.name, next.type, next.command, next.description || '', next.params, next.timeout, next.gate || 'none', next.secret_params || '[]', next.updated_at, id]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
 export function deleteScript(id, projectId) {
@@ -661,11 +679,11 @@ export function getTestRun(id, projectId) {
   if (loc.errors) return { errors: loc.errors };
   return { data: loc.row };
 }
-function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running' }) {
+function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running', scriptSnapshot = null }) {
   const id = genId('run');
   pRun(entry,
-    'INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [id, entry.project.id, scriptId, bugId, planId, kind, status, now()]);
+    'INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, script_snapshot, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, entry.project.id, scriptId, bugId, planId, kind, status, scriptSnapshot ? JSON.stringify(scriptSnapshot) : '{}', now()]);
   return pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [id]);
 }
 function finishTestRun(entry, id, { status, exitCode, output }) {
@@ -753,6 +771,33 @@ function isCmdFile(cmd) {
   return /\.(cmd|bat)$/i.test(String(cmd || '').trim());
 }
 
+// Windows .cmd/.bat 必须经 cmd.exe /d /c 执行，cmd 会二次解析元字符；
+// 命中即拒绝，避免 command 或参数值注入额外命令（P0-1）
+const CMD_META_RE = /[&|<>^%!()]/;
+function findCmdMeta(text) {
+  const m = CMD_META_RE.exec(String(text ?? ''));
+  return m ? m[0] : null;
+}
+
+// 确认门控与敏感参数遮蔽：仅影响日志/历史展示，子进程仍收到真实参数值
+const SECRET_NAME_RE = /token|secret|password|passwd|api[_-]?key|pwd/i;
+function resolveSecretKeys(params, declared = []) {
+  const set = new Set(Array.isArray(declared) ? declared : []);
+  for (const k of Object.keys(params)) if (SECRET_NAME_RE.test(k)) set.add(k);
+  return set;
+}
+function maskParamArgs(params, secretKeys) {
+  return Object.entries(params).map(([k, v]) => `${k}=${secretKeys.has(k) ? '***' : v}`);
+}
+function maskSecretsInText(text, secretValues) {
+  let out = String(text ?? '');
+  for (const v of secretValues) {
+    const s = String(v ?? '');
+    if (s.length >= 4) out = out.split(s).join('***');
+  }
+  return out;
+}
+
 function killTree(child) {
   try {
     if (process.platform === 'win32' && child.pid) {
@@ -798,8 +843,8 @@ function busyRuns(entry, scriptId = null) {
   return pAll(entry, `SELECT id, script_id, status FROM test_run WHERE ${where.join(' AND ')} ORDER BY started_at`, params);
 }
 
-function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason }) {
-  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped' });
+function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason, scriptSnapshot = null }) {
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped', scriptSnapshot });
   try {
     pRun(entry, 'UPDATE test_run SET exit_code = NULL, output = ?, finished_at = ? WHERE id = ?',
       [`${cmdHeader}\n[已跳过] ${reason}`, now(), run.id]);
@@ -846,7 +891,7 @@ function startJob(job) {
   slot.active += 1;
   if (job.queuedAt) {
     const waited = Math.max(1, Math.round((Date.now() - job.queuedAt) / 1000));
-    job.note = `[排队 ${waited}s 后开始执行]\n`;
+    job.note = `${job.note || ''}[排队 ${waited}s 后开始执行]\n`;
   }
   try {
     pRun(entry, 'UPDATE test_run SET status = ?, started_at = ? WHERE id = ?', ['running', now(), runId]);
@@ -900,6 +945,7 @@ function startJob(job) {
     clearTimeout(timer);
     let output = `${cmdHeader}\n${job.note || ''}${Buffer.concat(chunks).toString('utf8')}`;
     if (note) output += (output ? '\n' : '') + note;
+    if (job.secretValues?.length) output = maskSecretsInText(output, job.secretValues);
     if (truncated) output += '\n...[输出已截断，仅保留前 200KB]';
     closeRunQuiet(entry, runId, { status, exitCode, output });
     if (status === 'passed') {
@@ -941,7 +987,37 @@ export function runScript(scriptId, options = {}) {
     else params[k] = v;
   }
   const paramArgs = Object.entries(params).map(([k, v]) => `${k}=${v}`);
-  const cmdHeader = `$ ${[...tokens, ...paramArgs].join(' ')}`;
+  // 仅 .cmd/.bat 分支走 cmd.exe 二次解析；对其命令 token 与参数值做元字符拒绝
+  if (isCmdFile(tokens[0])) {
+    const badToken = tokens.map((t) => findCmdMeta(t)).find(Boolean);
+    const badArg = paramArgs.map((a) => findCmdMeta(a)).find(Boolean);
+    if (badToken || badArg) {
+      return { errors: [{ field: 'command', message: `Windows 批处理脚本（.cmd/.bat）的命令与参数不允许包含 cmd 元字符 & | < > ^ % ! ( )（命中：${badToken || badArg}）` }] };
+    }
+  }
+
+  // 确认门控：gate=confirm 的脚本，REST 与 MCP 双通道均需显式 confirm=true + 复核理由
+  const gate = script.gate || 'none';
+  if (gate === 'confirm' && options.confirm !== true) {
+    return { errors: [{ field: 'confirm', message: '该脚本已启用执行前确认门控（gate=confirm），必须显式传 confirm=true 才可执行' }] };
+  }
+  const confirmNote = typeof options.confirm_note === 'string' ? options.confirm_note.trim() : '';
+  if (gate === 'confirm' && !confirmNote) {
+    return { errors: [{ field: 'confirm_note', message: '该脚本需填写人工复核说明 confirm_note（为何执行）' }] };
+  }
+
+  // 敏感参数遮蔽：命令行预览/输出/历史用 ***，子进程仍拿真实 paramArgs
+  const secretKeys = resolveSecretKeys(params, parseJson(script.secret_params, []));
+  const secretValues = [...secretKeys].map((k) => params[k]).filter((v) => v !== undefined && v !== null && String(v).length >= 4);
+  const displayArgs = maskParamArgs(params, secretKeys);
+  const cmdHeader = `$ ${[...tokens, ...displayArgs].join(' ')}`;
+  // 脚本定义快照：记录本次执行所基于的脚本版本，便于追溯「这次跑的是哪份脚本」
+  const scriptSnapshot = {
+    id: script.id, name: script.name, type: script.type, command: script.command,
+    params, timeout: script.timeout, gate: script.gate || 'none',
+    secret_params: parseJson(script.secret_params, []),
+    snapshot_at: now(),
+  };
 
   // 关联 Bug：显式传 bug_id（含 null）优先；省略则取首个已关联 Bug
   let bugId = null;
@@ -975,7 +1051,7 @@ export function runScript(scriptId, options = {}) {
     const busy = sameScript[0];
     return {
       data: skipRun(entry, {
-        scriptId, bugId, planId, cmdHeader,
+        scriptId, bugId, planId, cmdHeader, scriptSnapshot,
         reason: `同一脚本已有${busy.status === 'queued' ? '排队' : '运行'}中的执行（${busy.id}），按门禁互斥约束本次跳过；如需排队等待请传 mode="wait"`,
       }),
     };
@@ -984,10 +1060,12 @@ export function runScript(scriptId, options = {}) {
   // 硬约束 2：调试排队 —— 同项目串行，忙时进 FIFO 队列并返回 status=queued
   const slot = runSlot(project.id);
   const queued = slot.active >= RUN_CONCURRENCY || slot.queue.length > 0;
-  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: queued ? 'queued' : 'running' });
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: queued ? 'queued' : 'running', scriptSnapshot });
   const job = {
     entry, project, script, tokens, paramArgs, scriptId, bugId, cmdHeader,
-    runId: run.id, projectId: project.id, note: '',
+    secretValues, confirmNote,
+    runId: run.id, projectId: project.id,
+    note: gate === 'confirm' ? `[人工确认门控] 已复核（${confirmNote}）\n` : '',
   };
   if (queued) {
     const queuePosition = slot.active + slot.queue.length + 1;
@@ -1101,6 +1179,8 @@ const normalizeRequirement = (r) => (r ? {
   plan_ids: parseJson(r.plan_ids, []),
   bug_ids: parseJson(r.bug_ids, []),
   extra: parseJson(r.extra, {}),
+  archived: !!r.archived,
+  verified_at: r.verified_at || null,
 } : r);
 
 export function listDocs({ projectId, q, category, page, limit } = {}) {
@@ -1178,4 +1258,74 @@ export function getRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
   return { data: normalizeRequirement(loc.row) };
+}
+
+// 需求归档 / 取消归档 / 人工核验 / 删除（常规运维操作）
+export function setRequirementArchived(key, archived, projectId) {
+  const loc = getByKey('requirement', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE requirement SET archived = ? WHERE key = ?', [archived ? 1 : 0, key]);
+  return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
+}
+export function verifyRequirement(key, projectId) {
+  const loc = getByKey('requirement', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'UPDATE requirement SET verified_at = ? WHERE key = ?', [now(), key]);
+  return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
+}
+export function deleteRequirement(key, projectId) {
+  const loc = getByKey('requirement', key, projectId);
+  if (loc.errors) return { errors: loc.errors };
+  pRun(loc.entry, 'DELETE FROM requirement WHERE key = ?', [key]);
+  return { data: { deleted: true } };
+}
+
+// ─── MCP 高风险写操作人工确认队列 ───
+// AI（MCP）发起的脚本 update/delete 不直接生效，先入队 pending，由 Web 界面人工批准后执行。
+function requireEntryForApproval(projectId) {
+  const entry = getProjectDb(projectId);
+  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
+  return { entry };
+}
+export function createApproval({ projectId, entity, action, targetId, payload = {}, reason = '' }) {
+  const { errors, entry } = requireEntryForApproval(projectId);
+  if (errors) return { errors };
+  if (!['script'].includes(entity)) return { errors: [{ field: 'entity', message: '确认队列暂只支持 script 实体' }] };
+  if (!['update', 'delete'].includes(action)) return { errors: [{ field: 'action', message: 'action 只能是 update / delete' }] };
+  if (!targetId) return { errors: [{ field: 'target_id', message: 'target_id 必填' }] };
+  const id = genId('appr');
+  pRun(entry,
+    'INSERT INTO approval (id, project_id, entity, action, target_id, payload, status, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, projectId, entity, action, targetId, JSON.stringify(payload), 'pending', reason, now()]);
+  return { data: { id, status: 'pending' } };
+}
+export function listApprovals(projectId) {
+  const { errors, entry } = requireEntryForApproval(projectId);
+  if (errors) return { errors };
+  return { list: pAll(entry, "SELECT * FROM approval WHERE project_id = ? ORDER BY created_at DESC", [projectId]) };
+}
+export function decideApproval(id, approved, projectId) {
+  const { errors, entry } = requireEntryForApproval(projectId);
+  if (errors) return { errors };
+  const row = pGet(entry, 'SELECT * FROM approval WHERE id = ?', [id]);
+  if (!row) return { errors: [{ field: 'id', message: '确认请求不存在' }] };
+  if (row.status !== 'pending') return { errors: [{ field: 'status', message: `该请求已处理（${row.status}）` }] };
+  let result = { data: { approved, status: approved ? 'approved' : 'rejected' } };
+  if (approved) {
+    const payload = parseJson(row.payload, {});
+    try {
+      if (row.entity === 'script' && row.action === 'update') result = updateScript(row.target_id, payload);
+      else if (row.entity === 'script' && row.action === 'delete') result = deleteScript(row.target_id, projectId);
+    } catch (e) {
+      pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?', ['failed', now(), id]);
+      return { errors: [{ field: 'execute', message: e?.message || '执行失败' }] };
+    }
+    if (result.errors) {
+      pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?', ['failed', now(), id]);
+      return { errors: result.errors };
+    }
+  }
+  pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?',
+    [approved ? 'approved' : 'rejected', now(), id]);
+  return { data: { approved, status: approved ? 'approved' : 'rejected', result: result.data } };
 }

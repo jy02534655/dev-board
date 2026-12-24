@@ -10,6 +10,9 @@
         <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
+        <el-button @click="aiIntakeRef?.show()">
+          <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
+        </el-button>
       </div>
 
       <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
@@ -121,6 +124,20 @@
               <div class="bug-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-button
+                  v-if="row.status === 'fixed' || row.status === 'transferred'"
+                  size="small"
+                  link
+                  type="success"
+                  :disabled="!!row.verified_at"
+                  @click="onCheck(row)"
+                >{{ $t('bug.checkVerified') }}</el-button>
+                <el-button
+                  size="small"
+                  link
+                  :type="row.archived ? 'warning' : 'info'"
+                  @click="onArchive(row)"
+                >{{ row.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
               </div>
             </div>
@@ -144,6 +161,7 @@
 
     <BugEdit ref="dialogRef" @submitSuccess="search" />
     <BugDetail ref="detailRef" @updated="search" />
+    <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" @extracted="onAiExtracted" />
 
     <el-image-viewer
       v-if="viewer.visible"
@@ -160,13 +178,14 @@ import { ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search } from '@element-plus/icons-vue';
+import { Plus, Search, MagicStick } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getBugList, removeBug, getBugCategories, getBugStatusCounts } from '@/api/bug';
+import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
+import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -275,9 +294,40 @@ watch(() => route.query.status, (s) => {
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
+const aiIntakeRef = ref(null);
 
 const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
 const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
+
+// AI 快速录入：把 AI 提取的结构化字段直接建成 Bug
+const onAiExtracted = async ({ data }) => {
+  if (!data) return;
+  await addBug({
+    project_id: currentProjectId.value,
+    title: data.title || '(未命名问题)',
+    type: data.type || '',
+    severity: data.severity || 'normal',
+    description: data.description || '',
+    steps: data.steps || '',
+    expected: data.expected || '',
+    actual: data.actual || '',
+    status: 'open',
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  search();
+};
+
+const onCheck = async (row) => {
+  await checkBug(row.id, row.project_id);
+  ElMessage.success(t('bug.checked'));
+  search();
+};
+
+const onArchive = async (row) => {
+  await setBugArchived(row.id, !row.archived, row.project_id);
+  ElMessage.success(t('message.saveSuccess'));
+  search();
+};
 
 const onRemove = (row) => {
   ElMessageBox.confirm(t('common.confirm_delete') + ' "' + row.title + '"?', t('common.confirm'), { type: 'warning' })

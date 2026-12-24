@@ -81,6 +81,10 @@
       "anomalyStatusHint": "异常类型列，不填则取「异常」",
       "accRawPlaceholder": "如 A22–A24、P1/P8，同步时自动展开并链接验收条目",
       "relatedPlaceholder": "提及库内计划/Bug 编号时自动建立互链"
-    }
+    },
+    "reqVerified": "已人工核验",
+    "reqVerifiedDone": "已标记人工核验",
+    "reqArchive": "归档",
+    "reqUnarchive": "开启"
   }
 }

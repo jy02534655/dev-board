@@ -13,73 +13,89 @@
       <el-card shadow="never">
         <BrandEmpty v-if="list.length === 0 && !loading" :text="$t('project.empty')" :hint="$t('project.emptyHint')" />
         <div v-else class="card-grid">
-          <el-card v-for="p in list" :key="p.id" shadow="hover" class="proj-card">
-            <template #header>
-              <div class="card-header">
-                <div class="card-title">
-                  <span class="card-alias">{{ p.name }}</span>
-                  <el-tag v-if="isCurrent(p)" size="small" type="success" effect="plain">{{ $t('project.card.current') }}</el-tag>
+          <el-card v-for="p in list" :key="p.id" shadow="hover" class="proj-card" :class="{ 'proj-card--current': isCurrent(p) }">
+            <div class="proj-card__inner">
+              <!-- 头部：项目标识 + 精简操作 -->
+              <div class="proj-head">
+                <div class="proj-head__title">
+                  <span class="proj-icon"><el-icon><FolderOpened /></el-icon></span>
+                  <div class="proj-head__text">
+                    <span class="proj-alias" :title="p.name">{{ p.name }}</span>
+                    <el-tag v-if="isCurrent(p)" size="small" type="success" effect="light" round class="current-tag">
+                      <span class="current-dot" />{{ $t('project.card.current') }}
+                    </el-tag>
+                  </div>
                 </div>
-                <div class="card-actions">
+                <div class="proj-head__actions">
                   <el-button size="small" type="success" plain @click="onSwitch(p)">
                     <el-icon><Switch /></el-icon>{{ $t('project.card.switch') }}
                   </el-button>
-                  <el-button size="small" type="primary" plain @click="dialogCtrl.showEditDialog(p)">
-                    <el-icon><Edit /></el-icon>{{ $t('common.edit') }}
-                  </el-button>
-                  <el-button size="small" type="danger" @click="onRemove(p)">
-                    <el-icon><Delete /></el-icon>{{ $t('common.delete') }}
-                  </el-button>
+                  <el-tooltip :content="$t('common.edit')" placement="top">
+                    <el-button size="small" text class="icon-btn" @click="dialogCtrl.showEditDialog(p)">
+                      <el-icon><Edit /></el-icon>
+                    </el-button>
+                  </el-tooltip>
+                  <el-tooltip :content="$t('common.delete')" placement="top">
+                    <el-button size="small" text class="icon-btn icon-btn--danger" @click="onRemove(p)">
+                      <el-icon><Delete /></el-icon>
+                    </el-button>
+                  </el-tooltip>
                 </div>
               </div>
-            </template>
-            <div class="card-fields">
-              <div class="field-row">
-                <span class="field-label">{{ $t('project.path') }}</span>
-                <span class="field-value mono">{{ p.path }}</span>
-              </div>
-              <div class="field-row">
-                <span class="field-label">{{ $t('project.created') }}</span>
-                <span class="field-value">{{ formatTime(p.created_at) }}</span>
-              </div>
-            </div>
 
-            <div class="proj-stats">
-              <div class="stat-item">
-                <span class="stat-num">{{ p.planCount || 0 }}</span>
-                <span class="stat-label">{{ $t('project.card.plans') }}</span>
+              <!-- 元信息条 -->
+              <div class="proj-meta">
+                <span class="proj-meta__item" :title="p.path">
+                  <el-icon><Folder /></el-icon>
+                  <span class="meta-label">{{ $t('project.path') }}</span>
+                  <span class="mono proj-meta__path">{{ p.path }}</span>
+                </span>
+                <span class="proj-meta__item">
+                  <el-icon><Calendar /></el-icon>
+                  <span class="meta-label">{{ $t('project.created') }}</span>
+                  <span>{{ formatTime(p.created_at) }}</span>
+                </span>
               </div>
-              <div class="stat-item">
-                <span class="stat-num">{{ p.bugCount || 0 }}</span>
-                <span class="stat-label">{{ $t('project.card.bugs') }}</span>
-              </div>
-              <div class="stat-item">
-                <span class="stat-num">{{ p.scriptCount || 0 }}</span>
-                <span class="stat-label">{{ $t('project.card.scripts') }}</span>
-              </div>
-            </div>
 
-            <div class="proj-breakdown" :title="$t('project.card.statusHint')">
-              <div class="breakdown-row">
-                <span class="breakdown-label">{{ $t('project.card.plans') }}</span>
-                <div class="breakdown-pills">
-                  <template v-for="s in planStatuses" :key="'plan-' + s">
-                    <span v-if="statusCount(p.planStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'plans', s)">
-                      {{ $t('plan.status.' + s) }} <b>{{ p.planStatusCounts[s] }}</b>
-                    </span>
-                  </template>
-                  <span v-if="!hasStatus(p.planStatusCounts, planStatuses)" class="breakdown-empty">—</span>
+              <!-- 三等分统计 -->
+              <div class="proj-stats">
+                <div class="stat-tile stat-tile--plan">
+                  <span class="stat-tile__num">{{ p.planCount || 0 }}</span>
+                  <span class="stat-tile__label">{{ $t('project.card.plans') }}</span>
+                </div>
+                <div class="stat-tile stat-tile--bug">
+                  <span class="stat-tile__num">{{ p.bugCount || 0 }}</span>
+                  <span class="stat-tile__label">{{ $t('project.card.bugs') }}</span>
+                </div>
+                <div class="stat-tile stat-tile--script">
+                  <span class="stat-tile__num">{{ p.scriptCount || 0 }}</span>
+                  <span class="stat-tile__label">{{ $t('project.card.scripts') }}</span>
                 </div>
               </div>
-              <div class="breakdown-row">
-                <span class="breakdown-label">{{ $t('project.card.bugs') }}</span>
-                <div class="breakdown-pills">
-                  <template v-for="s in bugStatuses" :key="'bug-' + s">
-                    <span v-if="statusCount(p.bugStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'bugs', s)">
-                      {{ $t('bug.status.' + s) }} <b>{{ p.bugStatusCounts[s] }}</b>
-                    </span>
-                  </template>
-                  <span v-if="!hasStatus(p.bugStatusCounts, bugStatuses)" class="breakdown-empty">—</span>
+
+              <!-- 状态分布 -->
+              <div class="proj-breakdown" :title="$t('project.card.statusHint')">
+                <div class="breakdown-row">
+                  <span class="breakdown-label">{{ $t('project.card.plans') }}</span>
+                  <div class="breakdown-pills">
+                    <template v-for="s in planStatuses" :key="'plan-' + s">
+                      <span v-if="statusCount(p.planStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'plans', s)">
+                        {{ $t('plan.status.' + s) }} <b>{{ p.planStatusCounts[s] }}</b>
+                      </span>
+                    </template>
+                    <span v-if="!hasStatus(p.planStatusCounts, planStatuses)" class="breakdown-empty">—</span>
+                  </div>
+                </div>
+                <div class="breakdown-row">
+                  <span class="breakdown-label">{{ $t('project.card.bugs') }}</span>
+                  <div class="breakdown-pills">
+                    <template v-for="s in bugStatuses" :key="'bug-' + s">
+                      <span v-if="statusCount(p.bugStatusCounts, s)" class="status-pill" :class="'pill-' + s" @click.stop="goStatus(p, 'bugs', s)">
+                        {{ $t('bug.status.' + s) }} <b>{{ p.bugStatusCounts[s] }}</b>
+                      </span>
+                    </template>
+                    <span v-if="!hasStatus(p.bugStatusCounts, bugStatuses)" class="breakdown-empty">—</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -97,7 +113,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Edit, Delete, Switch } from '@element-plus/icons-vue';
+import { Plus, Edit, Delete, Switch, FolderOpened, Folder, Calendar } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -164,31 +180,102 @@ onMounted(fetchList);
 </script>
 
 <style scoped>
+/* 卡片容器：柔和描边 + 悬停微抬升，当前项目加主题色描边 */
+.proj-card {
+  overflow: hidden;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
+  transition: box-shadow 0.2s, border-color 0.2s, transform 0.2s;
+}
+.proj-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md) !important; }
+.proj-card--current {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border)) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent), var(--shadow-sm) !important;
+}
+.proj-card :deep(.el-card__body) { padding: 0 !important; }
+.proj-card__inner { padding: 18px 20px 16px; }
+
+/* 头部 */
+.proj-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.proj-head__title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.proj-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex: none; border-radius: 10px; font-size: 18px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.proj-head__text { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.proj-alias {
+  font-size: 16px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.current-tag { display: inline-flex; align-items: center; gap: 4px; }
+.current-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.proj-head__actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.proj-head__actions .el-button + .el-button { margin-left: 0; }
+.icon-btn { padding: 6px; font-size: 14px; color: var(--text-secondary); }
+.icon-btn--danger { color: var(--danger); }
+
+/* 元信息条 */
+.proj-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px;
+  margin-top: 14px; padding: 8px 12px;
+  background: var(--bg-secondary); border-radius: var(--radius);
+  font-size: 12px; color: var(--text-secondary);
+}
+.proj-meta__item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.proj-meta__item .el-icon { color: var(--text-tertiary); flex: none; }
+.meta-label { color: var(--text-tertiary); }
+.proj-meta__path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+
+/* 三等分统计块 */
 .proj-stats {
-  display: flex; gap: 16px; padding-top: 12px; margin-top: 4px;
-  border-top: 1px solid var(--border);
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+  margin-top: 14px;
 }
-.stat-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.stat-num { font-size: 20px; font-weight: 600; color: var(--accent); }
-.stat-label { font-size: 11px; color: var(--text-secondary); }
+.stat-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 12px 8px; border-radius: var(--radius);
+  background: color-mix(in srgb, var(--tile-color) 9%, var(--bg-secondary));
+  border: 1px solid color-mix(in srgb, var(--tile-color) 18%, transparent);
+}
+.stat-tile--plan { --tile-color: var(--accent); }
+.stat-tile--bug { --tile-color: var(--danger); }
+.stat-tile--script { --tile-color: var(--warning); }
+.stat-tile__num {
+  font-size: 24px; font-weight: 700; line-height: 1.15; color: var(--tile-color);
+  font-variant-numeric: tabular-nums;
+}
+.stat-tile__label { font-size: 11px; color: var(--text-secondary); }
+
+/* 状态分布 */
 .proj-breakdown {
-  display: flex; flex-direction: column; gap: 6px;
-  padding-top: 10px; margin-top: 10px; border-top: 1px dashed var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border);
 }
-.breakdown-row { display: flex; align-items: flex-start; gap: 8px; }
-.breakdown-label { font-size: 11px; color: var(--text-secondary); flex: none; padding-top: 2px; }
-.breakdown-pills { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.breakdown-row { display: flex; align-items: flex-start; gap: 10px; }
+.breakdown-label {
+  flex: none; width: 30px; padding-top: 3px; text-align: right;
+  font-size: 11px; font-weight: 500; color: var(--text-secondary);
+}
+.breakdown-pills { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .status-pill {
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 7px; font-size: 11px; line-height: 1.6; border-radius: 999px;
-  border: 1px solid currentColor; background: color-mix(in srgb, currentColor 10%, transparent);
-  cursor: pointer; user-select: none; transition: background 0.15s;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; font-size: 11px; line-height: 1.5; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  cursor: pointer; user-select: none; transition: background 0.15s, transform 0.15s;
 }
-.status-pill:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
-.status-pill b { font-weight: 700; }
+.status-pill:hover { background: color-mix(in srgb, currentColor 18%, transparent); transform: translateY(-1px); }
+.status-pill b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .breakdown-empty { font-size: 11px; color: var(--text-tertiary); }
 .pill-planning, .pill-transferred, .pill-wont_fix, .pill-duplicate, .pill-archived, .pill-closed { color: var(--text-secondary); }
 .pill-in_progress { color: var(--warning); }
 .pill-done, .pill-fixed, .pill-verified { color: var(--success); }
 .pill-open { color: var(--danger); }
+
+/* 窄屏适配 */
+@media (max-width: 480px) {
+  .proj-head { flex-wrap: wrap; }
+  .proj-head__actions { width: 100%; justify-content: flex-end; }
+}
 </style>

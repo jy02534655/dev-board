@@ -82,6 +82,12 @@ requirementsRouter.get('/:key', (req, res) => {
 });
 requirementsRouter.post('/', handle((req) => lw.createRequirement(req.body || {})));
 requirementsRouter.put('/:key', handle((req) => lw.updateRequirement(req.params.key, req.body || {})));
+// 归档 / 取消归档：POST /api/requirements/:key/archive { archived: true|false }
+requirementsRouter.post('/:key/archive', handle((req) => m.setRequirementArchived(req.params.key, req.body?.archived !== false, req.query.project_id)));
+// 人工核验：POST /api/requirements/:key/check
+requirementsRouter.post('/:key/check', handle((req) => m.verifyRequirement(req.params.key, req.query.project_id)));
+// 删除：DELETE /api/requirements/:key
+requirementsRouter.delete('/:key', handle((req) => m.deleteRequirement(req.params.key, req.query.project_id)));
 
 // 手工改过源 Markdown 后，可主动触发一次全量同步
 export const librarySyncRouter = Router();

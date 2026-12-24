@@ -2,11 +2,14 @@
 <template>
   <el-dialog
     v-model="isShow"
+    :fullscreen="true"
+    :show-close="false"
     :title="dialogTitle"
-    width="900px"
-    top="5vh"
     @close="onClose"
   >
+    <template #footer>
+      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+    </template>
     <!-- 文档原文 -->
     <template v-if="type === 'doc' && doc">
       <div class="doc-meta">
@@ -15,8 +18,10 @@
         <span class="doc-size">{{ sizeText(doc.size) }}</span>
         <span class="doc-time">{{ timeText(doc.created_at, doc.mtime || doc.updated_at) }}</span>
       </div>
+      <div class="detail-scroll">
       <div class="doc-body">
         <FilePreview :path="doc.path" :content="doc.content" show-header />
+      </div>
       </div>
     </template>
 
@@ -28,6 +33,7 @@
         <span class="acc-section">{{ acc.section }}</span>
       </div>
       <div class="acc-sub">{{ timeText(acc.created_at, acc.updated_at) }}</div>
+      <div class="detail-scroll">
       <div v-if="acc.must" class="acc-block">
         <div class="acc-label">{{ $t('lib.must') }}</div>
         <div class="acc-text">{{ acc.must }}</div>
@@ -62,6 +68,7 @@
         <div class="acc-label">{{ $t('lib.relatedBugs') }}</div>
         <el-tag v-for="b in acc.bug_ids" :key="b" size="small" type="warning" effect="plain" class="chip" @click="$emit('goBug', b)">{{ b }}</el-tag>
       </div>
+      </div>
     </template>
 
     <!-- 需求台账条目 -->
@@ -74,6 +81,7 @@
       <div class="req-title">{{ req.title }}</div>
       <div class="acc-sub">{{ req.category }}</div>
       <div class="acc-sub">{{ timeText(req.created_at, req.updated_at) }}</div>
+      <div class="detail-scroll">
 
       <div v-if="req.impl_status" class="acc-block">
         <div class="acc-label">{{ req.kind === 'requirement' ? $t('lib.implStatus') : $t('lib.advice') }}</div>
@@ -103,6 +111,7 @@
       <div v-if="req.bug_ids.length" class="acc-block">
         <div class="acc-label">{{ $t('lib.relatedBugs') }}</div>
         <el-tag v-for="b in req.bug_ids" :key="b" size="small" type="warning" effect="plain" class="chip" @click="$emit('goBug', b)">{{ b }}</el-tag>
+      </div>
       </div>
     </template>
   </el-dialog>
@@ -158,6 +167,11 @@ defineExpose({ show, hideDialog });
 
 <style scoped>
 .doc-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+:deep(.el-dialog) { display: flex; flex-direction: column; }
+:deep(.el-dialog__header) { flex: none; }
+:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
+:deep(.el-dialog__footer) { flex: none; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .doc-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-size { font-size: 12px; color: var(--text-tertiary); flex: none; }
 .doc-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; flex: none; }

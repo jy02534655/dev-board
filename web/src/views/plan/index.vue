@@ -10,6 +10,9 @@
         <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
+        <el-button @click="aiIntakeRef?.show()">
+          <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
+        </el-button>
       </div>
 
       <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
@@ -113,6 +116,7 @@
 
     <PlanEdit ref="dialogRef" @submitSuccess="search" />
     <PlanDetail ref="detailRef" @closed="clearFocusQuery" />
+    <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" @extracted="onAiExtracted" />
   </div>
 </template>
 
@@ -121,13 +125,14 @@ import { ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search, Document, List, Warning, Setting, Files } from '@element-plus/icons-vue';
+import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan } from '@/api/plan';
+import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
 import PlanDetail from './detail.vue';
+import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -227,6 +232,7 @@ watch(() => route.query.status, (s) => {
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
+const aiIntakeRef = ref(null);
 const highlightId = ref('');
 
 const openDetail = async (row) => {
@@ -235,6 +241,24 @@ const openDetail = async (row) => {
     const full = await getPlan(row.id, row.project_id);
     detailRef.value?.showDialogByData(0, full || row);
   } catch { /* 错误已由 request 层提示 */ }
+};
+
+// AI 快速录入计划：自由文本 → 结构化字段 → 直接创建计划
+const onAiExtracted = async ({ data }) => {
+  if (!data) return;
+  await addPlan({
+    project_id: currentProjectId.value,
+    title: data.title || '(未命名计划)',
+    category: data.category || '',
+    priority: data.priority || '',
+    status: data.status || 'planning',
+    config: {
+      summary: data.summary || '',
+      acceptance: data.acceptance || '',
+    },
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  search();
 };
 
 // 从 Bug 详情/卡片跳转过来：定位并打开指定计划

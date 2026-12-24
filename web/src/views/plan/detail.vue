@@ -1,6 +1,9 @@
 <!-- detail.vue — 计划详情（概述/验收 + 进度记录/测试用例/配置/原始文档/关联 Bug/动态字段） -->
 <template>
-  <el-dialog v-model="isShow" :title="$t('plan.detailTitle')" width="900px" top="5vh" @close="onClose">
+  <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('plan.detailTitle')" @close="onClose">
+    <template #footer>
+      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+    </template>
     <template v-if="plan">
       <div class="detail-head">
         <span class="detail-id mono">{{ plan.id }}</span>
@@ -12,6 +15,7 @@
       </div>
       <h3 class="detail-title">{{ plan.title }}</h3>
 
+      <div class="detail-scroll">
       <div v-if="summary" class="detail-block">
         <div class="detail-block__label">{{ $t('plan.card.summary') }}</div>
         <div class="detail-block__text">{{ summary }}</div>
@@ -157,6 +161,7 @@
           </el-descriptions>
         </el-tab-pane>
       </el-tabs>
+      </div>
     </template>
   </el-dialog>
 </template>
@@ -339,6 +344,11 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 
 <style scoped>
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+:deep(.el-dialog) { display: flex; flex-direction: column; }
+:deep(.el-dialog__header) { flex: none; }
+:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
+:deep(.el-dialog__footer) { flex: none; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .detail-id { font-size: 13px; color: var(--text-secondary); }
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .detail-title { font-size: 17px; font-weight: 600; margin: 0 0 12px; color: var(--text-primary); line-height: 1.5; }

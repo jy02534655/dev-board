@@ -21,6 +21,16 @@
     "paramsPlaceholder": "JSON 键值对，如 --plan 对应 DROP-003（展开为 --plan=DROP-003）",
     "paramsInvalid": "参数不是合法 JSON",
     "timeout": "超时（秒）",
+    "gate": "执行门控",
+    "gateHint": "confirm 表示高风险脚本：REST 与 MCP 执行前都需显式确认并填写复核理由，防止误触。",
+    "gate.none": "常规（沿用现有确认框）",
+    "gate.confirm": "高风险（执行前人工复核）",
+    "secretParams": "敏感参数名（逗号分隔）",
+    "secretParamsPlaceholder": "如 --token, --api_key（这些参数的值在命令行预览与执行输出/历史中显示为 ***）",
+    "runGateWarning": "高风险脚本：执行前需填写人工复核理由并确认。",
+    "runConfirmNote": "复核理由",
+    "runConfirmNotePlaceholder": "说明为何执行此高风险脚本（必填，将记入执行记录）",
+    "runConfirmNoteRequired": "请填写人工复核理由",
     "run": "执行",
     "runConfirm": "确认执行脚本「{name}」？",
     "runStarted": "已触发执行，可到「测试记录」查看进度",
@@ -61,6 +71,13 @@
     "filter": {
       "searchPlaceholder": "搜索脚本名称 / 功能说明 / 命令 / 类型",
       "allTypes": "全部类型"
-    }
+    },
+    "approvalTitle": "待确认操作（MCP 发起）",
+    "approvalUpdate": "更新脚本",
+    "approvalDelete": "删除脚本",
+    "approvalApprove": "批准",
+    "approvalReject": "拒绝",
+    "approvalApproved": "已批准",
+    "approvalRejected": "已拒绝"
   }
 }

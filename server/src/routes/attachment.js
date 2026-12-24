@@ -6,9 +6,31 @@ import fs from 'node:fs';
 import * as m from '../core/managers.js';
 import { getProjectDb } from '../core/db.js';
 
+// 扩展名白名单：拒绝 html/htm/svg/xhtml/js/mjs 等可渲染脚本类型，避免附件在 API 源触发存储型 XSS（P0-2）
+const ALLOWED_EXT = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp',
+  '.txt', '.md', '.log', '.json', '.csv',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
+  '.zip', '.7z', '.rar', '.tar', '.gz',
+]);
+const INLINE_IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp']);
+const SECURE_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; sandbox",
+};
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!ALLOWED_EXT.has(ext)) {
+      const err = new Error(`不允许上传该类型文件（${ext || '无扩展名'}），仅支持图片/文档/压缩包`);
+      err.status = 400;
+      return cb(err);
+    }
+    cb(null, true);
+  },
 });
 
 const router = Router();
@@ -61,12 +83,15 @@ router.get('/', (req, res) => {
   });
 });
 
-// 内联预览（<img src> 用；不触发下载）
+// 内联预览（<img src> 用；仅安全图片内联，其余强制下载；附 nosniff + CSP 隔离）
 router.get('/:id/file', (req, res) => {
   const r = m.getAttachment(req.params.id, req.query.project_id);
   if (r.errors) return res.status(404).json({ success: false, message: '附件不存在' });
   const att = r.data;
   if (!fs.existsSync(att.path)) return res.status(404).json({ success: false, message: '附件文件已丢失' });
+  res.set(SECURE_HEADERS);
+  const ext = path.extname(att.path).toLowerCase();
+  if (!INLINE_IMAGE_EXT.has(ext)) res.set('Content-Disposition', 'attachment');
   res.sendFile(att.path);
 });
 
@@ -75,6 +100,7 @@ router.get('/:id/download', (req, res) => {
   if (r.errors) return res.status(404).json({ success: false, message: '附件不存在' });
   const att = r.data;
   if (!fs.existsSync(att.path)) return res.status(404).json({ success: false, message: '附件文件已丢失' });
+  res.set(SECURE_HEADERS);
   res.download(att.path, att.filename);
 });
 
