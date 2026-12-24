@@ -104,7 +104,7 @@ import { useProjectStore } from '@/composition/projectStore';
 const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
 
-const statuses = ['running', 'passed', 'failed', 'error'];
+const statuses = ['running', 'queued', 'passed', 'failed', 'skipped', 'error'];
 const filters = reactive({ status: '', kind: '' });
 
 const dataStore = compositionTableData({
@@ -128,7 +128,7 @@ watch(currentProjectId, (id) => {
 let pollTimer = null;
 const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
 const ensurePoll = () => {
-  const hasRunning = dataStore.data.some((r) => r.status === 'running');
+  const hasRunning = dataStore.data.some((r) => r.status === 'running' || r.status === 'queued');
   if (hasRunning && !pollTimer) {
     pollTimer = setInterval(() => dataStore.refresh({ state: 1 }), 3000);
   } else if (!hasRunning) {
@@ -161,7 +161,9 @@ const openOutput = (row) => {
   outputVisible.value = true;
 };
 
-const runStatusType = (s) => ({ running: 'warning', passed: 'success', failed: 'danger', error: 'danger' }[s] || 'info');
+const runStatusType = (s) => ({
+  running: 'warning', queued: 'info', passed: 'success', failed: 'danger', skipped: 'info', error: 'danger',
+}[s] || 'info');
 const formatTime = (iso) => {
   if (!iso) return '-';
   const d = new Date(iso);

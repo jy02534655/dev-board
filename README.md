@@ -58,6 +58,16 @@ npm install
 npm run dev
 ```
 
+## 硬约束（每个项目一份）
+
+本机多会话并发是卡死电脑的主要来源。所有项目（`dev-board`、`我的传奇`，以及后续登记进来的项目）遵守同一条硬约束：原文见 `docs/项目硬约束.md`，各项目落在自己根目录的 `AGENTS.md`。
+
+1. **门禁互斥**：跑门禁前先查是否已有门禁在跑，有就等待或跳过。经 dev-board 触发时服务端已内置——同一脚本返回 `skipped`，同项目其它脚本在跑返回 `queued` 排队；直接跑命令要先查锁/进程（`我的传奇` 为 `reports/latest/.gate.lock`，超过 6 小时视为残留）。
+2. **调试排队**：同一时间同一项目只允许一个会话启动程序类操作（Godot 编辑器/游戏实例、`npm start` / `npm run dev`、构建/导出、soak/E2E、UI 基线）；已在运行就复用，被占用就排队或跳过，需要独占时用 `.dev-board/locks/<用途>.lock`（用完即删）。
+3. **禁止**：并发跑门禁；运行期间清理日志/产物目录；多会话同时起引擎或两个 dev server；无提示 kill 别人的进程。被跳过或被排队的检查必须写明原因，**不得写成通过**。
+
+新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一、二、三」三节复制到该项目 `AGENTS.md`。
+
 ## 枚举与数据模型
 
 - 计划：`status = planning | in_progress | done | archived`；`priority = P0 | P1 | P2 | P3`；`category` 为分类（如 `01-世界地图与NPC`）
@@ -101,7 +111,8 @@ npm run dev
   - 记录与验证：`list_test_runs`（支持 `kind / plan_id` 过滤）/ `verify_bug`（人工验证：写 `kind='manual'` 记录并推进 Bug 状态）
   - 资料库（文档/验收清单/需求台账）：`list_docs` / `get_doc` / `get_doc_categories` / `create_doc` / `update_doc`、`list_acceptance` / `get_acceptance` / `get_acceptance_series` / `create_acceptance` / `update_acceptance`、`list_requirements` / `get_requirement` / `create_requirement` / `update_requirement`、`sync_library`
   - 列表工具返回 `{ list, total }`；`q / category / status / severity / focus / priority / page / limit` 均可选
-- **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run`（`kind='script'`，输出首行记录实际执行命令行）并回写关联及本次指定 Bug（open→in_progress，人工验证前不自动 closed）；服务重启时自动结算遗留 running 记录
+- **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run`（`kind='script'`，输出首行记录实际执行命令行）并回写关联及本次指定 Bug（open→in_progress，人工验证前不自动 closed）；服务重启时自动结算遗留 running 记录（含 `queued`）
+  - **硬约束（门禁互斥 + 调试排队）**：同项目脚本串行（默认并发 1），同脚本已在运行/排队时直接返回 `status=skipped` 不再起进程；同项目有别的脚本在跑则返回 `status=queued` 进 FIFO 队列（`queue_position`），前一个结束后自动开始；同脚本确需排队等待时传 `mode='wait'`。排队超时（默认 1800s）记 `skipped`。可用 `DEVBOARD_RUN_CONCURRENCY` / `DEVBOARD_RUN_QUEUE_TIMEOUT` 调整。规则原文见 `docs/项目硬约束.md`
   - **运行时传参**：请求体 / `run_script` 支持可选 `params`（与脚本静态 `params` 浅合并，值传 `null` 删除该静态参数，**不修改脚本配置本身**，如只传 `--plan: DROP-003` 即可跑某计划）、`bug_id`（省略取首个已关联 Bug，显式传 `null` 不绑定）、`plan_id`（省略取 Bug 所属计划或首个已关联计划）
 - **人工验证**：`POST /api/bugs/:id/verify` 或 `POST /api/test-runs/manual`，参数 `{ result: 'passed'|'failed', note?, target_status?, plan_id?, client_request_id? }`（`project_id` 可选用于跨项目校验）。事务内写 `kind='manual'`、`status=passed/failed` 的 `test_run` 并更新 Bug 状态；`target_status` 默认 `passed→closed`、`failed→open`（验证通过也可选 `verified`），支持 `client_request_id` 幂等
 - **资料库写入（源 Markdown ↔ 派生表双向一致）**：AI 录入资料按 `get_template(entity="doc"|"acceptance"|"requirement")` 填写，走 REST `POST/PUT` 或对应 MCP 工具；`core/libraryWrite.js` 先把内容回写项目内源 Markdown（`doc` 落盘为 `.md` 文件并即时入库；`acceptance` 写回 `docs/验收清单.md`、`requirement` 写回 `docs/需求台账.md` 的表格），再异步调用 `tools/sync_legend_library.py` 由唯一权威解析器重建派生表（自动维护互链与 §12 映射），按项目串行、失败自动回滚源文件。手工改过源 Markdown 后可调 `POST /api/library/sync` 或 MCP `sync_library`；`client_request_id` 幂等键跨同步保留
@@ -115,7 +126,7 @@ npm run dev
 - Bug：卡片式 + 状态标签页（全部 / 待处理 / 处理中 / 已修复 / 已验证 / 已关闭 / 转需求 / 不修 / 重复，标签带数量，来自 `GET /api/bugs/status-counts`）+ 筛选（模糊搜索 / 分类 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传；详情内「验证记录」支持一键**记录人工验证**（通过关闭/已验证、未通过打回待处理/处理中 + 验证说明 + 可选截图附件上传），保存后即时刷新 Bug 状态与验证历史；**卡片列表带复现缩略图**：自动收集该 Bug 的图片附件与正文里引用的截图（`[说明](../assets/x.png)` 或 `![](x.png)`），最多显示 3 张，点击打开大图预览，非图片附件点击直接下载
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
 - 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行（点击弹出**执行确认框**：实时预览命令行、临时改参数不污染脚本配置、指定本次关联 Bug/计划、一键把计划编号填入 `--plan`）。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
-- 测试记录：脚本名（人工验证记录显示「人工验证」标签）/关联 Bug/关联计划/状态/退出码/时间/输出，支持按状态与类型（脚本执行/人工验证）筛选，运行中自动轮询；输出弹窗支持关键字行过滤
+- 测试记录：脚本名（人工验证记录显示「人工验证」标签）/关联 Bug/关联计划/状态/退出码/时间/输出，支持按状态与类型（脚本执行/人工验证）筛选，运行中自动轮询；状态含 `queued`（排队中）与 `skipped`（被门禁互斥跳过，输出里写明原因）；输出弹窗支持关键字行过滤
 - 资料（侧边栏「资料」，路由 `/library`）：三个标签页
   - **文档库**：同步项目级文档（PRD、验收清单原文、数值表、界面交互规格、各类规范、decisions、reviews、assets_catalog、计划 README、盘点/交接文档、reports 下的 md 报告等）到项目库 `doc` 表；支持模糊搜索（标题/路径/正文）、分类筛选、分页与全文 Markdown 预览
   - **验收清单**：解析 `docs/验收清单.md` 各章节的编号表为结构化条目（必须项/禁止项/验收方式/状态），并合并 §12 测试文件映射；支持关键词与系列（A/B/I/U…）筛选；详情可点击关联计划/Bug 跳转。源文档存在跨章重号（如 §11.8 卡牌 A1–A12 与 §1 基础交互 A1–A21），用内部主键 `key` 区分（界面显示原 `id`）
@@ -151,9 +162,11 @@ python tools/sync_legend_library.py
 cd server && npm start                 # 先启动服务
 cd web && npm run build                # 前端构建
 python .temp/rest_regress.py           # REST 全链路回归（临时项目，跑完即删）
+python .temp/run_gate_smoke.py         # 门禁互斥/调试排队回归：同脚本跳过、同项目排队（需 PORT=5183 临时实例，跑完即删）
 node .temp/raw_md_smoke.mjs            # Bug 原文列 raw_md 冒烟（临时项目，跑完即删）
 node .temp/lib_regress.mjs             # 资料库写入回写源文件与同步回归（隔离临时项目）
 node .temp/mcp_smoke.mjs               # MCP 冒烟
 ```
 
 > `.temp/` 下的脚本不进 git，可按需保留作回归用例。
+> 同一项目只用一个 dev-board 实例执行脚本：跨实例只做同脚本去重，不同脚本的排队是进程内的（`.temp/run_gate_smoke.py` 默认连 5183 的临时实例）。

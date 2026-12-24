@@ -13,8 +13,10 @@
     },
     "status": {
       "running": "运行中",
+      "queued": "排队中",
       "passed": "通过",
       "failed": "失败",
+      "skipped": "已跳过",
       "error": "错误"
     },
     "exitCode": "退出码",

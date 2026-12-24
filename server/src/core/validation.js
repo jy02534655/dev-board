@@ -14,6 +14,8 @@ export const DOC_CATEGORIES = ['需求规格', '规范', '决策', '设计', '�
 export const REQUIREMENT_KINDS = ['requirement', 'pending', 'decision', 'anomaly'];
 export const TEST_RUN_KINDS = ['script', 'manual'];
 export const MANUAL_RESULTS = ['passed', 'failed'];
+// 脚本执行冲突处理：skip=已有同一脚本在跑就跳过（门禁互斥默认），wait=排队等待
+export const RUN_MODES = ['skip', 'wait'];
 
 // 每个实体允许的字段（含 meta 字段）；未列出的字段会被拒绝，和 JSON Schema 的 additionalProperties:false 对齐
 const META_FIELDS = ['id', 'client_request_id'];
@@ -241,7 +243,7 @@ export function validateLink(body, { partial = false } = {}) {
   return errors;
 }
 
-const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id'];
+const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode'];
 const MANUAL_VERIFY_FIELDS = [
   'project_id', 'bug_id', 'result', 'note', 'target_status', 'plan_id', ...META_FIELDS,
 ];
@@ -270,6 +272,9 @@ export function validateScriptRunOptions(body = {}) {
     if (body[k] !== undefined && body[k] !== null && !isNonEmptyString(body[k])) {
       errors.push({ field: k, message: `${k} 必须为非空字符串或 null` });
     }
+  }
+  if (body.mode !== undefined && body.mode !== null && !RUN_MODES.includes(body.mode)) {
+    errors.push({ field: 'mode', message: 'mode 只能是 skip（同一脚本在跑就跳过）或 wait（排队等待）' });
   }
   return errors;
 }

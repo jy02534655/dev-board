@@ -181,6 +181,7 @@ export function updateProject(id, body) {
   const nextName = body.name !== undefined ? body.name : existing.name;
   regRun('UPDATE project SET name = ?, path = ? WHERE id = ?', [nextName, nextPath, id]);
   closeProjectDbs(id);
+  runSlots.delete(id);
   return { data: withCounts(regGet('SELECT * FROM project WHERE id = ?', [id])) };
 }
 export function deleteProject(id) {
@@ -188,6 +189,7 @@ export function deleteProject(id) {
   if (!existing) return { errors: [{ field: 'id', message: '项目不存在' }] };
   regRun('DELETE FROM project WHERE id = ?', [id]);
   closeProjectDbs(id);
+  runSlots.delete(id);
   // 本地数据目录 <project>/.dev-board 保留，避免误删项目现场数据
   return { data: { deleted: true, dataDir: projectDataDir(existing.path) } };
 }
@@ -763,8 +765,150 @@ function writebackBugStatus(entry, scriptId, status, extraBugId = null) {
   }
 }
 
-// options: { params?: Record<string, string|number|boolean|null>, bug_id?: string|null, plan_id?: string|null }
+// ─── 运行互斥与排队（硬约束：门禁互斥、调试排队） ───
+// 1) 同一脚本已在 running/queued：默认跳过（mode='skip'），mode='wait' 才排队等待；
+// 2) 同项目串行：默认同时只跑 1 个脚本（DEVBOARD_RUN_CONCURRENCY 可调，不建议 >1），其余 FIFO 排队，
+//    避免多会话同时起 Godot/E2E/构建把机器卡死。
+const RUN_CONCURRENCY = Math.max(1, parseInt(process.env.DEVBOARD_RUN_CONCURRENCY, 10) || 1);
+const RUN_QUEUE_TIMEOUT_SEC = Math.max(30, parseInt(process.env.DEVBOARD_RUN_QUEUE_TIMEOUT, 10) || 1800);
+const runSlots = new Map(); // projectId -> { active: number, queue: job[] }
+
+function runSlot(projectId) {
+  let slot = runSlots.get(projectId);
+  if (!slot) { slot = { active: 0, queue: [] }; runSlots.set(projectId, slot); }
+  return slot;
+}
+
+function busyRuns(entry, scriptId = null) {
+  const where = ['project_id = ?', "status IN ('running', 'queued')"];
+  const params = [entry.project.id];
+  if (scriptId) { where.push('script_id = ?'); params.push(scriptId); }
+  return pAll(entry, `SELECT id, script_id, status FROM test_run WHERE ${where.join(' AND ')} ORDER BY started_at`, params);
+}
+
+function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason }) {
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped' });
+  try {
+    pRun(entry, 'UPDATE test_run SET exit_code = NULL, output = ?, finished_at = ? WHERE id = ?',
+      [`${cmdHeader}\n[已跳过] ${reason}`, now(), run.id]);
+  } catch (err) {
+    console.error('[runScript] 跳过记录落库失败:', err.message);
+  }
+  return pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]);
+}
+
+function closeRunQuiet(entry, runId, payload) {
+  try { finishTestRun(entry, runId, payload); } catch (err) { console.error('[runScript] 落库失败:', err.message); }
+}
+
+function pumpQueue(projectId) {
+  const slot = runSlots.get(projectId);
+  if (!slot) return;
+  while (slot.active < RUN_CONCURRENCY && slot.queue.length) {
+    const job = slot.queue.shift();
+    if (job.timer) { clearTimeout(job.timer); job.timer = null; }
+    startJob(job);
+  }
+}
+
+function enqueueJob(job) {
+  const slot = runSlot(job.projectId);
+  job.queuedAt = Date.now();
+  job.timer = setTimeout(() => {
+    const idx = slot.queue.indexOf(job);
+    if (idx === -1) return;
+    slot.queue.splice(idx, 1);
+    closeRunQuiet(job.entry, job.runId, {
+      status: 'skipped',
+      exitCode: null,
+      output: `${job.cmdHeader}\n[已跳过] 排队超过 ${RUN_QUEUE_TIMEOUT_SEC}s 仍未轮到（前面的任务仍在运行），本次放弃`,
+    });
+  }, RUN_QUEUE_TIMEOUT_SEC * 1000);
+  if (job.timer.unref) job.timer.unref();
+  slot.queue.push(job);
+}
+
+function startJob(job) {
+  const { entry, project, script, tokens, paramArgs, scriptId, bugId, cmdHeader, runId, projectId } = job;
+  const slot = runSlot(projectId);
+  slot.active += 1;
+  if (job.queuedAt) {
+    const waited = Math.max(1, Math.round((Date.now() - job.queuedAt) / 1000));
+    job.note = `[排队 ${waited}s 后开始执行]\n`;
+  }
+  try {
+    pRun(entry, 'UPDATE test_run SET status = ?, started_at = ? WHERE id = ?', ['running', now(), runId]);
+  } catch (err) {
+    console.error('[runScript] 排队转运行落库失败:', err.message);
+  }
+
+  let child;
+  try {
+    if (isCmdFile(tokens[0])) {
+      child = spawn('cmd.exe', ['/d', '/c', ...tokens, ...paramArgs], { cwd: project.path, windowsHide: true, shell: false });
+    } else {
+      child = spawn(tokens[0], [...tokens.slice(1), ...paramArgs], { cwd: project.path, windowsHide: true, shell: false });
+    }
+  } catch (err) {
+    closeRunQuiet(entry, runId, { status: 'error', exitCode: null, output: `${cmdHeader}\n启动失败：${err.message}` });
+    slot.active = Math.max(0, slot.active - 1);
+    pumpQueue(projectId);
+    return;
+  }
+
+  // 按字节截断，保留前 200KB
+  const chunks = [];
+  let bytes = 0;
+  let truncated = false;
+  const append = (buf) => {
+    if (bytes >= MAX_OUTPUT_BYTES) { truncated = true; return; }
+    const remain = MAX_OUTPUT_BYTES - bytes;
+    if (buf.length > remain) {
+      chunks.push(buf.subarray(0, remain));
+      bytes = MAX_OUTPUT_BYTES;
+      truncated = true;
+    } else {
+      chunks.push(buf);
+      bytes += buf.length;
+    }
+  };
+  child.stdout?.on('data', append);
+  child.stderr?.on('data', append);
+
+  let killed = false;
+  const timer = setTimeout(() => {
+    killed = true;
+    killTree(child);
+  }, (script.timeout || 300) * 1000);
+
+  let settled = false;
+  const settle = (status, exitCode, note = '') => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    let output = `${cmdHeader}\n${job.note || ''}${Buffer.concat(chunks).toString('utf8')}`;
+    if (note) output += (output ? '\n' : '') + note;
+    if (truncated) output += '\n...[输出已截断，仅保留前 200KB]';
+    closeRunQuiet(entry, runId, { status, exitCode, output });
+    if (status === 'passed') {
+      try { writebackBugStatus(entry, scriptId, status, bugId); } catch (err) { console.error('[runScript] 回写 Bug 失败:', err.message); }
+    }
+    slot.active = Math.max(0, slot.active - 1);
+    pumpQueue(projectId);
+  };
+
+  child.on('error', (err) => {
+    settle('error', null, `启动失败：${err.message}`);
+  });
+  child.on('close', (code) => {
+    if (killed) return settle('error', null, `执行超时（>${script.timeout || 300}s），已强制终止进程树`);
+    settle(code === 0 ? 'passed' : 'failed', code);
+  });
+}
+
+// options: { params?: Record<string, string|number|boolean|null>, bug_id?: string|null, plan_id?: string|null, mode?: 'skip'|'wait' }
 // params 与脚本静态 params 浅合并（值为 null 时删除该静态参数）；bug_id / plan_id 省略时回退到脚本已有关联
+// mode 只决定冲突处理：skip（默认）遇到同脚本在跑就跳过，wait 排队等待
 export function runScript(scriptId, options = {}) {
   const optErrors = validateScriptRunOptions(options || {});
   if (optErrors.length) return { errors: optErrors };
@@ -812,79 +956,43 @@ export function runScript(scriptId, options = {}) {
     planId = bugRow?.plan_id || planLink?.source_id || null;
   }
 
-  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script' });
-
-  const cwd = project.path;
-  let child;
-  try {
-    if (isCmdFile(tokens[0])) {
-      child = spawn('cmd.exe', ['/d', '/c', ...tokens, ...paramArgs], { cwd, windowsHide: true, shell: false });
-    } else {
-      child = spawn(tokens[0], [...tokens.slice(1), ...paramArgs], { cwd, windowsHide: true, shell: false });
-    }
-  } catch (err) {
-    finishTestRun(entry, run.id, { status: 'error', exitCode: null, output: `${cmdHeader}\n启动失败：${err.message}` });
-    return { data: pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]) };
+  // 硬约束 1：门禁互斥 —— 同一脚本已在 running/queued 时默认跳过，避免重复起引擎/进程
+  const mode = options.mode === 'wait' ? 'wait' : 'skip';
+  const sameScript = busyRuns(entry, scriptId);
+  if (sameScript.length && mode !== 'wait') {
+    const busy = sameScript[0];
+    return {
+      data: skipRun(entry, {
+        scriptId, bugId, planId, cmdHeader,
+        reason: `同一脚本已有${busy.status === 'queued' ? '排队' : '运行'}中的执行（${busy.id}），按门禁互斥约束本次跳过；如需排队等待请传 mode="wait"`,
+      }),
+    };
   }
 
-  // 按字节截断，保留前 200KB
-  const chunks = [];
-  let bytes = 0;
-  let truncated = false;
-  const append = (buf) => {
-    if (bytes >= MAX_OUTPUT_BYTES) { truncated = true; return; }
-    const remain = MAX_OUTPUT_BYTES - bytes;
-    if (buf.length > remain) {
-      chunks.push(buf.subarray(0, remain));
-      bytes = MAX_OUTPUT_BYTES;
-      truncated = true;
-    } else {
-      chunks.push(buf);
-      bytes += buf.length;
-    }
+  // 硬约束 2：调试排队 —— 同项目串行，忙时进 FIFO 队列并返回 status=queued
+  const slot = runSlot(project.id);
+  const queued = slot.active >= RUN_CONCURRENCY || slot.queue.length > 0;
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: queued ? 'queued' : 'running' });
+  const job = {
+    entry, project, script, tokens, paramArgs, scriptId, bugId, cmdHeader,
+    runId: run.id, projectId: project.id, note: '',
   };
-  child.stdout?.on('data', append);
-  child.stderr?.on('data', append);
-
-  let killed = false;
-  const timer = setTimeout(() => {
-    killed = true;
-    killTree(child);
-  }, (script.timeout || 300) * 1000);
-
-  let settled = false;
-  const settle = (status, exitCode, note = '') => {
-    if (settled) return;
-    settled = true;
-    clearTimeout(timer);
-    let output = `${cmdHeader}\n${Buffer.concat(chunks).toString('utf8')}`;
-    if (note) output += (output ? '\n' : '') + note;
-    if (truncated) output += '\n...[输出已截断，仅保留前 200KB]';
-    try {
-      finishTestRun(entry, run.id, { status, exitCode, output });
-      writebackBugStatus(entry, scriptId, status, bugId);
-    } catch (err) {
-      console.error('[runScript] 落库失败:', err.message);
-    }
-  };
-
-  child.on('error', (err) => {
-    settle('error', null, `启动失败：${err.message}`);
-  });
-  child.on('close', (code) => {
-    if (killed) return settle('error', null, `执行超时（>${script.timeout || 300}s），已强制终止进程树`);
-    settle(code === 0 ? 'passed' : 'failed', code);
-  });
-
-  return { data: run };
+  if (queued) {
+    const queuePosition = slot.active + slot.queue.length + 1;
+    enqueueJob(job);
+    return { data: { ...pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]), queue_position: queuePosition } };
+  }
+  startJob(job);
+  return { data: pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]) };
 }
 
-// 服务启动时把上次残留的 running 记录置为 error
+// 服务启动时把上次残留的 running / queued 记录置为 error（排队中的任务随进程退出而失效）
 export function reconcileRunningRuns() {
+  runSlots.clear();
   for (const entry of listProjectDbs()) {
     try {
       pRun(entry,
-        "UPDATE test_run SET status = 'error', finished_at = ?, output = COALESCE(output, '') || '\n[服务重启，执行中断]' WHERE status = 'running'",
+        "UPDATE test_run SET status = 'error', finished_at = ?, output = COALESCE(output, '') || '\n[服务重启，执行/排队中断]' WHERE status IN ('running', 'queued')",
         [now()]);
     } catch { /* 忽略单个项目异常 */ }
   }

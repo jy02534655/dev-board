@@ -13,8 +13,10 @@
     },
     "status": {
       "running": "Running",
+      "queued": "Queued",
       "passed": "Passed",
       "failed": "Failed",
+      "skipped": "Skipped",
       "error": "Error"
     },
     "exitCode": "Exit Code",

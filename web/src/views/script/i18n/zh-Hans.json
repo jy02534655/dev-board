@@ -24,6 +24,8 @@
     "run": "执行",
     "runConfirm": "确认执行脚本「{name}」？",
     "runStarted": "已触发执行，可到「测试记录」查看进度",
+    "runQueued": "同项目已有任务在运行，本次已排队（第 {pos} 位），前一个结束后自动开始",
+    "runSkipped": "同一脚本已在运行，按门禁互斥约束本次已跳过；原因见「测试记录」",
     "runDialogTitle": "执行脚本",
     "runParams": "临时参数",
     "runParamsPlaceholder": "JSON 键值对，如 --plan 对应 DROP-003（展开为 --plan=DROP-003）",

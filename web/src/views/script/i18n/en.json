@@ -24,6 +24,8 @@
     "run": "Run",
     "runConfirm": "Run script \"{name}\"?",
     "runStarted": "Execution triggered. Check Test Runs for progress.",
+    "runQueued": "Another run is active in this project, so this run is queued (position {pos}) and starts automatically when the previous one finishes.",
+    "runSkipped": "This script is already running; skipped by the gate mutual-exclusion rule. See Test Runs for the reason.",
     "runDialogTitle": "Run Script",
     "runParams": "Runtime Params",
     "runParamsPlaceholder": "Key-value JSON, e.g. --plan set to DROP-003 (expands to --plan=DROP-003)",

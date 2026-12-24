@@ -144,7 +144,11 @@ const paramsText = (row) => {
 };
 
 const onRun = (row) => { runRef.value?.showDialogByData(0, row); };
-const onRunStarted = () => { ElMessage.success(t('script.runStarted')); };
+const onRunStarted = (run) => {
+  if (run?.status === 'queued') return ElMessage.info(t('script.runQueued', { pos: run.queue_position || '-' }));
+  if (run?.status === 'skipped') return ElMessage.warning(t('script.runSkipped'));
+  return ElMessage.success(t('script.runStarted'));
+};
 
 const onRemove = (row) => {
   ElMessageBox.confirm(t('common.confirm_delete') + ' "' + row.name + '"?', t('common.confirm'), { type: 'warning' })

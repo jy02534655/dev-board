@@ -339,19 +339,23 @@ server.tool(
 // ─── 执行 ───
 server.tool(
   'run_script',
-  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及本次指定 Bug 状态）。可传临时 params（与脚本静态 params 浅合并，值 null 表示移除该参数）覆盖 --plan 等参数，并可指定本次关联 bug_id / plan_id。',
+  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及本次指定 Bug 状态）。可传临时 params（与脚本静态 params 浅合并，值 null 表示移除该参数）覆盖 --plan 等参数，并可指定本次关联 bug_id / plan_id。'
+    + '硬约束：同一脚本已在运行/排队时返回 status=skipped（本次不重复起进程）；同项目有别的脚本在运行则返回 status=queued 并排队，前一个结束后自动开始——被跳过/排队要照实记录，不要绕过 dev-board 手动再起一份。',
   {
     script_id: idSchema,
     params: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
       .describe('临时参数覆盖，如 {"--plan": "DROP-003"}；展开为 --plan=DROP-003'),
     bug_id: z.string().nullable().optional().describe('本次运行记录的 Bug id；省略则取首个已关联 Bug，null 表示不绑定'),
     plan_id: z.string().nullable().optional().describe('本次运行记录的计划 id；省略则取 Bug 所属计划或首个已关联计划'),
+    mode: z.enum(['skip', 'wait']).optional()
+      .describe('冲突处理：skip（默认）同一脚本已在运行/排队则跳过；wait 排队等待它结束'),
   },
   async (args) => {
     const opts = {};
     if (args.params !== undefined) opts.params = args.params;
     if (args.bug_id !== undefined) opts.bug_id = args.bug_id;
     if (args.plan_id !== undefined) opts.plan_id = args.plan_id;
+    if (args.mode !== undefined) opts.mode = args.mode;
     const r = m.runScript(args.script_id, opts);
     if (r.errors) return fail('执行触发被拒绝', r.errors);
     return ok(r.data);
