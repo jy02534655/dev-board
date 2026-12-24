@@ -71,6 +71,13 @@
     "filter": {
       "searchPlaceholder": "Search name / description / command / type",
       "allTypes": "All types"
-    }
+    },
+    "approvalTitle": "Pending approvals (from MCP)",
+    "approvalUpdate": "Update script",
+    "approvalDelete": "Delete script",
+    "approvalApprove": "Approve",
+    "approvalReject": "Reject",
+    "approvalApproved": "Approved",
+    "approvalRejected": "Rejected"
   }
 }
