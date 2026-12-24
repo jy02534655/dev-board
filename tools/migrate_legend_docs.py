@@ -422,6 +422,61 @@ def collect_docs(plan_dir: Path):
     return docs
 
 
+def _parse_generic_checklist_tables(text: str) -> list:
+    """checklists.md 没有日期行时，退回解析普通 Markdown 表格
+    （如「里程碑 | 实际改动 | 验证」「项目 | 内容」「里程碑 | 内容 | 状态 | 涉及文件」）。"""
+    items = []
+    section = ""
+    header = None
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("#"):
+            section = re.sub(r"^#+\s*", "", s).strip()
+            header = None
+            continue
+        if not s.startswith("|"):
+            header = None
+            continue
+        cells = [c.strip() for c in s.strip("|").split("|")]
+        if not cells or all(re.match(r"^:?-{2,}:?$", c) for c in cells if c):
+            continue
+        if header is None:
+            header = cells
+            continue
+        action = clean_md(cells[0])
+        if not action:
+            continue
+        rest = " · ".join(clean_md(c) for c in cells[1:] if c)
+        item = {"date": "", "action": action, "files": rest[:1200]}
+        if section:
+            item["section"] = section
+        items.append(item)
+        if len(items) >= 300:
+            break
+    return items
+
+
+def _parse_checkbox_checklist(text: str) -> list:
+    """checklists.md 是 `- [x] / - [ ]` 复选清单时的解析（如 AUTO-011）。"""
+    items = []
+    section = ""
+    for line in text.split("\n"):
+        s = line.strip()
+        if s.startswith("#"):
+            section = re.sub(r"^#+\s*", "", s).strip()
+            continue
+        m = re.match(r"^[-*]\s+\[([ xX])\]\s+(.+)$", s)
+        if not m:
+            continue
+        item = {"date": "", "action": clean_md(m.group(2)), "files": "", "checked": m.group(1).lower() == "x"}
+        if section:
+            item["section"] = section
+        items.append(item)
+        if len(items) >= 300:
+            break
+    return items
+
+
 def parse_checklist(text: str) -> list:
     items = []
     for line in text.split("\n"):
@@ -437,6 +492,10 @@ def parse_checklist(text: str) -> list:
         items.append(item)
         if len(items) >= 300:
             break
+    if not items:
+        items = _parse_generic_checklist_tables(text)
+    if not items:
+        items = _parse_checkbox_checklist(text)
     return items
 
 
@@ -475,16 +534,21 @@ def extract_plan(plan_dir: Path, category: str, readme_index: dict, readme_text:
     status = extract_plan_status_from_readme(readme_text, plan_id)
 
     checklist = []
+    checklist_raw = ""
     cl = plan_dir / "checklists.md"
     if cl.exists():
-        checklist = parse_checklist(read_text(cl))
+        cl_text = read_text(cl)
+        checklist = parse_checklist(cl_text)
+        checklist_raw = cl_text[:60000]
     test_cases = []
     tc_note = ""
+    testcases_raw = ""
     tc = plan_dir / "testcases.md"
     if tc.exists():
         tc_text = read_text(tc)
         test_cases = parse_testcases(tc_text)
         tc_note = testcases_note(tc_text)
+        testcases_raw = tc_text[:60000]
     configs = {"tables": [], "note": "", "raw": ""}
     cfg_file = plan_dir / "configs.md"
     if cfg_file.exists():
@@ -503,8 +567,10 @@ def extract_plan(plan_dir: Path, category: str, readme_index: dict, readme_text:
         "summary": summary,
         "acceptance": acceptance,
         "checklist": checklist,
+        "checklist_raw": checklist_raw,
         "test_cases": test_cases,
         "test_cases_note": tc_note,
+        "testcases_raw": testcases_raw,
         "configs": configs,
         "docs": docs,
         "linked_bugs": [],

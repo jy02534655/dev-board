@@ -39,6 +39,8 @@
     "editTitle": "Edit Plan",
     "configTab": "Config",
     "docsTab": "Docs",
+    "rawChecklist": "Full checklist source (checklists.md)",
+    "rawTestcases": "Full test cases source (testcases.md)",
     "tcNoDetail": "No detail available (the source doc only lists the ID)",
     "card": {
       "summary": "Summary",

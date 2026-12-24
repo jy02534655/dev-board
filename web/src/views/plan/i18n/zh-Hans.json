@@ -39,6 +39,8 @@
     "editTitle": "编辑计划",
     "configTab": "配置",
     "docsTab": "原始文档",
+    "rawChecklist": "完整清单原文（checklists.md）",
+    "rawTestcases": "测试用例原文（testcases.md）",
     "tcNoDetail": "该用例暂无详情（源文档仅列出编号）",
     "card": {
       "summary": "概述",

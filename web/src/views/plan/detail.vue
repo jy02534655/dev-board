@@ -23,8 +23,8 @@
 
       <el-tabs v-if="tabs.length" v-model="activeTab" class="plan-tabs">
         <!-- 进度记录 -->
-        <el-tab-pane v-if="checklist.length" name="checklist" :label="`${$t('plan.card.checklistCount')}（${checklist.length}）`">
-          <div class="check-list">
+        <el-tab-pane v-if="hasChecklist" name="checklist" :label="checklistTabLabel">
+          <div v-if="checklist.length" class="check-list">
             <div v-for="(item, i) in checklist" :key="i" class="check-item">
               <template v-if="typeof item === 'string'">
                 <span class="check-item__text">{{ item }}</span>
@@ -33,6 +33,7 @@
                 <div class="check-item__head">
                   <el-icon class="check-item__icon"><CircleCheck /></el-icon>
                   <span v-if="item.date" class="check-item__date">{{ item.date }}</span>
+                  <span v-if="item.section" class="check-item__section">{{ item.section }}</span>
                   <span class="check-item__action">{{ item.action || item.title || item.text }}</span>
                 </div>
                 <div v-if="item.files" class="check-item__line mono">{{ item.files }}</div>
@@ -40,12 +41,23 @@
               </template>
             </div>
           </div>
+          <!-- 没有结构化条目（纯正文）时直接显示原文 -->
+          <div v-else-if="checklistRaw" class="doc-preview">
+            <FilePreview path="checklists.md" :content="checklistRaw" show-header />
+          </div>
+          <el-collapse v-if="checklist.length && checklistRaw" v-model="rawPanels" class="raw-collapse">
+            <el-collapse-item :title="$t('plan.rawChecklist')" name="cl">
+              <div class="doc-preview doc-preview--raw">
+                <FilePreview path="checklists.md" :content="checklistRaw" show-header />
+              </div>
+            </el-collapse-item>
+          </el-collapse>
         </el-tab-pane>
 
         <!-- 测试用例：点击查看详情 -->
-        <el-tab-pane v-if="testCases.length" name="tests" :label="`${$t('plan.card.testCasesCount')}（${testCases.length}）`">
+        <el-tab-pane v-if="hasTestCases" name="tests" :label="testCasesTabLabel">
           <div v-if="testCasesNote" class="hint-block">{{ testCasesNote }}</div>
-          <div class="tc-list">
+          <div v-if="testCases.length" class="tc-list">
             <el-tag
               v-for="(tc, i) in testCases"
               :key="tcKey(tc, i)"
@@ -71,6 +83,13 @@
             </el-descriptions>
             <div v-else class="hint-block">{{ $t('plan.tcNoDetail') }}</div>
           </div>
+          <el-collapse v-if="testcasesRaw" v-model="rawPanels" class="raw-collapse">
+            <el-collapse-item :title="$t('plan.rawTestcases')" name="tc">
+              <div class="doc-preview doc-preview--raw">
+                <FilePreview path="testcases.md" :content="testcasesRaw" show-header />
+              </div>
+            </el-collapse-item>
+          </el-collapse>
         </el-tab-pane>
 
         <!-- 配置（configs.md） -->
@@ -142,6 +161,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
 import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import { ajaxBack } from '@/utils/request';
@@ -149,6 +169,7 @@ import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
 
 const router = useRouter();
+const i18n = useI18n({ useScope: 'global' });
 const emit = defineEmits(['closed']);
 
 const plan = ref(null);
@@ -176,13 +197,28 @@ const cleanText = (s) => String(s || '').replace(/[#>*`]/g, '').trim();
 const summary = computed(() => cleanText(config.value.summary));
 const acceptance = computed(() => cleanText(config.value.acceptance));
 const checklist = computed(() => (Array.isArray(config.value.checklist) ? config.value.checklist : []));
+const checklistRaw = computed(() => config.value.checklist_raw || '');
+const hasChecklist = computed(() => checklist.value.length > 0 || !!checklistRaw.value);
+const checklistTabLabel = computed(() => (
+  checklist.value.length
+    ? `${i18n.global.t('plan.card.checklistCount')}（${checklist.value.length}）`
+    : i18n.global.t('plan.card.checklistCount')
+));
+const rawPanels = ref([]);
 const fields = computed(() => (Array.isArray(config.value.fields) ? config.value.fields : []));
 const testCasesNote = computed(() => cleanText(config.value.test_cases_note));
+const testcasesRaw = computed(() => config.value.testcases_raw || '');
 const testCases = computed(() => {
   const raw = config.value.test_cases;
   if (!Array.isArray(raw)) return [];
   return raw.filter((x) => x !== null && x !== undefined && x !== '');
 });
+const hasTestCases = computed(() => testCases.value.length > 0 || !!testcasesRaw.value);
+const testCasesTabLabel = computed(() => (
+  testCases.value.length
+    ? `${i18n.global.t('plan.card.testCasesCount')}（${testCases.value.length}）`
+    : i18n.global.t('plan.card.testCasesCount')
+));
 
 const configs = computed(() => {
   const c = config.value.configs;
@@ -212,8 +248,8 @@ const linkedBugIds = computed(() => {
 // 标签页顺序（决定默认选中项）
 const tabs = computed(() => {
   const list = [];
-  if (checklist.value.length) list.push('checklist');
-  if (testCases.value.length) list.push('tests');
+  if (hasChecklist.value) list.push('checklist');
+  if (hasTestCases.value) list.push('tests');
   if (hasConfigs.value) list.push('configs');
   if (docNames.value.length) list.push('docs');
   if (linkedBugIds.value.length) list.push('bugs');
@@ -307,7 +343,11 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .check-item__head { display: flex; align-items: center; gap: 6px; }
 .check-item__icon { color: var(--success, #67c23a); }
 .check-item__date { font-size: 12px; color: var(--text-tertiary); }
+.check-item__section { font-size: 11px; color: var(--text-secondary); background: var(--bg-secondary); border-radius: 3px; padding: 0 5px; white-space: nowrap; }
 .check-item__action { font-size: 13px; color: var(--text-primary); font-weight: 500; }
+.raw-collapse { margin-top: 12px; border: none; }
+.raw-collapse :deep(.el-collapse-item__header) { font-size: 12px; color: var(--text-secondary); height: 34px; }
+.doc-preview--raw { height: 38vh; min-height: 240px; }
 .check-item__line { font-size: 12px; color: var(--text-secondary); line-height: 1.6; margin-top: 2px; word-break: break-word; }
 .check-item__text { font-size: 13px; color: var(--text-primary); }
 .tc-list { display: flex; flex-wrap: wrap; gap: 6px; }
