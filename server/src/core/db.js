@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS test_run (
   bug_id      TEXT,
   plan_id     TEXT,
   test_case_id TEXT,
+  kind        TEXT NOT NULL DEFAULT 'script',
   status      TEXT NOT NULL DEFAULT 'running',
   exit_code   INTEGER,
   output      TEXT NOT NULL DEFAULT '',
@@ -133,7 +134,8 @@ CREATE TABLE IF NOT EXISTS doc (
   size       INTEGER NOT NULL DEFAULT 0,
   mtime      TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT
+  updated_at TEXT,
+  client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS acceptance (
   key         TEXT PRIMARY KEY,
@@ -151,7 +153,8 @@ CREATE TABLE IF NOT EXISTS acceptance (
   plan_ids    TEXT NOT NULL DEFAULT '[]',
   bug_ids     TEXT NOT NULL DEFAULT '[]',
   created_at  TEXT NOT NULL,
-  updated_at  TEXT
+  updated_at  TEXT,
+  client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS requirement (
   key            TEXT PRIMARY KEY,
@@ -170,7 +173,8 @@ CREATE TABLE IF NOT EXISTS requirement (
   bug_ids        TEXT NOT NULL DEFAULT '[]',
   extra          TEXT NOT NULL DEFAULT '{}',
   created_at     TEXT NOT NULL,
-  updated_at     TEXT
+  updated_at     TEXT,
+  client_request_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_plan_project ON plan(project_id);
 CREATE INDEX IF NOT EXISTS idx_plan_category ON plan(category);
@@ -203,6 +207,18 @@ function ensureSchema(db) {
   db.exec(PROJECT_SCHEMA);
   migrateTestRun(db);
   migrateScriptDescription(db);
+  migrateLibraryClientRequestId(db);
+  ensureRunIndexes(db);
+}
+
+// 迁移资料表：老库补 client_request_id 幂等键列（新建库已在 PROJECT_SCHEMA 中包含）
+function migrateLibraryClientRequestId(db) {
+  for (const tbl of ['doc', 'acceptance', 'requirement']) {
+    const cols = db.prepare(`PRAGMA table_info(${tbl})`).all().map((c) => c.name);
+    if (!cols.includes('client_request_id')) {
+      db.exec(`ALTER TABLE ${tbl} ADD COLUMN client_request_id TEXT`);
+    }
+  }
 }
 
 // 迁移 script：老库补 description（功能详细说明）列
@@ -213,31 +229,60 @@ function migrateScriptDescription(db) {
   }
 }
 
-// 迁移 test_run：老库 script_id NOT NULL 且缺 test_case_id/plan_id 时重建表
+// 迁移 test_run：老库 script_id 带 NOT NULL 约束或缺 plan_id/test_case_id 时重建表（保留已有数据）
 function migrateTestRun(db) {
-  const cols = db.prepare("PRAGMA table_info(test_run)").all().map((c) => c.name);
-  const needs = !cols.includes('test_case_id') || !cols.includes('plan_id') || cols.includes('script_id') && db.prepare("SELECT 1 FROM test_run WHERE script_id IS NULL LIMIT 1").get();
-  if (!needs) return;
+  const info = db.prepare('PRAGMA table_info(test_run)').all();
+  const cols = info.map((c) => c.name);
+  const scriptCol = info.find((c) => c.name === 'script_id');
+  const scriptNullable = scriptCol && Number(scriptCol.notnull) === 0;
+  const needsRebuild = !scriptNullable || !cols.includes('plan_id') || !cols.includes('test_case_id');
+  if (needsRebuild) {
+    const src = (name) => (cols.includes(name) ? name : 'NULL');
+    db.exec('BEGIN');
+    try {
+      db.exec(`
+        DROP TABLE IF EXISTS test_run_new;
+        CREATE TABLE test_run_new (
+          id          TEXT PRIMARY KEY,
+          project_id  TEXT NOT NULL,
+          script_id   TEXT,
+          bug_id      TEXT,
+          plan_id     TEXT,
+          test_case_id TEXT,
+          kind        TEXT NOT NULL DEFAULT 'script',
+          status      TEXT NOT NULL DEFAULT 'running',
+          exit_code   INTEGER,
+          output      TEXT NOT NULL DEFAULT '',
+          started_at  TEXT NOT NULL,
+          finished_at TEXT,
+          client_request_id TEXT
+        );
+        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, started_at, finished_at, client_request_id)
+          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, started_at, finished_at, client_request_id
+          FROM test_run;
+        DROP TABLE test_run;
+        ALTER TABLE test_run_new RENAME TO test_run;
+      `);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+  const afterCols = db.prepare('PRAGMA table_info(test_run)').all().map((c) => c.name);
+  if (!afterCols.includes('kind')) {
+    db.exec("ALTER TABLE test_run ADD COLUMN kind TEXT NOT NULL DEFAULT 'script'");
+  }
+}
+
+// test_run 索引兜底：历史重建表时索引会随旧表 DROP 丢失，每次开库补建（IF NOT EXISTS 幂等）
+function ensureRunIndexes(db) {
   db.exec(`
-    CREATE TABLE test_run_new (
-      id          TEXT PRIMARY KEY,
-      project_id  TEXT NOT NULL,
-      script_id   TEXT,
-      bug_id      TEXT,
-      plan_id     TEXT,
-      test_case_id TEXT,
-      status      TEXT NOT NULL DEFAULT 'running',
-      exit_code   INTEGER,
-      output      TEXT NOT NULL DEFAULT '',
-      started_at  TEXT NOT NULL,
-      finished_at TEXT,
-      client_request_id TEXT
-    );
-    INSERT INTO test_run_new (id, project_id, script_id, bug_id, status, exit_code, output, started_at, finished_at)
-      SELECT id, project_id, script_id, bug_id, status, exit_code, output, started_at, finished_at FROM test_run;
-    DROP TABLE test_run;
-    ALTER TABLE test_run_new RENAME TO test_run;
-  `);
+CREATE INDEX IF NOT EXISTS idx_run_project ON test_run(project_id);
+CREATE INDEX IF NOT EXISTS idx_run_script ON test_run(script_id);
+CREATE INDEX IF NOT EXISTS idx_run_bug ON test_run(bug_id);
+CREATE INDEX IF NOT EXISTS idx_run_plan ON test_run(plan_id);
+`);
 }
 
 // 打开（必要时创建）某项目的本地库
@@ -250,6 +295,8 @@ export function openProjectDb(project) {
   const uploadsDir = path.join(dir, 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   const db = new DatabaseSync(path.join(dir, 'dev-board.db'));
+  db.exec('PRAGMA busy_timeout = 10000;');
+  db.exec('PRAGMA journal_mode = WAL;');
   ensureSchema(db);
 
   const entry = { db, project, dir, uploadsDir };

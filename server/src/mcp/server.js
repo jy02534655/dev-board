@@ -6,6 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import * as m from '../core/managers.js';
+import * as lw from '../core/libraryWrite.js';
 import { getTemplate } from '../core/schemas.js';
 
 const server = new McpServer({ name: 'dev-board', version: '0.4.0' });
@@ -31,10 +32,10 @@ const pageParams = {
 server.tool(
   'get_template',
   '获取录入模板（JSON Schema + 示例）。AI 录入任何数据前必须先调用对应模板，按 schema 填，杜绝自由发挥。',
-  { entity: z.enum(['project', 'plan', 'bug', 'script', 'link']).describe('实体类型') },
+  { entity: z.enum(['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement']).describe('实体类型') },
   async (args) => {
     const tpl = getTemplate(args.entity);
-    if (!tpl) return fail('未知实体', [{ field: 'entity', message: '可选 project/plan/bug/script/link' }]);
+    if (!tpl) return fail('未知实体', [{ field: 'entity', message: '可选 project/plan/bug/script/link/doc/acceptance/requirement' }]);
     return ok(tpl);
   },
 );
@@ -338,32 +339,222 @@ server.tool(
 // ─── 执行 ───
 server.tool(
   'run_script',
-  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并按 link 回写 Bug 状态）。',
-  { script_id: idSchema },
+  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及本次指定 Bug 状态）。可传临时 params（与脚本静态 params 浅合并，值 null 表示移除该参数）覆盖 --plan 等参数，并可指定本次关联 bug_id / plan_id。',
+  {
+    script_id: idSchema,
+    params: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
+      .describe('临时参数覆盖，如 {"--plan": "DROP-003"}；展开为 --plan=DROP-003'),
+    bug_id: z.string().nullable().optional().describe('本次运行记录的 Bug id；省略则取首个已关联 Bug，null 表示不绑定'),
+    plan_id: z.string().nullable().optional().describe('本次运行记录的计划 id；省略则取 Bug 所属计划或首个已关联计划'),
+  },
   async (args) => {
-    const r = m.runScript(args.script_id);
+    const opts = {};
+    if (args.params !== undefined) opts.params = args.params;
+    if (args.bug_id !== undefined) opts.bug_id = args.bug_id;
+    if (args.plan_id !== undefined) opts.plan_id = args.plan_id;
+    const r = m.runScript(args.script_id, opts);
     if (r.errors) return fail('执行触发被拒绝', r.errors);
     return ok(r.data);
   },
 );
 
-// ─── 测试记录 ───
+// ─── 测试记录 / 人工验证 ───
 server.tool(
   'list_test_runs',
-  '查询测试执行记录（按时间倒序）。可按 project_id / script_id / bug_id / status 过滤。',
-  { ...projectFilter, script_id: z.string().optional(), bug_id: z.string().optional(), status: z.string().optional(), ...pageParams },
+  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status 过滤。',
+  {
+    ...projectFilter,
+    script_id: z.string().optional(),
+    bug_id: z.string().optional(),
+    plan_id: z.string().optional(),
+    kind: z.enum(['script', 'manual']).optional(),
+    status: z.string().optional(),
+    ...pageParams,
+  },
   async (args) => listResult(m.listTestRuns({
     projectId: args.project_id,
     scriptId: args.script_id,
     bugId: args.bug_id,
+    planId: args.plan_id,
+    kind: args.kind,
     status: args.status,
     page: args.page,
     limit: args.limit,
   })),
 );
+server.tool(
+  'verify_bug',
+  '记录一次人工验证（不执行脚本）：写一条 kind=manual、status=passed/failed 的 test_run，并把 Bug 状态推进到 target_status（默认 passed→closed、failed→open；也可传 verified）。',
+  {
+    bug_id: idSchema,
+    result: z.enum(['passed', 'failed']).describe('人工验证结论：passed 验证通过 / failed 验证未通过'),
+    note: z.string().max(20000).optional().describe('验证说明：环境、操作路径、实际结果、截图或报告位置等'),
+    target_status: z.string().optional().describe('验证后 Bug 目标状态，默认 passed→closed、failed→open'),
+    plan_id: z.string().nullable().optional().describe('关联计划 id（默认取 Bug 自身 plan_id）'),
+    project_id: z.string().optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => {
+    const r = m.createManualVerification(args);
+    if (r.errors) return fail('人工验证记录被拒绝', r.errors);
+    return ok(r.data);
+  },
+);
+
+// ─── 资料库：文档 / 验收清单 / 需求台账（写入自动回写源 Markdown 并同步派生表） ───
+const libWriteResult = (r) => (r.errors ? fail('资料写入被拒绝', r.errors) : ok(r.data));
+
+server.tool(
+  'list_docs',
+  '查询资料库文档列表（项目级 PRD/规范/决策/设计/评审等）。可按 project_id / q（模糊搜索标题/路径/分类/正文）/ category 过滤，category 清单见 get_doc_categories。',
+  { ...projectFilter, q: z.string().optional(), category: z.string().optional(), ...pageParams },
+  async (args) => listResult(m.listDocs({
+    projectId: args.project_id, q: args.q, category: args.category, page: args.page, limit: args.limit,
+  })),
+);
+server.tool('get_doc_categories', '查询资料库文档分类清单及数量', { ...projectFilter }, async (args) => ok(m.getDocCategories(args.project_id).data));
+server.tool('get_doc', '按 doc id 读取单篇文档全文（含 Markdown 正文 content）', { id: idSchema, ...projectFilter }, async (args) => {
+  const r = m.getDoc(args.id, args.project_id);
+  return r.errors ? fail('文档不存在', r.errors) : ok(r.data);
+});
+server.tool(
+  'create_doc',
+  '新增资料库文档。先把正文落盘为项目内 .md 源文件再写入 doc 表，全量同步不会丢失。录入前先调 get_template(entity="doc")。',
+  {
+    project_id: projectIdSchema,
+    title: z.string().max(160).optional(),
+    category: z.string().max(32).optional().describe('分类，推荐 需求规格/规范/决策/设计/资产目录/计划索引/评审报告/测试报告/Bug 记录；省略时按路径规则归类'),
+    path: z.string().max(500).optional().describe('项目内相对 .md 路径；省略时按 category 自动放到收录目录'),
+    content: z.string().min(1).max(800000).describe('Markdown 正文；若传了 title，正文首个 # 一级标题会同步为 title'),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.createDoc(args)),
+);
+server.tool(
+  'update_doc',
+  '更新资料库文档（部分更新，只传要改的字段）。会同步更新项目内 .md 源文件；改 path 时自动移动文件。',
+  {
+    id: idSchema,
+    ...projectFilter,
+    title: z.string().max(160).optional(),
+    category: z.string().max(32).optional(),
+    path: z.string().max(500).optional(),
+    content: z.string().min(1).max(800000).optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.updateDoc(args.id, args)),
+);
+
+server.tool(
+  'list_acceptance',
+  '查询验收清单条目。可按 project_id / q / series（编号系列，如 A/B/I/U）过滤；系列清单见 get_acceptance_series。',
+  { ...projectFilter, q: z.string().optional(), series: z.string().optional(), ...pageParams },
+  async (args) => listResult(m.listAcceptance({
+    projectId: args.project_id, q: args.q, series: args.series, page: args.page, limit: args.limit,
+  })),
+);
+server.tool('get_acceptance_series', '查询验收清单编号系列清单及数量', { ...projectFilter }, async (args) => ok(m.getAcceptanceSeries(args.project_id).data));
+server.tool('get_acceptance', '按内部 key 读取单条验收清单条目（含 must/forbid/method/status/test_file/互链）', { key: idSchema, ...projectFilter }, async (args) => {
+  const r = m.getAcceptance(args.key, args.project_id);
+  return r.errors ? fail('验收条目不存在', r.errors) : ok(r.data);
+});
+server.tool(
+  'create_acceptance',
+  '新增验收清单条目。服务端自动写入 docs/验收清单.md 对应章节表格并同步派生表（含互链与 §12 测试映射）。录入前先调 get_template(entity="acceptance")。',
+  {
+    project_id: projectIdSchema,
+    id: z.string().max(32).describe('验收编号（显示用 id，如 A22 / ELEM-1），只允许字母数字点短横线'),
+    section: z.string().max(200).optional().describe('目标章节标题（不带 #）；省略时归入「补充验收条目」'),
+    must: z.string().min(1).describe('必须项/验收项内容'),
+    forbid: z.string().optional().describe('禁止项/边界'),
+    method: z.string().optional().describe('验收方式'),
+    status: z.string().optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.createAcceptance(args)),
+);
+server.tool(
+  'update_acceptance',
+  '更新验收清单条目（按内部 key 定位，部分更新）。会回写 docs/验收清单.md 对应行并同步派生表。',
+  {
+    key: idSchema,
+    ...projectFilter,
+    id: z.string().max(32).optional().describe('修改显示编号'),
+    must: z.string().optional(),
+    forbid: z.string().optional(),
+    method: z.string().optional(),
+    status: z.string().optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.updateAcceptance(args.key, args)),
+);
+
+server.tool(
+  'list_requirements',
+  '查询需求台账条目（需求主表/待拍板/产品裁决/异常条目）。可按 project_id / q / kind / status 过滤。',
+  {
+    ...projectFilter,
+    q: z.string().optional(),
+    kind: z.enum(['requirement', 'pending', 'decision', 'anomaly']).optional(),
+    status: z.string().optional(),
+    ...pageParams,
+  },
+  async (args) => listResult(m.listRequirements({
+    projectId: args.project_id, q: args.q, kind: args.kind, status: args.status, page: args.page, limit: args.limit,
+  })),
+);
+server.tool('get_requirement', '按内部 key 读取单条需求台账条目（含 acceptance_ids/plan_ids/bug_ids 互链）', { key: idSchema, ...projectFilter }, async (args) => {
+  const r = m.getRequirement(args.key, args.project_id);
+  return r.errors ? fail('需求台账条目不存在', r.errors) : ok(r.data);
+});
+server.tool(
+  'create_requirement',
+  '新增需求台账条目。服务端自动写入 docs/需求台账.md 对应 kind 的表格并同步派生表（自动展开验收编号区间并建立互链）。录入前先调 get_template(entity="requirement") 看各 kind 的字段映射。',
+  {
+    project_id: projectIdSchema,
+    id: z.string().min(1).max(64).describe('台账编号'),
+    kind: z.enum(['requirement', 'pending', 'decision', 'anomaly']).optional().describe('条目类型，默认 requirement'),
+    section: z.string().max(200).optional().describe('目标章节标题（不带 #）；kind=requirement 建议指定；省略则自动归类'),
+    category: z.string().max(200).optional().describe('section 的别名，仅创建时用于指定章节'),
+    title: z.string().min(1).describe('标题/待拍板事项/决策内容/异常涉及条目（随 kind 而定）'),
+    type: z.string().max(100).optional().describe('仅 kind=anomaly：异常类型列'),
+    status: z.string().max(200).optional(),
+    basis: z.string().optional().describe('依据文档/冲突缺口/事实'),
+    impl_status: z.string().optional().describe('实现状态/建议/处理'),
+    acceptance_raw: z.string().optional().describe('关联验收编号原文，支持区间如 A22–A24'),
+    related: z.string().optional().describe('关联 bug/计划等文本，提及库内编号时自动互链'),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.createRequirement(args)),
+);
+server.tool(
+  'update_requirement',
+  '更新需求台账条目（按内部 key 定位，部分更新；kind 创建后不可改）。会回写 docs/需求台账.md 对应行并同步派生表。',
+  {
+    key: idSchema,
+    ...projectFilter,
+    id: z.string().min(1).max(64).optional(),
+    title: z.string().optional(),
+    type: z.string().max(100).optional(),
+    status: z.string().max(200).optional(),
+    basis: z.string().optional(),
+    impl_status: z.string().optional(),
+    acceptance_raw: z.string().optional(),
+    related: z.string().optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => libWriteResult(await lw.updateRequirement(args.key, args)),
+);
+
+server.tool(
+  'sync_library',
+  '手工改过项目 docs/验收清单.md、docs/需求台账.md 或文档源文件后，主动触发全量同步刷新 doc/acceptance/requirement 三张派生表。',
+  { ...projectFilter },
+  async (args) => libWriteResult(await lw.syncLibrary({ projectId: args.project_id })),
+);
 
 // ─── 资源：录入模板（MCP resource，AI 可直接读取） ───
-for (const entity of ['project', 'plan', 'bug', 'script', 'link']) {
+for (const entity of ['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement']) {
   server.resource(
     `template.${entity}`,
     `dev-board://template/${entity}`,

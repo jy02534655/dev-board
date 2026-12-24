@@ -27,6 +27,14 @@ router.get('/:id', (req, res) => {
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// 人工验证：POST /api/bugs/:id/verify { result: 'passed'|'failed', note?, target_status?, plan_id?, client_request_id? }
+router.post('/:id/verify', (req, res) => {
+  const body = { ...(req.body || {}), bug_id: req.params.id };
+  if (!body.project_id && req.query.project_id) body.project_id = req.query.project_id;
+  const r = m.createManualVerification(body);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 router.post('/', (req, res) => {
   const r = m.createBug(req.body || {});
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });

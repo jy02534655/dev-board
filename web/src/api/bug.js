@@ -32,3 +32,8 @@ export function editBug(data) {
 export function removeBug(id, projectId) {
   return ajaxDeleteBack(`/bugs/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
 }
+
+/** 人工验证（记录 test_run 并更新 Bug 状态） */
+export function verifyBug(id, data) {
+  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/verify`, data);
+}

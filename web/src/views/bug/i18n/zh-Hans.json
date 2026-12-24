@@ -60,6 +60,21 @@
     "preview": "预览",
     "download": "下载",
     "upload": "上传附件",
+    "verify": {
+      "title": "验证记录",
+      "action": "记录人工验证",
+      "empty": "暂无人工验证记录。脚本跑完或实机确认后可在这里记录验证结论。",
+      "passed": "验证通过",
+      "failed": "验证未通过",
+      "dialogTitle": "记录人工验证",
+      "resultLabel": "验证结论",
+      "targetStatus": "更新状态为",
+      "note": "验证说明",
+      "notePlaceholder": "记录验证环境、操作路径、实际结果、截图或报告位置等",
+      "pickFile": "选择截图/附件（可选）",
+      "submit": "保存验证",
+      "saveSuccess": "人工验证已记录，Bug 状态已更新"
+    },
     "addTitle": "新增 Bug",
     "editTitle": "编辑 Bug",
     "card": {

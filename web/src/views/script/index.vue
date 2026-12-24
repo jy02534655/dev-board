@@ -50,7 +50,7 @@
               <span v-if="hasParams(row)" class="script-card__params mono" :title="paramsText(row)">{{ paramsText(row) }}</span>
             </div>
             <div class="script-card__footer">
-              <el-button size="small" type="success" :loading="runningId === row.id" @click="onRun(row)">
+              <el-button size="small" type="success" @click="onRun(row)">
                 <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
               </el-button>
               <div class="script-card__actions">
@@ -79,6 +79,7 @@
 
     <ScriptEdit ref="dialogRef" @submitSuccess="() => dataStore.refreshTable({ state: 0 })" />
     <ScriptLink ref="linkRef" @changed="() => dataStore.refresh({ state: 1 })" />
+    <ScriptRun ref="runRef" @started="onRunStarted" />
   </div>
 </template>
 
@@ -88,11 +89,12 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getScriptList, removeScript, runScript } from '@/api/script';
+import { getScriptList, removeScript } from '@/api/script';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import ScriptEdit from './edit.vue';
 import ScriptLink from './link.vue';
+import ScriptRun from './run.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -121,9 +123,9 @@ const buildParams = () => ({
 const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
 const resetFilters = () => { filters.q = ''; filters.type = ''; search(); };
 
-const runningId = ref(null);
 const dialogRef = ref(null);
 const linkRef = ref(null);
+const runRef = ref(null);
 
 watch(currentProjectId, (id) => {
   if (!id) return;
@@ -141,17 +143,8 @@ const paramsText = (row) => {
   try { return JSON.stringify(row.params || {}); } catch { return ''; }
 };
 
-const onRun = (row) => {
-  ElMessageBox.confirm(t('script.runConfirm', { name: row.name }), t('common.confirm'), { type: 'info' })
-    .then(async () => {
-      runningId.value = row.id;
-      try {
-        await runScript(row.id);
-        ElMessage.success(t('script.runStarted'));
-        dataStore.refresh({ state: 1 });
-      } catch { /* 错误已由 request 层提示 */ } finally { runningId.value = null; }
-    }).catch(() => {});
-};
+const onRun = (row) => { runRef.value?.showDialogByData(0, row); };
+const onRunStarted = () => { ElMessage.success(t('script.runStarted')); };
 
 const onRemove = (row) => {
   ElMessageBox.confirm(t('common.confirm_delete') + ' "' + row.name + '"?', t('common.confirm'), { type: 'warning' })

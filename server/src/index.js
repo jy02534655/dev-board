@@ -8,7 +8,7 @@ import linkRoutes from './routes/link.js';
 import testRunRoutes from './routes/testrun.js';
 import attachmentRoutes from './routes/attachment.js';
 import templateRoutes from './routes/template.js';
-import { docsRouter, acceptanceRouter, requirementsRouter } from './routes/library.js';
+import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } from './routes/library.js';
 import { reconcileRunningRuns } from './core/managers.js';
 
 const app = express();
@@ -29,6 +29,7 @@ app.use('/api/templates', templateRoutes);
 app.use('/api/docs', docsRouter);
 app.use('/api/acceptance', acceptanceRouter);
 app.use('/api/requirements', requirementsRouter);
+app.use('/api/library', librarySyncRouter);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {

@@ -23,7 +23,7 @@ export function removeScript(id, projectId) {
   return ajaxDeleteBack(`/scripts/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
 }
 
-/** 一键执行脚本（异步 spawn，返回测试记录） */
-export function runScript(scriptId) {
-  return post(`/test-runs/run/${encodeURIComponent(scriptId)}`);
+/** 一键执行脚本（异步 spawn，返回测试记录；body 可传临时 params / bug_id / plan_id） */
+export function runScript(scriptId, body) {
+  return post(`/test-runs/run/${encodeURIComponent(scriptId)}`, body || {});
 }

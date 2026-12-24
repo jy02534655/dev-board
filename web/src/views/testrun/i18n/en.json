@@ -4,8 +4,12 @@
     "allProjects": "All Projects",
     "script": "Script",
     "bug": "Linked Bug",
+    "plan": "Linked Plan",
+    "kindScript": "Script Run",
+    "kindManual": "Manual",
     "filter": {
-      "allStatuses": "All statuses"
+      "allStatuses": "All statuses",
+      "allKinds": "All types"
     },
     "status": {
       "running": "Running",
@@ -17,6 +21,7 @@
     "started": "Started",
     "finished": "Finished",
     "output": "Output",
-    "outputTitle": "Execution Output"
+    "outputTitle": "Execution Output",
+    "filterOutputPlaceholder": "Filter output lines by keywords (space separated)"
   }
 }

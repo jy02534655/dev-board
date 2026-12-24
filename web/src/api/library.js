@@ -29,3 +29,26 @@ export function getRequirementList(params = {}) {
 export function getRequirement(key, projectId) {
   return ajaxBack(`/requirements/${encodeURIComponent(key)}`, { project_id: projectId });
 }
+
+// 写入：服务端回写源 Markdown 并刷新派生表
+export function createDoc(data) {
+  return ajaxPostBack('/docs', data);
+}
+export function updateDoc(id, data) {
+  return ajaxPutBack(`/docs/${encodeURIComponent(id)}`, data);
+}
+export function createAcceptance(data) {
+  return ajaxPostBack('/acceptance', data);
+}
+export function updateAcceptance(key, data) {
+  return ajaxPutBack(`/acceptance/${encodeURIComponent(key)}`, data);
+}
+export function createRequirement(data) {
+  return ajaxPostBack('/requirements', data);
+}
+export function updateRequirement(key, data) {
+  return ajaxPutBack(`/requirements/${encodeURIComponent(key)}`, data);
+}
+export function syncLibrary(projectId) {
+  return ajaxPostBack('/library/sync', { project_id: projectId });
+}

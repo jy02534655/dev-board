@@ -10,6 +10,7 @@ import {
 } from './db.js';
 import {
   validateProject, validatePlan, validateBug, validateScript, validateLink,
+  validateScriptRunOptions, validateManualVerification,
   ATTACHMENT_OWNER_TYPES,
 } from './validation.js';
 
@@ -272,8 +273,9 @@ export function deletePlan(id, projectId) {
   const { entry } = loc;
   entry.db.exec('BEGIN');
   try {
-    // 关联 Bug 置空 plan_id，避免外键/悬挂引用
+    // 关联 Bug 与测试记录的计划引用置空，避免悬挂引用
     pRun(entry, 'UPDATE bug SET plan_id = NULL WHERE plan_id = ?', [id]);
+    pRun(entry, 'UPDATE test_run SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, "DELETE FROM link WHERE source_type = 'plan' AND source_id = ?", [id]);
     pRun(entry, 'DELETE FROM plan WHERE id = ?', [id]);
     entry.db.exec('COMMIT');
@@ -517,19 +519,22 @@ export function deleteLink(id, projectId) {
 }
 
 // ─── test_run ───
-export function listTestRuns({ projectId, scriptId, bugId, status, page, limit } = {}) {
+export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, page, limit } = {}) {
   const rows = [];
   for (const entry of planEntries(projectId)) {
     const where = ['tr.project_id = ?'];
     const params = [entry.project.id];
     if (scriptId) { where.push('tr.script_id = ?'); params.push(scriptId); }
     if (bugId) { where.push('tr.bug_id = ?'); params.push(bugId); }
+    if (planId) { where.push('tr.plan_id = ?'); params.push(planId); }
+    if (kind) { where.push('tr.kind = ?'); params.push(kind); }
     if (status) { where.push('tr.status = ?'); params.push(status); }
     const part = pAll(entry,
-      `SELECT tr.*, s.name AS script_name, b.title AS bug_title
+      `SELECT tr.*, s.name AS script_name, b.title AS bug_title, p.title AS plan_title
        FROM test_run tr
        LEFT JOIN script s ON s.id = tr.script_id
        LEFT JOIN bug b ON b.id = tr.bug_id
+       LEFT JOIN plan p ON p.id = tr.plan_id
        WHERE ${where.join(' AND ')}
        ORDER BY tr.started_at DESC`,
       params);
@@ -543,16 +548,66 @@ export function getTestRun(id, projectId) {
   if (loc.errors) return { errors: loc.errors };
   return { data: loc.row };
 }
-function createTestRun(entry, { scriptId, bugId = null }) {
+function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running' }) {
   const id = genId('run');
   pRun(entry,
-    'INSERT INTO test_run (id, project_id, script_id, bug_id, status, started_at) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, entry.project.id, scriptId, bugId, 'running', now()]);
+    'INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, entry.project.id, scriptId, bugId, planId, kind, status, now()]);
   return pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [id]);
 }
 function finishTestRun(entry, id, { status, exitCode, output }) {
   pRun(entry, 'UPDATE test_run SET status = ?, exit_code = ?, output = ?, finished_at = ? WHERE id = ?',
     [status, exitCode, output, now(), id]);
+}
+
+// 人工验证：不跑脚本，直接记录 passed/failed 到 test_run（kind='manual'）并推进 Bug 状态
+export function createManualVerification(body) {
+  const errors = validateManualVerification(body || {});
+  if (errors.length) return { errors };
+  const loc = locate('bug', body.bug_id, body.project_id);
+  if (loc.errors) return { errors: loc.errors };
+  const { entry, row: bug } = loc;
+
+  const nextStatus = body.target_status || (body.result === 'passed' ? 'closed' : 'open');
+  const planId = body.plan_id !== undefined ? (body.plan_id || null) : (bug.plan_id || null);
+  if (planId) {
+    const plan = pGet(entry, 'SELECT id FROM plan WHERE id = ?', [planId]);
+    if (!plan) return { errors: [{ field: 'plan_id', message: '关联计划不存在' }] };
+  }
+  if (nextStatus === 'transferred' && !planId) {
+    return { errors: [{ field: 'plan_id', message: 'target_status 为 transferred 时关联计划必填' }] };
+  }
+
+  const dup = findByIdempotencyKey(entry, 'test_run', body.client_request_id);
+  if (dup) {
+    return { data: { run: dup, bug: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [bug.id])) } };
+  }
+
+  const ts = now();
+  const resultLabel = body.result === 'passed' ? '验证通过' : '验证未通过';
+  const header = `[人工验证] ${resultLabel}（${bug.status} → ${nextStatus}）`;
+  const note = String(body.note || '').trim();
+  const output = note ? `${header}\n${note}` : header;
+  const id = genId('run');
+
+  entry.db.exec('BEGIN');
+  try {
+    pRun(entry,
+      `INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, exit_code, output, started_at, finished_at, client_request_id)
+       VALUES (?, ?, NULL, ?, ?, 'manual', ?, NULL, ?, ?, ?, ?)`,
+      [id, entry.project.id, bug.id, planId, body.result, output, ts, ts, body.client_request_id || null]);
+    pRun(entry, 'UPDATE bug SET status = ?, updated_at = ? WHERE id = ?', [nextStatus, ts, bug.id]);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  return {
+    data: {
+      run: pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [id]),
+      bug: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [bug.id])),
+    },
+  };
 }
 
 // ─── 脚本执行（spawn subprocess：无 shell 注入、超时杀进程树、字节截断） ───
@@ -595,19 +650,25 @@ function killTree(child) {
   } catch { /* 进程可能已退出 */ }
 }
 
-function writebackBugStatus(entry, scriptId, status) {
-  // 回写该脚本关联的全部 Bug：pass → open 变 in_progress（人工验证前不自动 closed）
+function writebackBugStatus(entry, scriptId, status, extraBugId = null) {
+  // 回写关联 Bug（含本次显式指定的 bugId）：pass → open 变 in_progress（人工验证前不自动 closed）
   if (status !== 'passed') return;
   const links = pAll(entry, "SELECT source_id FROM link WHERE script_id = ? AND source_type = 'bug'", [scriptId]);
-  for (const l of links) {
-    const bug = pGet(entry, 'SELECT id, status FROM bug WHERE id = ?', [l.source_id]);
+  const bugIds = new Set(links.map((l) => l.source_id));
+  if (extraBugId) bugIds.add(extraBugId);
+  for (const bugId of bugIds) {
+    const bug = pGet(entry, 'SELECT id, status FROM bug WHERE id = ?', [bugId]);
     if (bug && bug.status === 'open') {
       pRun(entry, 'UPDATE bug SET status = ?, updated_at = ? WHERE id = ?', ['in_progress', now(), bug.id]);
     }
   }
 }
 
-export function runScript(scriptId) {
+// options: { params?: Record<string, string|number|boolean|null>, bug_id?: string|null, plan_id?: string|null }
+// params 与脚本静态 params 浅合并（值为 null 时删除该静态参数）；bug_id / plan_id 省略时回退到脚本已有关联
+export function runScript(scriptId, options = {}) {
+  const optErrors = validateScriptRunOptions(options || {});
+  if (optErrors.length) return { errors: optErrors };
   const loc = locate('script', scriptId);
   if (loc.errors) return { errors: loc.errors };
   const { entry, row: script } = loc;
@@ -619,11 +680,40 @@ export function runScript(scriptId) {
   const tokens = tokenizeCommand(script.command);
   if (!tokens.length) return { errors: [{ field: 'command', message: '脚本命令为空' }] };
 
-  const params = parseJson(script.params, {});
+  const params = { ...parseJson(script.params, {}) };
+  for (const [k, v] of Object.entries(options.params || {})) {
+    if (v === null) delete params[k];
+    else params[k] = v;
+  }
   const paramArgs = Object.entries(params).map(([k, v]) => `${k}=${v}`);
+  const cmdHeader = `$ ${[...tokens, ...paramArgs].join(' ')}`;
 
-  const link = pGet(entry, "SELECT * FROM link WHERE script_id = ? AND source_type = 'bug' ORDER BY created_at LIMIT 1", [scriptId]);
-  const run = createTestRun(entry, { scriptId, bugId: link?.source_id || null });
+  // 关联 Bug：显式传 bug_id（含 null）优先；省略则取首个已关联 Bug
+  let bugId = null;
+  if (options.bug_id !== undefined) {
+    bugId = options.bug_id || null;
+    if (bugId && !pGet(entry, 'SELECT id FROM bug WHERE id = ?', [bugId])) {
+      return { errors: [{ field: 'bug_id', message: '关联 Bug 不存在' }] };
+    }
+  } else {
+    const link = pGet(entry, "SELECT source_id FROM link WHERE script_id = ? AND source_type = 'bug' ORDER BY created_at LIMIT 1", [scriptId]);
+    bugId = link?.source_id || null;
+  }
+
+  // 关联计划：显式传 plan_id（含 null）优先；省略则取 Bug 所属计划或首个已关联计划
+  let planId = null;
+  if (options.plan_id !== undefined) {
+    planId = options.plan_id || null;
+    if (planId && !pGet(entry, 'SELECT id FROM plan WHERE id = ?', [planId])) {
+      return { errors: [{ field: 'plan_id', message: '关联计划不存在' }] };
+    }
+  } else {
+    const bugRow = bugId ? pGet(entry, 'SELECT plan_id FROM bug WHERE id = ?', [bugId]) : null;
+    const planLink = pGet(entry, "SELECT source_id FROM link WHERE script_id = ? AND source_type = 'plan' ORDER BY created_at LIMIT 1", [scriptId]);
+    planId = bugRow?.plan_id || planLink?.source_id || null;
+  }
+
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script' });
 
   const cwd = project.path;
   let child;
@@ -634,7 +724,7 @@ export function runScript(scriptId) {
       child = spawn(tokens[0], [...tokens.slice(1), ...paramArgs], { cwd, windowsHide: true, shell: false });
     }
   } catch (err) {
-    finishTestRun(entry, run.id, { status: 'error', exitCode: null, output: `启动失败：${err.message}` });
+    finishTestRun(entry, run.id, { status: 'error', exitCode: null, output: `${cmdHeader}\n启动失败：${err.message}` });
     return { data: pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [run.id]) };
   }
 
@@ -668,12 +758,12 @@ export function runScript(scriptId) {
     if (settled) return;
     settled = true;
     clearTimeout(timer);
-    let output = Buffer.concat(chunks).toString('utf8');
+    let output = `${cmdHeader}\n${Buffer.concat(chunks).toString('utf8')}`;
     if (note) output += (output ? '\n' : '') + note;
     if (truncated) output += '\n...[输出已截断，仅保留前 200KB]';
     try {
       finishTestRun(entry, run.id, { status, exitCode, output });
-      writebackBugStatus(entry, scriptId, status);
+      writebackBugStatus(entry, scriptId, status, bugId);
     } catch (err) {
       console.error('[runScript] 落库失败:', err.message);
     }

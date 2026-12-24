@@ -62,6 +62,7 @@ npm run dev
 - **重点关注**：反复出现的 Bug 用 `focus=1` + `focus_reason` 标记，列表可只看重点关注
 - `transferred` 必须有 `plan_id`（关联计划）
 - 计划 `config`：`{ summary, acceptance, checklist[], test_cases[]（对象：用例字段或 {id,title,detail}）, configs{tables,note,raw}, docs{文件名: markdown}, linked_bugs[], source_dir, fields? }`
+- 测试记录 `test_run`：`kind = script（脚本执行，默认） | manual（人工验证）`；`script_id` 可空（人工验证时为 NULL）；`bug_id`、`plan_id` 记录关联对象（关联计划删除时自动置空 `plan_id`）。老库启动/开库时自动补 `kind` 列并补齐 `test_run` 索引
 
 完整表结构与 AI 直连 SQLite 的读写示例见 `E:\游戏\我的传奇\docs\DATA_SPEC.md`。
 
@@ -82,20 +83,24 @@ npm run dev
 
 ## AI 接入
 
-- **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/templates/:entity`、`/api/docs`、`/api/acceptance`、`/api/requirements`（资料库为只读接口）
-  - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`
+- **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/templates/:entity`、`/api/docs`、`/api/acceptance`、`/api/requirements`、`/api/library/sync`（资料库支持 GET 查询 + POST/PUT 增改）
+  - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`
   - 校验失败返回 400 + `{ success: false, errors: [{field, message}] }`；未知字段、非法枚举一律拒绝
   - `/api` 下未匹配路由与未捕获异常均返回 JSON（不再有 HTML 500）
-- **MCP Server**：`npm run mcp`（stdio），19 个工具，与 REST 共用 `core/managers.js`：
+- **MCP Server**：`npm run mcp`（stdio），35 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
   - 模板：`get_template`
   - 项目：`list_projects` / `create_project`
   - Bug：`list_bugs` / `get_bug` / `create_bug` / `update_bug`
   - 计划：`list_plans` / `get_plan` / `create_plan` / `update_plan`
   - 脚本：`list_scripts` / `register_script` / `update_script` / `run_script`
   - 关联：`list_links` / `link_script` / `unlink_script`
-  - 记录：`list_test_runs`
+  - 记录与验证：`list_test_runs`（支持 `kind / plan_id` 过滤）/ `verify_bug`（人工验证：写 `kind='manual'` 记录并推进 Bug 状态）
+  - 资料库（文档/验收清单/需求台账）：`list_docs` / `get_doc` / `get_doc_categories` / `create_doc` / `update_doc`、`list_acceptance` / `get_acceptance` / `get_acceptance_series` / `create_acceptance` / `update_acceptance`、`list_requirements` / `get_requirement` / `create_requirement` / `update_requirement`、`sync_library`
   - 列表工具返回 `{ list, total }`；`q / category / status / severity / focus / priority / page / limit` 均可选
-- **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run` 并回写全部关联 Bug（open→in_progress）；服务重启时自动结算遗留 running 记录
+- **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run`（`kind='script'`，输出首行记录实际执行命令行）并回写关联及本次指定 Bug（open→in_progress，人工验证前不自动 closed）；服务重启时自动结算遗留 running 记录
+  - **运行时传参**：请求体 / `run_script` 支持可选 `params`（与脚本静态 `params` 浅合并，值传 `null` 删除该静态参数，**不修改脚本配置本身**，如只传 `--plan: DROP-003` 即可跑某计划）、`bug_id`（省略取首个已关联 Bug，显式传 `null` 不绑定）、`plan_id`（省略取 Bug 所属计划或首个已关联计划）
+- **人工验证**：`POST /api/bugs/:id/verify` 或 `POST /api/test-runs/manual`，参数 `{ result: 'passed'|'failed', note?, target_status?, plan_id?, client_request_id? }`（`project_id` 可选用于跨项目校验）。事务内写 `kind='manual'`、`status=passed/failed` 的 `test_run` 并更新 Bug 状态；`target_status` 默认 `passed→closed`、`failed→open`（验证通过也可选 `verified`），支持 `client_request_id` 幂等
+- **资料库写入（源 Markdown ↔ 派生表双向一致）**：AI 录入资料按 `get_template(entity="doc"|"acceptance"|"requirement")` 填写，走 REST `POST/PUT` 或对应 MCP 工具；`core/libraryWrite.js` 先把内容回写项目内源 Markdown（`doc` 落盘为 `.md` 文件并即时入库；`acceptance` 写回 `docs/验收清单.md`、`requirement` 写回 `docs/需求台账.md` 的表格），再异步调用 `tools/sync_legend_library.py` 由唯一权威解析器重建派生表（自动维护互链与 §12 映射），按项目串行、失败自动回滚源文件。手工改过源 Markdown 后可调 `POST /api/library/sync` 或 MCP `sync_library`；`client_request_id` 幂等键跨同步保留
 
 ## 前端
 
@@ -103,10 +108,10 @@ npm run dev
 - 计划：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 优先级），卡片展示编号、优先级、分类、状态、概述、进度记录/测试用例/配置/原始文档/关联 Bug 数量；详情弹窗分标签页：**进度记录**、**测试用例（点击用例标签查看详情：表格列或小节正文）**、**配置（configs.md 原文渲染）**、**原始文档（plan.md / requirements.md / research.md 等 Markdown 预览）**、**关联 Bug（可点击跳转）**、动态字段
 - 计划列表接口返回精简 config（只含 summary/acceptance/linked_bugs/fields + 各类计数），打开详情时再取完整数据（`GET /plans/:id`）
 - 计划详情保留 `checklist_raw` / `testcases_raw`（checklists.md、testcases.md 原文，上限 60000 字符）：进度记录与测试用例标签页底部可展开「完整原文」；checklists.md 支持日期行 / 普通表格 / `- [x]` 复选清单三种格式
-- Bug：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传
+- Bug：卡片式 + 筛选（模糊搜索 / 分类 / 状态 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传；详情内「验证记录」支持一键**记录人工验证**（通过关闭/已验证、未通过打回待处理/处理中 + 验证说明 + 可选截图附件上传），保存后即时刷新 Bug 状态与验证历史
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
-- 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
-- 测试记录：脚本名/关联 Bug/状态/退出码/时间/输出，运行中自动轮询
+- 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行（点击弹出**执行确认框**：实时预览命令行、临时改参数不污染脚本配置、指定本次关联 Bug/计划、一键把计划编号填入 `--plan`）。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
+- 测试记录：脚本名（人工验证记录显示「人工验证」标签）/关联 Bug/关联计划/状态/退出码/时间/输出，支持按状态与类型（脚本执行/人工验证）筛选，运行中自动轮询；输出弹窗支持关键字行过滤
 - 资料（侧边栏「资料」，路由 `/library`）：三个标签页
   - **文档库**：同步项目级文档（PRD、验收清单原文、数值表、界面交互规格、各类规范、decisions、reviews、assets_catalog、计划 README、盘点/交接文档、reports 下的 md 报告等）到项目库 `doc` 表；支持模糊搜索（标题/路径/正文）、分类筛选、分页与全文 Markdown 预览
   - **验收清单**：解析 `docs/验收清单.md` 各章节的编号表为结构化条目（必须项/禁止项/验收方式/状态），并合并 §12 测试文件映射；支持关键词与系列（A/B/I/U…）筛选；详情可点击关联计划/Bug 跳转。源文档存在跨章重号（如 §11.8 卡牌 A1–A12 与 §1 基础交互 A1–A21），用内部主键 `key` 区分（界面显示原 `id`）
@@ -141,6 +146,7 @@ python tools/sync_legend_library.py
 cd server && npm start                 # 先启动服务
 cd web && npm run build                # 前端构建
 python .temp/rest_regress.py           # REST 全链路回归（临时项目，跑完即删）
+node .temp/lib_regress.mjs             # 资料库写入回写源文件与同步回归（隔离临时项目）
 node .temp/mcp_smoke.mjs               # MCP 冒烟
 ```
 

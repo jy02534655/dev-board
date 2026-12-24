@@ -4,6 +4,10 @@
     <div class="page-section">
       <div class="section-header">
         <span class="section-title">{{ $t('lib.title') }}</span>
+        <div class="lib-header-actions">
+          <el-button size="small" :loading="syncing" @click="onSyncLibrary">{{ $t('lib.syncNow') }}</el-button>
+          <el-button size="small" type="primary" @click="openAdd">{{ $t('lib.addEntry', { name: $t('lib.tabs.' + tab) }) }}</el-button>
+        </div>
       </div>
       <div class="lib-hint">{{ $t('lib.syncHint') }}</div>
 
@@ -39,6 +43,7 @@
                 <div class="lib-row__side">
                   <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
                   <span class="lib-row__size">{{ formatSize(d.size) }}</span>
+                  <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
                 </div>
               </div>
             </div>
@@ -89,6 +94,9 @@
                 </div>
                 <div class="lib-must">{{ a.must || a.forbid }}</div>
                 <div v-if="a.forbid && a.must" class="lib-sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
+                <div class="lib-row__actions">
+                  <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
+                </div>
               </div>
             </div>
           </div>
@@ -138,6 +146,9 @@
                 </div>
                 <div class="lib-must">{{ r.title }}</div>
                 <div v-if="r.impl_status" class="lib-sub">{{ r.impl_status }}</div>
+                <div class="lib-row__actions">
+                  <el-button size="small" link type="primary" @click.stop="editRef.show('requirement', r)">{{ $t('common.edit') }}</el-button>
+                </div>
               </div>
             </div>
           </div>
@@ -158,6 +169,7 @@
     </div>
 
     <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" />
+    <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
   </div>
 </template>
 
@@ -170,9 +182,11 @@ import { useProjectStore } from '@/composition/projectStore';
 import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
-  getRequirementList,
+  getRequirementList, syncLibrary,
 } from '@/api/library';
+import { ElMessage } from 'element-plus';
 import LibraryDetail from './detail.vue';
+import LibraryEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -192,6 +206,8 @@ const accState = reactive({ list: [], total: null, loading: false, page: 1, limi
 const reqState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', kind: '' });
 
 const detailRef = ref(null);
+const editRef = ref(null);
+const syncing = ref(false);
 
 const tabLabel = (name) => {
   const base = t(`lib.tabs.${name}`);
@@ -283,6 +299,36 @@ const openDoc = async (row) => {
   detailRef.value?.show('doc', full || row);
 };
 
+const openDocEdit = async (row) => {
+  const full = await getDoc(row.id, currentProjectId.value);
+  editRef.value?.show('doc', full || row);
+};
+
+const openAdd = () => { editRef.value?.show(tab.value, null); };
+
+const onEditSuccess = () => {
+  loaders[tab.value]?.();
+  loadDocMeta();
+  loadAccMeta();
+};
+
+const onSyncLibrary = async () => {
+  if (!currentProjectId.value) return;
+  syncing.value = true;
+  try {
+    const res = await syncLibrary(currentProjectId.value);
+    const r = res?.results?.find((x) => x.project_id === currentProjectId.value);
+    if (r?.success) {
+      ElMessage.success(t('lib.syncDone', { docs: r.doc_count, acc: r.acceptance_count, req: r.requirement_count }));
+    } else {
+      ElMessage.error(t('lib.syncFailed'));
+    }
+    loaders[tab.value]?.();
+    loadDocMeta();
+    loadAccMeta();
+  } finally { syncing.value = false; }
+};
+
 const openAcceptanceKey = async (key) => {
   const item = await getAcceptance(key, currentProjectId.value);
   if (item) detailRef.value?.show('acceptance', item);
@@ -321,6 +367,8 @@ onMounted(() => {
 
 <style scoped>
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+.lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.lib-row__actions { display: flex; justify-content: flex-end; margin-top: 2px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;

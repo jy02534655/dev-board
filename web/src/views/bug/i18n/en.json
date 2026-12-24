@@ -60,6 +60,21 @@
     "preview": "Preview",
     "download": "Download",
     "upload": "Upload",
+    "verify": {
+      "title": "Verification",
+      "action": "Record Verification",
+      "empty": "No manual verification yet. Record a verification result after script runs or manual checks.",
+      "passed": "Verified Pass",
+      "failed": "Failed",
+      "dialogTitle": "Record Manual Verification",
+      "resultLabel": "Result",
+      "targetStatus": "Set Status To",
+      "note": "Notes",
+      "notePlaceholder": "Environment, steps performed, actual result, screenshot or report location",
+      "pickFile": "Pick screenshot/attachment (optional)",
+      "submit": "Save Verification",
+      "saveSuccess": "Manual verification saved and bug status updated"
+    },
     "addTitle": "Add Bug",
     "editTitle": "Edit Bug",
     "card": {

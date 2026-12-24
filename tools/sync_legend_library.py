@@ -56,10 +56,20 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def doc_category(rel: str) -> str:
+def specific_doc_category(rel: str) -> str:
     for pat, cat in DOC_RULES:
         if re.search(pat, rel):
             return cat
+    return ""
+
+
+def doc_category(rel: str) -> str:
+    cat = specific_doc_category(rel)
+    if cat:
+        return cat
+    # 兜底：docs 根目录下新增的 .md（含 API 录入的文档）默认归入「需求规格」，避免静默漏收
+    if re.match(r"^docs/[^/]+\.md$", rel):
+        return "需求规格"
     return ""
 
 
@@ -72,7 +82,7 @@ def title_of(text: str, path: Path, category: str) -> str:
     return path.stem
 
 
-def collect_doc_files(root: Path) -> list[tuple[str, Path]]:
+def collect_doc_files(root: Path, extra_rels: list[str] | None = None) -> list[tuple[str, Path]]:
     out = []
     candidates: list[Path] = []
     candidates += list((root / "docs").glob("*.md")) + list((root / "docs").glob("*.html"))
@@ -83,6 +93,10 @@ def collect_doc_files(root: Path) -> list[tuple[str, Path]]:
         if d.exists():
             candidates += list(d.rglob("*.md"))
     candidates += [root / "AGENTS.md", root / "docs" / "plans" / "_archive" / "README.md"]
+    # 已入库（含 API 录入时指定了自定义子路径）的文档，只要源文件还在磁盘上就继续收录，防止同步时丢失
+    for rel in (extra_rels or []):
+        if rel and not rel.endswith(".html"):
+            candidates.append(root / rel)
 
     seen = set()
     for p in candidates:
@@ -93,8 +107,7 @@ def collect_doc_files(root: Path) -> list[tuple[str, Path]]:
             continue
         if any(part in EXCLUDE_DIRS or part.startswith(".art") for part in Path(rel).parts):
             continue
-        cat = doc_category(rel)
-        if not cat:
+        if not doc_category(rel) and rel not in (extra_rels or []):
             continue
         seen.add(rel)
         out.append((rel, p))
@@ -332,10 +345,14 @@ def build_requirements(text: str, known_plans: list[str], known_bugs: list[str],
     return rows
 
 
+SCHEMA_STATEMENTS = [s.strip() for s in PROJECT_SCHEMA.split(";") if s.strip()]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--project-root", default=str(DEFAULT_PROJECT_ROOT))
     ap.add_argument("--db", default="", help="项目库路径，默认 <project>/.dev-board/dev-board.db")
+    ap.add_argument("--project-id", default="", help="项目 id（服务端调用时显式传入）")
     args = ap.parse_args()
 
     root = Path(args.project_root)
@@ -343,40 +360,70 @@ def main():
     if not db_path.exists():
         raise SystemExit(f"项目库不存在：{db_path}")
 
-    conn = sqlite3.connect(str(db_path))
-    conn.executescript(PROJECT_SCHEMA)
-    # 派生表每次重建，确保表结构升级后旧表不残留
-    for tbl in ("doc", "acceptance", "requirement"):
-        conn.execute(f"DROP TABLE IF EXISTS {tbl}")
-    conn.executescript(PROJECT_SCHEMA)
+    conn = sqlite3.connect(str(db_path), timeout=20)
+    conn.execute("PRAGMA busy_timeout = 15000")
+    conn.execute("PRAGMA journal_mode = WAL")
 
-    row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
-    if row:
-        project_id = row[0]
-    else:
+    prev_docs: dict[str, str] = {}
+    prev_crids: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
+    for tbl, pk in (("doc", "id"), ("acceptance", "key"), ("requirement", "key")):
+        tcols = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
+        if tcols:
+            prev_crids[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, client_request_id FROM {tbl}").fetchall()} if "client_request_id" in tcols else {}
+            if tbl == "doc":
+                prev_docs = {r[0]: (r[1] or "") for r in conn.execute("SELECT path, category FROM doc").fetchall()}
+
+    # 确保非资料表存在后，在一个事务里原子重建三张派生表（读方在 WAL 下不会看到半重建状态）
+    conn.executescript(PROJECT_SCHEMA)
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for tbl in ("doc", "acceptance", "requirement"):
+            conn.execute(f"DROP TABLE IF EXISTS {tbl}")
+        for stmt in SCHEMA_STATEMENTS:
+            conn.execute(stmt)
+        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        conn.close()
+        raise
+
+    print(f"项目库: {db_path} (project_id={project_id})")
+    conn.close()
+
+
+def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict):
+    project_id = arg_project_id
+    if not project_id:
+        row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
+        if row:
+            project_id = row[0]
+    if not project_id:
         reg = sqlite3.connect(str(Path(__file__).resolve().parents[1] / "server" / "data" / "registry.db"))
         found = reg.execute("SELECT id FROM project WHERE path = ?", (str(root),)).fetchone()
         reg.close()
         if not found:
-            raise SystemExit(f"无法确定 project_id：{root}")
+            raise RuntimeError(f"无法确定 project_id：{root}")
         project_id = found[0]
 
-    now = now_iso()
-
     # 1. doc
-    doc_files = collect_doc_files(root)
+    doc_files = collect_doc_files(root, list(prev_docs.keys()))
+    cat_of = {
+        rel: (specific_doc_category(rel) or prev_docs.get(rel) or doc_category(rel))
+        for rel, _ in doc_files
+    }
     cat_rank = {c: i for i, c in enumerate(DOC_CATEGORY_ORDER)}
-    doc_files.sort(key=lambda pair: (cat_rank.get(doc_category(pair[0]), 99), pair[0]))
-    conn.execute("DELETE FROM doc WHERE project_id = ?", (project_id,))
+    doc_files.sort(key=lambda pair: (cat_rank.get(cat_of[pair[0]], 99), pair[0]))
     for rel, p in doc_files:
         content = p.read_text(encoding="utf-8-sig", errors="replace")[:MAX_DOC_CHARS]
         st = p.stat()
         did = "doc_" + hashlib.md5(rel.encode("utf-8")).hexdigest()[:12]
         mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
+        cat = cat_of[rel]
         conn.execute(
-            "INSERT OR REPLACE INTO doc (id, project_id, category, title, path, content, size, mtime, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (did, project_id, doc_category(rel), title_of(content, p, doc_category(rel)), rel,
-             content, st.st_size, mtime, now, now))
+            "INSERT OR REPLACE INTO doc (id, project_id, category, title, path, content, size, mtime, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (did, project_id, cat, title_of(content, p, cat), rel,
+             content, st.st_size, mtime, now, now, prev_crids["doc"].get(did)))
 
     known_plans = [r[0] for r in conn.execute("SELECT id FROM plan WHERE project_id = ?", (project_id,)).fetchall()]
     known_bugs = [r[0] for r in conn.execute("SELECT id FROM bug WHERE project_id = ?", (project_id,)).fetchall()]
@@ -387,13 +434,13 @@ def main():
     if acc_file.exists():
         plan_titles = dict(conn.execute("SELECT id, title FROM plan WHERE project_id = ?", (project_id,)).fetchall())
         acc_items = build_acceptance(acc_file.read_text(encoding="utf-8-sig", errors="replace"), known_plans, known_bugs, plan_titles)
-    conn.execute("DELETE FROM acceptance WHERE project_id = ?", (project_id,))
     for it in acc_items:
         conn.execute(
-            "INSERT OR REPLACE INTO acceptance (key, id, project_id, series, section, must, forbid, method, status, test_file, test_type, test_status, plan_ids, bug_ids, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO acceptance (key, id, project_id, series, section, must, forbid, method, status, test_file, test_type, test_status, plan_ids, bug_ids, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (it["key"], it["id"], project_id, it["series"], it["section"], it["must"], it["forbid"], it["method"], it["status"],
              it["test_file"], it["test_type"], it["test_status"],
-             json.dumps(it["plan_ids"], ensure_ascii=False), json.dumps(it["bug_ids"], ensure_ascii=False), now, now))
+             json.dumps(it["plan_ids"], ensure_ascii=False), json.dumps(it["bug_ids"], ensure_ascii=False), now, now,
+             prev_crids["acceptance"].get(it["key"])))
     acc_key_by_id = {}
     for it in acc_items:
         acc_key_by_id.setdefault(it["id"], it["key"])
@@ -403,21 +450,18 @@ def main():
     req_rows = []
     if req_file.exists():
         req_rows = build_requirements(req_file.read_text(encoding="utf-8-sig", errors="replace"), known_plans, known_bugs, acc_key_by_id)
-    conn.execute("DELETE FROM requirement WHERE project_id = ?", (project_id,))
     for r in req_rows:
         conn.execute(
-            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
              r["acceptance_raw"], json.dumps(r["acceptance_ids"], ensure_ascii=False), r["related"],
              json.dumps(r["plan_ids"], ensure_ascii=False), json.dumps(r["bug_ids"], ensure_ascii=False),
-             json.dumps(r["extra"], ensure_ascii=False), now, now))
+             json.dumps(r["extra"], ensure_ascii=False), now, now,
+             prev_crids["requirement"].get(r["key"])))
 
-    conn.commit()
-
-    print(f"项目库: {db_path} (project_id={project_id})")
     by_cat = {}
     for rel, _ in doc_files:
-        c = doc_category(rel)
+        c = cat_of[rel]
         by_cat[c] = by_cat.get(c, 0) + 1
     print(f"文档 doc: {len(doc_files)} 篇，分类 {len(by_cat)} 个")
     for c in DOC_CATEGORY_ORDER:
@@ -432,7 +476,7 @@ def main():
     for r in req_rows:
         kinds[r["kind"]] = kinds.get(r["kind"], 0) + 1
     print(f"需求台账 requirement: {len(req_rows)} 条（{kinds}）")
-    conn.close()
+    return project_id
 
 
 if __name__ == "__main__":

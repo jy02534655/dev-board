@@ -1,7 +1,11 @@
 {
   "lib": {
     "title": "资料",
-    "syncHint": "项目级文档、验收清单与需求台账来自项目目录同步（tools/sync_legend_library.py）",
+    "syncHint": "项目级文档、验收清单与需求台账来自项目目录同步；新增/编辑会回写源 Markdown 并刷新派生表（也可手工改源文件后点「同步资料」）",
+    "syncNow": "同步资料",
+    "syncDone": "同步完成：文档 {docs} 篇、验收 {acc} 条、台账 {req} 条",
+    "syncFailed": "同步失败，请检查后端日志与项目源文档",
+    "addEntry": "新增{name}",
     "tabs": {
       "docs": "文档库",
       "acceptance": "验收清单",
@@ -39,8 +43,40 @@
     "docDetail": "文档详情",
     "accDetail": "验收条目详情",
     "reqDetail": "需求条目详情",
-    "emptyDoc": "当前项目尚未同步文档，请运行 python tools/sync_legend_library.py",
+    "emptyDoc": "当前项目尚未同步文档，请点击「同步资料」或运行 python tools/sync_legend_library.py",
     "emptyAcc": "当前项目尚未同步验收清单",
-    "emptyReq": "当前项目尚未同步需求台账"
+    "emptyReq": "当前项目尚未同步需求台账",
+    "edit": {
+      "noProject": "请先在顶部切换或登记一个项目",
+      "title": "标题",
+      "titlePlaceholder": "省略时取正文首个 # 一级标题",
+      "category": "分类",
+      "categoryPlaceholder": "省略时按路径规则归类",
+      "docPath": "相对路径",
+      "docPathPlaceholder": "如 docs/decisions/ADR-xxx.md，省略时自动归类",
+      "docPathHint": "以 .md 结尾、项目内相对路径；修改路径会移动源文件",
+      "content": "正文（Markdown）",
+      "contentPlaceholder": "# 标题\n\n正文内容…",
+      "contentRequired": "正文不能为空",
+      "accId": "验收编号",
+      "accIdRequired": "请填写验收编号",
+      "accIdPlaceholder": "如 A22、ELEM-1（只允许字母数字点短横线）",
+      "section": "目标章节",
+      "accSectionPlaceholder": "如 1. 基础交互（PRD §15.1）",
+      "accSectionHint": "省略时归入文末「补充验收条目」章节；编辑时不可改章节",
+      "mustRequired": "请填写必须项 / 验收项",
+      "mustPlaceholder": "正向行为要求",
+      "reqId": "台账编号",
+      "reqIdRequired": "请填写台账编号",
+      "reqIdPlaceholder": "如 REQ-001、PEND-2",
+      "reqSectionPlaceholder": "如 2.1 世界地图与 NPC（01）",
+      "reqSectionHint": "需求主表建议指定章节；省略时按类型自动归类；编辑时不可改章节",
+      "reqTitle": "标题 / 事项",
+      "reqTitleRequired": "请填写标题",
+      "anomalyType": "异常类型",
+      "anomalyStatusHint": "异常类型列，不填则取「异常」",
+      "accRawPlaceholder": "如 A22–A24、P1/P8，同步时自动展开并链接验收条目",
+      "relatedPlaceholder": "提及库内计划/Bug 编号时自动建立互链"
+    }
   }
 }

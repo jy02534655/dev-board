@@ -16,6 +16,10 @@
         <el-select v-model="filters.status" clearable class="filter-bar__select" :placeholder="$t('testrun.filter.allStatuses')" @change="search">
           <el-option v-for="s in statuses" :key="s" :label="$t('testrun.status.' + s)" :value="s" />
         </el-select>
+        <el-select v-model="filters.kind" clearable class="filter-bar__select" :placeholder="$t('testrun.filter.allKinds')" @change="search">
+          <el-option :label="$t('testrun.kindScript')" value="script" />
+          <el-option :label="$t('testrun.kindManual')" value="manual" />
+        </el-select>
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -24,13 +28,22 @@
         <el-table :data="dataStore.data" v-loading="dataStore.isLoading" stripe>
           <el-table-column :label="$t('testrun.script')" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
-              <span>{{ row.script_name || row.script_id }}</span>
-              <span v-if="row.script_name" class="sub-id mono">{{ row.script_id }}</span>
+              <el-tag v-if="row.kind === 'manual'" size="small" type="info" effect="plain">{{ $t('testrun.kindManual') }}</el-tag>
+              <template v-else>
+                <span>{{ row.script_name || row.script_id }}</span>
+                <span v-if="row.script_name" class="sub-id mono">{{ row.script_id }}</span>
+              </template>
             </template>
           </el-table-column>
           <el-table-column :label="$t('testrun.bug')" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.bug_id">{{ row.bug_title || row.bug_id }}</span>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('testrun.plan')" min-width="140" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span v-if="row.plan_id">{{ row.plan_title ? `${row.plan_id} ${row.plan_title}` : row.plan_id }}</span>
               <span v-else class="muted">-</span>
             </template>
           </el-table-column>
@@ -71,14 +84,17 @@
       </el-card>
     </div>
 
-    <el-dialog v-model="outputVisible" :title="$t('testrun.outputTitle')" width="760px">
-      <pre class="log-content-dialog">{{ output || '-' }}</pre>
+    <el-dialog v-model="outputVisible" :title="outputTitleText" width="760px">
+      <div class="log-filter-bar">
+        <el-input v-model="outputFilter" clearable size="small" :placeholder="$t('testrun.filterOutputPlaceholder')" />
+      </div>
+      <pre class="log-content-dialog">{{ filteredOutput || '-' }}</pre>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, watch, onUnmounted } from 'vue';
+import { ref, reactive, computed, watch, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
@@ -89,7 +105,7 @@ const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
 
 const statuses = ['running', 'passed', 'failed', 'error'];
-const filters = reactive({ status: '' });
+const filters = reactive({ status: '', kind: '' });
 
 const dataStore = compositionTableData({
   requestFun: getTestRunList,
@@ -99,9 +115,9 @@ const dataStore = compositionTableData({
 
 const search = () => {
   if (!currentProjectId.value) return;
-  dataStore.loadByParams({ status: filters.status || undefined });
+  dataStore.loadByParams({ status: filters.status || undefined, kind: filters.kind || undefined });
 };
-const resetFilters = () => { filters.status = ''; search(); };
+const resetFilters = () => { filters.status = ''; filters.kind = ''; search(); };
 
 watch(currentProjectId, (id) => {
   if (!id) return;
@@ -124,8 +140,26 @@ onUnmounted(stopPoll);
 
 const outputVisible = ref(false);
 const output = ref('');
+const outputFilter = ref('');
+const activeKind = ref('script');
 
-const openOutput = (row) => { output.value = row.output || ''; outputVisible.value = true; };
+const outputTitleText = computed(() => (activeKind.value === 'manual' ? t('bug.verify.title') : t('testrun.outputTitle')));
+const filteredOutput = computed(() => {
+  const kw = outputFilter.value.trim().toLowerCase();
+  if (!kw) return output.value;
+  const terms = kw.split(/\s+/).filter(Boolean);
+  return output.value.split('\n').filter((line) => {
+    const low = line.toLowerCase();
+    return terms.every((term) => low.includes(term));
+  }).join('\n');
+});
+
+const openOutput = (row) => {
+  output.value = row.output || '';
+  activeKind.value = row.kind || 'script';
+  outputFilter.value = '';
+  outputVisible.value = true;
+};
 
 const runStatusType = (s) => ({ running: 'warning', passed: 'success', failed: 'danger', error: 'danger' }[s] || 'info');
 const formatTime = (iso) => {
@@ -144,4 +178,6 @@ const formatTime = (iso) => {
 .filter-bar__select { width: 170px; }
 .sub-id { font-size: 11px; color: var(--text-tertiary); margin-left: 6px; }
 .muted { color: var(--text-tertiary); }
+.log-filter-bar { margin-bottom: 8px; }
+.log-content-dialog { max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all; }
 </style>

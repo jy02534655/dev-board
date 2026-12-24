@@ -138,7 +138,8 @@ CREATE TABLE IF NOT EXISTS doc (
   size       INTEGER NOT NULL DEFAULT 0,
   mtime      TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT
+  updated_at TEXT,
+  client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS acceptance (
   key         TEXT PRIMARY KEY,
@@ -156,7 +157,8 @@ CREATE TABLE IF NOT EXISTS acceptance (
   plan_ids    TEXT NOT NULL DEFAULT '[]',
   bug_ids     TEXT NOT NULL DEFAULT '[]',
   created_at  TEXT NOT NULL,
-  updated_at  TEXT
+  updated_at  TEXT,
+  client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS requirement (
   key            TEXT PRIMARY KEY,
@@ -175,7 +177,8 @@ CREATE TABLE IF NOT EXISTS requirement (
   bug_ids        TEXT NOT NULL DEFAULT '[]',
   extra          TEXT NOT NULL DEFAULT '{}',
   created_at     TEXT NOT NULL,
-  updated_at     TEXT
+  updated_at     TEXT,
+  client_request_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_doc_project ON doc(project_id);
 CREATE INDEX IF NOT EXISTS idx_doc_category ON doc(category);

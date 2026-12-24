@@ -4,6 +4,7 @@
 const PLAN_STATUSES = ['planning', 'in_progress', 'done', 'archived'];
 const BUG_SEVERITIES = ['critical', 'high', 'normal', 'low'];
 const BUG_STATUSES = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
+const DOC_CATEGORIES = ['需求规格', '规范', '决策', '设计', '资产目录', '计划索引', '评审报告', '测试报告', 'Bug 记录'];
 
 export const schemas = {
   project: {
@@ -116,6 +117,62 @@ export const schemas = {
     required: ['project_id', 'source_type', 'source_id', 'script_id'],
     additionalProperties: false,
   },
+  doc: {
+    $id: 'https://dev-board.local/schemas/doc.json',
+    title: '资料-文档',
+    description: '资料库文档。服务端会把 content 落盘为项目内 .md 源文件并写入 doc 表，下次全量同步不会丢失。path 省略时按 category 自动放到 docs/ 等收录目录；也可显式指定项目内相对路径（必须以 .md 结尾，不能含 .. 或指向 .dev-board/.git/node_modules）。',
+    type: 'object',
+    properties: {
+      project_id: { type: 'string', description: '所属项目 id（先调 list_projects 获取）' },
+      title: { type: 'string', maxLength: 160, description: '文档标题；省略时取正文首个 # 一级标题，再没有则取文件名' },
+      category: { type: 'string', maxLength: 32, description: `分类，推荐：${DOC_CATEGORIES.join(' / ')}；省略时按路径规则归类` },
+      path: { type: 'string', maxLength: 500, description: '项目内相对路径（POSIX 斜杠，.md 结尾），如 docs/decisions/ADR-xxx.md 或 docs/新说明.md' },
+      content: { type: 'string', minLength: 1, maxLength: 800000, description: 'Markdown 正文（写入源文件）' },
+      client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
+    },
+    required: ['project_id', 'content'],
+    additionalProperties: false,
+  },
+  acceptance: {
+    $id: 'https://dev-board.local/schemas/acceptance.json',
+    title: '资料-验收清单条目',
+    description: '验收清单条目。服务端会把条目写入项目 docs/验收清单.md 的 Markdown 表格（自动匹配列名、缺列时补标准列），再同步刷新 acceptance 表。test_file 等 §12 测试映射请直接按测试规范维护源文件 §12，不在本接口修改。',
+    type: 'object',
+    properties: {
+      project_id: { type: 'string', description: '所属项目 id' },
+      id: { type: 'string', pattern: '^[A-Za-z0-9.-]+$', maxLength: 32, description: '验收编号（显示用 id，如 A22、ELEM-1）；跨章重号时内部 key 自动加 __2 后缀区分' },
+      section: { type: 'string', maxLength: 200, description: '目标章节标题（不带 # 号），如 "1. 基础交互（PRD §15.1）"；省略时归入文末「补充验收条目」章节' },
+      must: { type: 'string', minLength: 1, maxLength: 10000, description: '必须项 / 验收项内容' },
+      forbid: { type: 'string', maxLength: 10000, description: '禁止项 / 边界' },
+      method: { type: 'string', maxLength: 10000, description: '验收方式' },
+      status: { type: 'string', maxLength: 2000, description: '状态' },
+      client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
+    },
+    required: ['project_id', 'id', 'must'],
+    additionalProperties: false,
+  },
+  requirement: {
+    $id: 'https://dev-board.local/schemas/requirement.json',
+    title: '资料-需求台账条目',
+    description: '需求台账条目。服务端会把条目写入项目 docs/需求台账.md 对应类型的表格并刷新 requirement 表。字段到列的映射：kind=requirement 时 title→标题、status→状态、basis→依据文档、impl_status→实现状态、acceptance_raw→验收编号、related→关联 bug/计划；pending 时 title→待拍板事项、basis→冲突/缺口、related→影响面、impl_status→建议（仅供参考）（status 固定为待拍板）；decision 时 title→决策、related→影响条目（status 固定为已裁决）；anomaly 时 title→涉及条目、type→类型（也作为 status）、impl_status→处理、basis→事实。',
+    type: 'object',
+    properties: {
+      project_id: { type: 'string', description: '所属项目 id' },
+      id: { type: 'string', minLength: 1, maxLength: 64, description: '台账编号（唯一，建议带业务前缀避免与计划编号混淆时可检索）' },
+      kind: { type: 'string', enum: ['requirement', 'pending', 'decision', 'anomaly'], description: '条目类型：requirement 需求主表（默认）/ pending 待拍板 / decision 产品裁决 / anomaly 异常条目' },
+      section: { type: 'string', maxLength: 200, description: '目标章节标题（不带 #）。kind=requirement 建议指定章节（如 "2.1 世界地图与 NPC（01）"），省略时归入文末「补充需求」章节；其余 kind 省略时自动归入该类已有表格' },
+      title: { type: 'string', minLength: 1, maxLength: 2000, description: '标题 / 待拍板事项 / 决策内容 / 异常涉及条目（随 kind 而定）' },
+      type: { type: 'string', maxLength: 100, description: '仅 kind=anomaly 使用：异常「类型」列（不传则取 status 或「异常」）' },
+      status: { type: 'string', maxLength: 200, description: '状态（仅 kind=requirement 生效；anomaly 未传 type 时作为类型兜底）' },
+      basis: { type: 'string', maxLength: 10000, description: '依据文档 / 冲突缺口 / 事实' },
+      impl_status: { type: 'string', maxLength: 10000, description: '实现状态 / 建议 / 处理' },
+      acceptance_raw: { type: 'string', maxLength: 2000, description: '关联验收编号原文，支持区间与列表（如 A22–A24、P1/P8），同步时自动展开并链接到 acceptance.key' },
+      related: { type: 'string', maxLength: 5000, description: '关联 bug/计划、影响条目或影响面（文本中提及库内已存在的计划/Bug 编号会自动建立 plan_ids/bug_ids 互链）' },
+      client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
+    },
+    required: ['project_id', 'id', 'title'],
+    additionalProperties: false,
+  },
 };
 
 export const examples = {
@@ -139,6 +196,20 @@ export const examples = {
   link: {
     project_id: 'proj_xxx', source_type: 'bug', source_id: 'bug_xxx',
     script_id: 'script_xxx', relation_type: 'regression',
+  },
+  doc: {
+    project_id: 'proj_xxx', title: '背包交互补充规范', category: '规范',
+    path: 'docs/auto-test/背包交互补充规范.md',
+    content: '# 背包交互补充规范\n\n## 范围\n- 背包格子点击与拖拽边界。\n',
+  },
+  acceptance: {
+    project_id: 'proj_xxx', id: 'A100', section: '补充验收条目',
+    must: '背包满时拾取物品弹出提示', forbid: '禁止静默丢弃物品', method: '自动测试', status: '待验证',
+  },
+  requirement: {
+    project_id: 'proj_xxx', id: 'REQ-DEMO-001', kind: 'requirement', section: '补充需求',
+    title: '背包满提示补充需求', status: '有效', acceptance_raw: 'A100',
+    basis: 'docs/PRD.md', related: 'BUG-界面-045',
   },
 };
 

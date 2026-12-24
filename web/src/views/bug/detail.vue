@@ -79,6 +79,24 @@
         </div>
       </template>
 
+      <div class="verify-header">
+        <span class="verify-title">{{ $t('bug.verify.title') }}</span>
+        <el-button size="small" type="primary" plain @click="openVerify">{{ $t('bug.verify.action') }}</el-button>
+      </div>
+      <div v-if="manualRuns.length || manualLoading" v-loading="manualLoading" class="verify-list">
+        <div v-for="r in manualRuns" :key="r.id" class="verify-item">
+          <div class="verify-item__meta">
+            <el-tag size="small" :type="r.status === 'passed' ? 'success' : 'danger'" effect="plain">
+              {{ r.status === 'passed' ? $t('bug.verify.passed') : $t('bug.verify.failed') }}
+            </el-tag>
+            <span class="verify-item__time">{{ formatTime(r.finished_at || r.started_at) }}</span>
+          </div>
+          <div class="verify-item__transition">{{ firstLine(r.output) }}</div>
+          <div v-if="restLines(r.output)" class="verify-item__note">{{ restLines(r.output) }}</div>
+        </div>
+      </div>
+      <div v-else class="hint-block">{{ $t('bug.verify.empty') }}</div>
+
       <el-divider content-position="left">{{ $t('bug.attachments') }}</el-divider>
       <div v-loading="attLoading" class="att-list">
         <div v-if="attachments.length === 0 && !attLoading" class="hint-block">{{ $t('bug.noAttachments') }}</div>
@@ -100,20 +118,60 @@
       </div>
     </template>
   </el-dialog>
+
+  <el-dialog v-model="verifyVisible" append-to-body width="560px" :title="$t('bug.verify.dialogTitle')">
+    <el-form label-width="90px" label-position="left">
+      <el-form-item :label="$t('bug.verify.resultLabel')">
+        <el-radio-group v-model="verifyForm.result">
+          <el-radio value="passed">{{ $t('bug.verify.passed') }}</el-radio>
+          <el-radio value="failed">{{ $t('bug.verify.failed') }}</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item :label="$t('bug.verify.targetStatus')">
+        <el-select v-model="verifyForm.target_status" style="width: 100%">
+          <el-option v-for="o in targetStatusOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+      </el-form-item>
+      <el-form-item :label="$t('bug.verify.note')">
+        <el-input
+          v-model="verifyForm.note"
+          type="textarea"
+          :rows="4"
+          :placeholder="$t('bug.verify.notePlaceholder')"
+        />
+      </el-form-item>
+      <el-form-item :label="$t('bug.attachments')">
+        <el-upload
+          v-model:file-list="verifyFiles"
+          :auto-upload="false"
+          :limit="1"
+          accept="*"
+        >
+          <el-button size="small"><el-icon><Upload /></el-icon>{{ $t('bug.verify.pickFile') }}</el-button>
+        </el-upload>
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="verifyVisible = false">{{ $t('common.cancel') }}</el-button>
+      <el-button type="primary" :loading="verifySaving" @click="submitVerify">{{ $t('bug.verify.submit') }}</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, reactive, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
 import { ajaxBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
+import { verifyBug } from '@/api/bug';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
+const emit = defineEmits(['updated']);
 
 const bug = ref(null);
 const attachments = ref([]);
@@ -178,12 +236,79 @@ const uploadAtt = async ({ file }) => {
   loadAttachments();
 };
 
-const onClose = () => { bug.value = null; attachments.value = []; previewing.value = null; };
+const manualRuns = ref([]);
+const manualLoading = ref(false);
+const verifyVisible = ref(false);
+const verifySaving = ref(false);
+const verifyFiles = ref([]);
+const verifyForm = reactive({ result: 'passed', target_status: 'closed', note: '' });
+
+watch(() => verifyForm.result, (val) => {
+  verifyForm.target_status = val === 'passed' ? 'closed' : 'open';
+});
+
+const targetStatusOptions = computed(() => (verifyForm.result === 'passed'
+  ? ['closed', 'verified']
+  : ['open', 'in_progress']).map((s) => ({ value: s, label: t('bug.status.' + s) })));
+
+const firstLine = (text) => String(text || '').split('\n')[0] || '';
+const restLines = (text) => String(text || '').split('\n').slice(1).join('\n').trim();
+
+const loadManualRuns = async () => {
+  if (!bug.value) return;
+  manualLoading.value = true;
+  try {
+    const list = await ajaxBack('/test-runs', { project_id: bug.value.project_id, bug_id: bug.value.id, kind: 'manual' });
+    manualRuns.value = Array.isArray(list) ? list : [];
+  } catch { manualRuns.value = []; } finally { manualLoading.value = false; }
+};
+
+const openVerify = () => {
+  verifyForm.result = 'passed';
+  verifyForm.target_status = 'closed';
+  verifyForm.note = '';
+  verifyFiles.value = [];
+  verifyVisible.value = true;
+};
+
+const submitVerify = async () => {
+  if (!bug.value) return;
+  verifySaving.value = true;
+  try {
+    const res = await verifyBug(bug.value.id, {
+      project_id: bug.value.project_id,
+      result: verifyForm.result,
+      target_status: verifyForm.target_status,
+      note: verifyForm.note,
+    });
+    if (res?.bug) bug.value = res.bug;
+    const raw = verifyFiles.value[0]?.raw;
+    if (raw) {
+      const fd = new FormData();
+      fd.append('file', raw);
+      fd.append('owner_type', 'bug');
+      fd.append('owner_id', bug.value.id);
+      fd.append('project_id', bug.value.project_id);
+      await ajaxPostBack('/attachments', fd);
+      await loadAttachments();
+    }
+    ElMessage.success(t('bug.verify.saveSuccess'));
+    verifyVisible.value = false;
+    loadManualRuns();
+    emit('updated', bug.value);
+  } catch { /* 错误已由 request 层提示 */ } finally { verifySaving.value = false; }
+};
+
+const onClose = () => {
+  bug.value = null; attachments.value = []; previewing.value = null;
+  manualRuns.value = []; verifyVisible.value = false;
+};
 
 const showDialogByDataExternal = (v, data) => {
   showDialogByData(v, data);
   bug.value = data;
   loadAttachments();
+  loadManualRuns();
 };
 
 const goToPlan = (planId) => {
@@ -209,6 +334,15 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 220px; overflow-y: auto; }
 .clickable-tag { cursor: pointer; margin: 2px 4px 2px 0; }
+.hint-block { font-size: 12px; color: var(--text-tertiary); margin: 8px 0 4px; }
+.verify-header { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.verify-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.verify-list { display: flex; flex-direction: column; gap: 8px; }
+.verify-item { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 12px; background: var(--bg-secondary); }
+.verify-item__meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.verify-item__time { font-size: 12px; color: var(--text-tertiary); }
+.verify-item__transition { font-size: 12px; color: var(--text-secondary); }
+.verify-item__note { font-size: 13px; color: var(--text-primary); white-space: pre-wrap; word-break: break-word; margin-top: 4px; line-height: 1.6; }
 .att-list { display: flex; flex-direction: column; gap: 10px; }
 .att-item { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 12px; }
 .att-item__head { display: flex; align-items: center; gap: 8px; }

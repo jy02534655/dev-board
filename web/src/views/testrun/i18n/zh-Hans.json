@@ -4,8 +4,12 @@
     "allProjects": "全部项目",
     "script": "脚本",
     "bug": "关联 Bug",
+    "plan": "关联计划",
+    "kindScript": "脚本执行",
+    "kindManual": "人工验证",
     "filter": {
-      "allStatuses": "全部状态"
+      "allStatuses": "全部状态",
+      "allKinds": "全部类型"
     },
     "status": {
       "running": "运行中",
@@ -17,6 +21,7 @@
     "started": "开始时间",
     "finished": "结束时间",
     "output": "输出",
-    "outputTitle": "执行输出"
+    "outputTitle": "执行输出",
+    "filterOutputPlaceholder": "按关键字过滤输出行（多个词用空格分隔）"
   }
 }

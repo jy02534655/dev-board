@@ -1,7 +1,11 @@
 {
   "lib": {
     "title": "Library",
-    "syncHint": "Project docs, acceptance checklist and requirements are synced via tools/sync_legend_library.py",
+    "syncHint": "Project docs, acceptance checklist and requirements are synced from source files; add/edit writes back to source Markdown and refreshes the DB",
+    "syncNow": "Sync now",
+    "syncDone": "Synced: {docs} docs, {acc} acceptance items, {req} requirements",
+    "syncFailed": "Sync failed, check server logs and project source docs",
+    "addEntry": "Add {name}",
     "tabs": {
       "docs": "Documents",
       "acceptance": "Acceptance",
@@ -39,8 +43,40 @@
     "docDetail": "Document",
     "accDetail": "Acceptance item",
     "reqDetail": "Requirement item",
-    "emptyDoc": "No documents synced yet, run python tools/sync_legend_library.py",
+    "emptyDoc": "No documents synced yet, click Sync now or run python tools/sync_legend_library.py",
     "emptyAcc": "Acceptance checklist not synced",
-    "emptyReq": "Requirement ledger not synced"
+    "emptyReq": "Requirement ledger not synced",
+    "edit": {
+      "noProject": "Select or register a project first",
+      "title": "Title",
+      "titlePlaceholder": "Defaults to the first # heading in content",
+      "category": "Category",
+      "categoryPlaceholder": "Defaults to path-based category",
+      "docPath": "Relative path",
+      "docPathPlaceholder": "e.g. docs/decisions/ADR-xxx.md, auto-placed if omitted",
+      "docPathHint": "Project-relative .md path; changing path moves the source file",
+      "content": "Content (Markdown)",
+      "contentPlaceholder": "# Title\n\nBody...",
+      "contentRequired": "Content is required",
+      "accId": "Acceptance ID",
+      "accIdRequired": "Acceptance ID is required",
+      "accIdPlaceholder": "e.g. A22, ELEM-1 (letters/digits/dot/hyphen)",
+      "section": "Target section",
+      "accSectionPlaceholder": "e.g. 1. Basic interaction",
+      "accSectionHint": "Defaults to the appended 'Supplementary acceptance' section; section is fixed on edit",
+      "mustRequired": "Must-have / acceptance item is required",
+      "mustPlaceholder": "Expected positive behavior",
+      "reqId": "Ledger ID",
+      "reqIdRequired": "Ledger ID is required",
+      "reqIdPlaceholder": "e.g. REQ-001, PEND-2",
+      "reqSectionPlaceholder": "e.g. 2.1 World map & NPC",
+      "reqSectionHint": "Recommended for requirements; auto-grouped by kind if omitted; section is fixed on edit",
+      "reqTitle": "Title / item",
+      "reqTitleRequired": "Title is required",
+      "anomalyType": "Anomaly type",
+      "anomalyStatusHint": "Type column; defaults to 'Anomaly'",
+      "accRawPlaceholder": "e.g. A22–A24, P1/P8; ranges expand and link on sync",
+      "relatedPlaceholder": "Mentioning known plan/bug IDs auto-creates links"
+    }
   }
 }

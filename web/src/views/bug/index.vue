@@ -100,7 +100,7 @@
     </div>
 
     <BugEdit ref="dialogRef" @submitSuccess="search" />
-    <BugDetail ref="detailRef" />
+    <BugDetail ref="detailRef" @updated="search" />
   </div>
 </template>
 

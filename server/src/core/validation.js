@@ -10,6 +10,10 @@ export const SCRIPT_TYPES = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
 export const LINK_SOURCE_TYPES = ['bug', 'plan'];
 export const LINK_RELATIONS = ['regression', 'verify', 'feature', 'other'];
 export const ATTACHMENT_OWNER_TYPES = ['bug', 'plan', 'script'];
+export const DOC_CATEGORIES = ['需求规格', '规范', '决策', '设计', '资产目录', '计划索引', '评审报告', '测试报告', 'Bug 记录'];
+export const REQUIREMENT_KINDS = ['requirement', 'pending', 'decision', 'anomaly'];
+export const TEST_RUN_KINDS = ['script', 'manual'];
+export const MANUAL_RESULTS = ['passed', 'failed'];
 
 // 每个实体允许的字段（含 meta 字段）；未列出的字段会被拒绝，和 JSON Schema 的 additionalProperties:false 对齐
 const META_FIELDS = ['id', 'client_request_id'];
@@ -22,6 +26,12 @@ const BUG_FIELDS = [
 ];
 const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
+const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...META_FIELDS];
+const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', ...META_FIELDS];
+const REQUIREMENT_FIELDS = [
+  'project_id', 'id', 'kind', 'section', 'category', 'title', 'type', 'status', 'basis',
+  'impl_status', 'acceptance_raw', 'related', 'extra', ...META_FIELDS,
+];
 
 function isNonEmptyString(v) {
   return typeof v === 'string' && v.trim().length > 0;
@@ -226,6 +236,120 @@ export function validateLink(body, { partial = false } = {}) {
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  return errors;
+}
+
+const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id'];
+const MANUAL_VERIFY_FIELDS = [
+  'project_id', 'bug_id', 'result', 'note', 'target_status', 'plan_id', ...META_FIELDS,
+];
+
+function checkRunParamValues(params, errors) {
+  for (const [k, v] of Object.entries(params)) {
+    if (!/^[A-Za-z0-9_.-]+$/.test(k)) {
+      errors.push({ field: `params.${k}`, message: '参数名只允许字母、数字、下划线、点、短横线' });
+    }
+    if (v === null) continue; // 运行时传 null 表示移除脚本静态参数中的同名项
+    if (!['string', 'number', 'boolean'].includes(typeof v)) {
+      errors.push({ field: `params.${k}`, message: '参数值只允许字符串/数字/布尔（传 null 可移除该静态参数）' });
+    }
+  }
+}
+
+// 一键执行的运行时覆盖项：临时 params（浅合并，null 删键）、本次关联 bug_id / plan_id
+export function validateScriptRunOptions(body = {}) {
+  if (!isObject(body)) return [{ field: 'body', message: '请求体必须为对象' }];
+  const errors = [...checkUnknown(body, RUN_OPTION_FIELDS)];
+  if (body.params !== undefined && body.params !== null) {
+    if (!isObject(body.params)) errors.push({ field: 'params', message: 'params 必须为对象' });
+    else checkRunParamValues(body.params, errors);
+  }
+  for (const k of ['bug_id', 'plan_id']) {
+    if (body[k] !== undefined && body[k] !== null && !isNonEmptyString(body[k])) {
+      errors.push({ field: k, message: `${k} 必须为非空字符串或 null` });
+    }
+  }
+  return errors;
+}
+
+// 人工验证记录：写一条 kind='manual' 的 test_run，并把 Bug 状态推进到 target_status
+export function validateManualVerification(body) {
+  const errors = [...checkUnknown(body, MANUAL_VERIFY_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    bug_id: { required: true, type: 'string' },
+    result: { required: true, type: 'string', enum: MANUAL_RESULTS },
+    note: { type: 'string', maxLength: 20000 },
+    target_status: { type: 'string', enum: BUG_STATUSES },
+    plan_id: { type: 'string' },
+  }, false));
+  if (body.bug_id !== undefined && !isNonEmptyString(body.bug_id)) {
+    errors.push({ field: 'bug_id', message: 'bug_id 不能为空' });
+  }
+  if (body.target_status === 'transferred' && !isNonEmptyString(body.plan_id)) {
+    errors.push({ field: 'plan_id', message: 'target_status 为 transferred 时需指定 plan_id' });
+  }
+  return errors;
+}
+
+export function validateDoc(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, DOC_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    title: { type: 'string', maxLength: 160 },
+    category: { type: 'string', maxLength: 32 },
+    path: { type: 'string', maxLength: 500 },
+    content: { required: true, type: 'string', maxLength: 800000 },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  return errors;
+}
+
+export function validateAcceptance(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, ACCEPTANCE_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    id: { required: true, type: 'string', maxLength: 32 },
+    section: { type: 'string', maxLength: 200 },
+    must: { required: true, type: 'string', maxLength: 10000 },
+    forbid: { type: 'string', maxLength: 10000 },
+    method: { type: 'string', maxLength: 10000 },
+    status: { type: 'string', maxLength: 2000 },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  if (body.id !== undefined && body.id !== null && body.id !== '' && !/^[A-Za-z0-9.-]+$/.test(body.id)) {
+    errors.push({ field: 'id', message: '验收编号 id 只允许字母、数字、点、短横线（如 A22 / ELEM-1）' });
+  }
+  return errors;
+}
+
+export function validateRequirement(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, REQUIREMENT_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    id: { required: true, type: 'string', maxLength: 64 },
+    kind: { type: 'string', enum: REQUIREMENT_KINDS },
+    section: { type: 'string', maxLength: 200 },
+    category: { type: 'string', maxLength: 200 },
+    title: { required: true, type: 'string', maxLength: 2000 },
+    type: { type: 'string', maxLength: 100 },
+    status: { type: 'string', maxLength: 200 },
+    basis: { type: 'string', maxLength: 10000 },
+    impl_status: { type: 'string', maxLength: 10000 },
+    acceptance_raw: { type: 'string', maxLength: 2000 },
+    related: { type: 'string', maxLength: 5000 },
+    extra: { type: 'object' },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  if (!partial && typeof body.id === 'string' && /[\r\n|]/.test(body.id)) {
+    errors.push({ field: 'id', message: '编号 id 不能包含换行或竖线' });
   }
   return errors;
 }
