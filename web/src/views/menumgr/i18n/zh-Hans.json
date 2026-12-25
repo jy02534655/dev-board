@@ -1,0 +1,12 @@
+{
+  "menuManage": {
+    "title": "菜单管理",
+    "desc": "拖拽调整左侧导航菜单顺序，排序自动保存",
+    "reset": "恢复默认排序",
+    "resetConfirm": "确定恢复默认排序？",
+    "resetDone": "已恢复默认排序",
+    "saved": "排序已保存",
+    "dragHint": "拖拽行调整顺序",
+    "currentOrder": "当前顺序"
+  }
+}

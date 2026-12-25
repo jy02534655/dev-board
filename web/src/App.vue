@@ -61,6 +61,19 @@
           </router-view>
         </main>
       </div>
+
+      <!-- 浮动刷新按钮：列表页注册刷新函数后显示，点击重查当页数据 -->
+      <el-tooltip v-if="pageRefresher" :content="$t('common.refreshPage')" placement="left">
+        <el-button
+          class="page-refresh-fab"
+          type="primary"
+          circle
+          :loading="refreshing"
+          @click="onRefreshPage"
+        >
+          <el-icon v-if="!refreshing"><Refresh /></el-icon>
+        </el-button>
+      </el-tooltip>
     </div>
   </el-config-provider>
 </template>
@@ -70,7 +83,8 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key, Share } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key, Refresh, Share, PriceTag, Menu as MenuIcon } from '@element-plus/icons-vue';
+import { useActiveRefresher } from '@/composition/table/pageRefresh';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
@@ -132,17 +146,37 @@ const applyTheme = (val) => {
   localStorage.setItem('devboard-theme', val);
 };
 
-const navItems = [
-  { route: 'projects', icon: Folder, i18nKey: 'nav.projects' },
-  { route: 'requirements', icon: Tickets, i18nKey: 'nav.requirements' },
-  { route: 'plans', icon: Collection, i18nKey: 'nav.plans' },
-  { route: 'bugs', icon: Warning, i18nKey: 'nav.bugs' },
-  { route: 'library', icon: Reading, i18nKey: 'nav.library' },
-  { route: 'scripts', icon: Cpu, i18nKey: 'nav.scripts' },
-  { route: 'test-runs', icon: VideoPlay, i18nKey: 'nav.testRuns' },
-  { route: 'sync', icon: Share, i18nKey: 'nav.cloudSync' },
-  { route: 'ai-config', icon: Setting, i18nKey: 'nav.aiConfig' },
+const DEFAULT_NAV_ORDER = [
+  'projects', 'requirements', 'plans', 'bugs', 'library',
+  'categories', 'scripts', 'test-runs', 'sync', 'constraints',
+  'ai-config', 'menu-manage',
 ];
+
+const ALL_NAV_ITEMS = {
+  projects:    { route: 'projects',    icon: Folder,     i18nKey: 'nav.projects' },
+  requirements:{ route: 'requirements',icon: Tickets,   i18nKey: 'nav.requirements' },
+  plans:       { route: 'plans',       icon: Collection, i18nKey: 'nav.plans' },
+  bugs:        { route: 'bugs',        icon: Warning,    i18nKey: 'nav.bugs' },
+  library:     { route: 'library',     icon: Reading,    i18nKey: 'nav.library' },
+  categories:  { route: 'categories',  icon: PriceTag,   i18nKey: 'nav.categories' },
+  scripts:     { route: 'scripts',     icon: Cpu,        i18nKey: 'nav.scripts' },
+  'test-runs': { route: 'test-runs',  icon: VideoPlay,  i18nKey: 'nav.testRuns' },
+  sync:        { route: 'sync',        icon: Share,      i18nKey: 'nav.cloudSync' },
+  constraints: { route: 'constraints', icon: Key,        i18nKey: 'nav.constraints' },
+  'ai-config': { route: 'ai-config',   icon: Setting,    i18nKey: 'nav.aiConfig' },
+  'menu-manage':{ route: 'menu-manage',icon: MenuIcon,   i18nKey: 'nav.menuManage' },
+};
+
+const navItems = computed(() => {
+  const saved = localStorage.getItem('devboard-nav-order');
+  const order = saved ? JSON.parse(saved) : DEFAULT_NAV_ORDER;
+  // 确保所有默认项都在（新增项追加到末尾）
+  const fullOrder = [...order];
+  for (const key of DEFAULT_NAV_ORDER) {
+    if (!fullOrder.includes(key)) fullOrder.push(key);
+  }
+  return fullOrder.map(key => ALL_NAV_ITEMS[key]).filter(Boolean);
+});
 
 const onLocaleChange = (val) => {
   localStorage.setItem('devboard-locale', val);
@@ -155,6 +189,16 @@ const onProjectChange = (val) => {
 
 const sidebarCollapsed = ref(false);
 const toggleSidebar = () => { sidebarCollapsed.value = !sidebarCollapsed.value; };
+
+// 浮动刷新按钮：调用当前列表页注册的刷新函数，等待完成期间展示 loading
+const pageRefresher = useActiveRefresher();
+const refreshing = ref(false);
+const onRefreshPage = async () => {
+  const fn = pageRefresher.value;
+  if (!fn || refreshing.value) return;
+  refreshing.value = true;
+  try { await fn(); } finally { refreshing.value = false; }
+};
 
 onMounted(async () => {
   const saved = localStorage.getItem('devboard-theme') || 'light';
@@ -169,4 +213,21 @@ onMounted(async () => {
 <style>
 .logo { display: flex; align-items: center; gap: 6px; }
 .logo__mark { color: var(--accent); font-size: 16px; }
+.page-refresh-fab {
+  position: fixed;
+  right: 26px;
+  bottom: 34px;
+  z-index: 1800;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+/* 双类选择器压过 Element Plus .el-button 基础样式（默认 height:32px + padding:8px 15px），
+   避免宽高不一致被压扁成椭圆；锁死正圆尺寸与内边距 */
+.el-button.page-refresh-fab {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 20px;
+}
 </style>

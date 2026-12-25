@@ -10,7 +10,8 @@
     "aiConfig": "AI 设置",
     "cloudSync": "云端同步",
     "requirements": "需求",
-    "constraints": "约束管理"
+    "constraints": "约束管理",
+    "menuManage": "菜单管理"
   },
   "common": {
     "add": "新增",

@@ -1,0 +1,12 @@
+{
+  "menuManage": {
+    "title": "Menu Management",
+    "desc": "Drag to reorder the left navigation menu. Changes are saved automatically.",
+    "reset": "Reset to Default",
+    "resetConfirm": "Reset to default order?",
+    "resetDone": "Reset to default order",
+    "saved": "Order saved",
+    "dragHint": "Drag rows to reorder",
+    "currentOrder": "Current Order"
+  }
+}
