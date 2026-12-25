@@ -497,6 +497,10 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
         req_mtime = datetime.fromtimestamp(req_file.stat().st_mtime, tz=timezone.utc).isoformat()
     for r in req_rows:
         kept = prev_req_state.get(r["key"]) or {}
+        # 新建行的 created_at 初始取同步写入时间，但不得晚于 updated_at（源文件 mtime）
+        req_created = prev_created["requirement"].get(r["key"]) or now
+        if req_created > req_mtime:
+            req_created = req_mtime
         conn.execute(
             "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, archived, verified_at, ai_opinion, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
@@ -504,7 +508,7 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
              json.dumps(r["plan_ids"], ensure_ascii=False), json.dumps(r["bug_ids"], ensure_ascii=False),
              json.dumps(r["extra"], ensure_ascii=False),
              kept.get("archived", 0), kept.get("verified_at"), kept.get("ai_opinion", ""),
-             prev_created["requirement"].get(r["key"]) or now, req_mtime,
+             req_created, req_mtime,
              prev_crids["requirement"].get(r["key"])))
 
     by_cat = {}

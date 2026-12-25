@@ -280,6 +280,11 @@ ok('P2-2：archived=true 只返回已归档 Bug', onlyArchList.total === 1 && on
 const archCounts = m.getBugStatusCounts({ projectId: pid, q: 'P2-2归档筛选' });
 ok('P2-2：状态计数只统计未归档 Bug', archCounts.total === 1 && archCounts.counts.open === 1 && archCounts.archived === 1, JSON.stringify(archCounts));
 
+// ── 12. 新建 requirement 时序：created_at ≤ updated_at（P2-4） ──
+const timeReq = await lw.createRequirement({ project_id: pid, id: 'P2-4-TIME', title: '时序断言需求', kind: 'requirement', basis: '回归' });
+const timeRow = m.getRequirement('P2-4-TIME', pid).data;
+ok('P2-4：新建 requirement created_at ≤ updated_at', !timeReq.errors && !!timeRow && Date.parse(timeRow.created_at) <= Date.parse(timeRow.updated_at), JSON.stringify({ created_at: timeRow?.created_at, updated_at: timeRow?.updated_at }));
+
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
 
