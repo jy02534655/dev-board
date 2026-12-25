@@ -48,6 +48,10 @@ try {
   const r4 = initProjectConstraints(fresh);
   const t4 = fs.readFileSync(path.join(fresh, 'AGENTS.md'), 'utf-8');
   ok('无 AGENTS.md 时创建新文件并写托管块', r4.data?.agents_md?.action === 'created' && t4.includes(CONSTRAINTS_START) && t4.includes('## 通用硬约束'));
+  const ledgerTpl = fs.readFileSync(path.join(fresh, 'docs', '需求台账.md'), 'utf-8');
+  ok('新项目需求台账骨架章节对齐默认落点「补充需求」', /^## 补充需求\s*$/m.test(ledgerTpl) && !/^## 需求\s*$/m.test(ledgerTpl));
+  const accTpl = fs.readFileSync(path.join(fresh, 'docs', '验收清单.md'), 'utf-8');
+  ok('新项目验收清单骨架章节存在', /^## 1\. 基础验收\s*$/m.test(accTpl));
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
 }

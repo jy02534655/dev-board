@@ -28,7 +28,7 @@ const REQUIREMENT_LEDGER_TEMPLATE = `# 需求台账
 
 > 本文件由 dev-board 项目注册时自动创建。需求录入走 dev-board「需求」页或 REST/MCP 接口。
 
-## 需求
+## 补充需求
 
 | 编号 | 标题 | 分类 | 依据文档 | 实现状态 | 验收编号 | 关联 bug/计划 |
 | --- | --- | --- | --- | --- | --- | --- |

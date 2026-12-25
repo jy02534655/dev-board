@@ -285,6 +285,11 @@ const timeReq = await lw.createRequirement({ project_id: pid, id: 'P2-4-TIME', t
 const timeRow = m.getRequirement('P2-4-TIME', pid).data;
 ok('P2-4：新建 requirement created_at ≤ updated_at', !timeReq.errors && !!timeRow && Date.parse(timeRow.created_at) <= Date.parse(timeRow.updated_at), JSON.stringify({ created_at: timeRow?.created_at, updated_at: timeRow?.updated_at }));
 
+// ── 13. 新项目骨架需求章节对齐默认落点「补充需求」（P2-5） ──
+const ledgerNow = fs.readFileSync(path.join(tmp, 'docs', '需求台账.md'), 'utf8');
+const defaultHeadingCount = (ledgerNow.match(/^## 补充需求\s*$/gm) || []).length;
+ok('P2-5：新项目骨架命中默认需求落点且不重复建章节', defaultHeadingCount === 1 && !/^## 需求\s*$/m.test(ledgerNow), JSON.stringify({ defaultHeadingCount }));
+
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
 
