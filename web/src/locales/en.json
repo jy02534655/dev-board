@@ -28,7 +28,11 @@
     "yes": "Yes",
     "no": "No",
     "confirm_delete": "Confirm Delete",
-    "close": "Close"
+    "close": "Close",
+    "copyId": "Copy ID",
+    "copyPath": "Copy path",
+    "copied": "Copied",
+    "copyFailed": "Copy failed, please copy manually"
   },
   "ai": {
     "title": "AI Assisted Intake",

@@ -1,6 +1,6 @@
 <!-- detail.vue — 计划详情（概述/验收 + 进度记录/测试用例/配置/原始文档/关联 Bug/动态字段） -->
 <template>
-  <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('plan.detailTitle')" @close="onClose">
+  <el-dialog v-model="isShow" class="detail-dialog" :fullscreen="true" :show-close="false" :title="$t('plan.detailTitle')" @close="onClose">
     <template #footer>
       <div class="detail-actions">
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
@@ -11,7 +11,10 @@
     </template>
     <template v-if="plan">
       <div class="detail-head">
-        <span class="detail-id mono">{{ plan.id }}</span>
+        <span class="detail-head__id">
+          <span class="detail-id mono">{{ plan.id }}</span>
+          <CopyId :text="plan.id" />
+        </span>
         <div class="detail-badges">
           <el-tag v-if="plan.priority" size="small" :type="priorityType(plan.priority)" effect="dark">{{ plan.priority }}</el-tag>
           <el-tag v-if="plan.category" size="small" type="info" effect="plain">{{ plan.category }}</el-tag>
@@ -185,6 +188,7 @@ import { removePlan } from '@/api/plan';
 import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
 import AiOpinion from '@/components/AiOpinion.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const router = useRouter();
 const { t } = useI18n({ useScope: 'global' });
@@ -370,19 +374,16 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 
 <style scoped>
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-:deep(.el-dialog) { display: flex; flex-direction: column; }
-:deep(.el-dialog__header) { flex: none; }
-:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
-:deep(.el-dialog__footer) { flex: none; }
+.detail-head__id { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .detail-id { font-size: 13px; color: var(--text-secondary); }
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .detail-title { font-size: 17px; font-weight: 600; margin: 0 0 12px; color: var(--text-primary); line-height: 1.5; }
 .detail-block { margin-top: 10px; }
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 180px; overflow-y: auto; }
+.detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; }
 .plan-tabs { margin-top: 14px; }
-.plan-tabs :deep(.el-tabs__content) { max-height: 46vh; overflow-y: auto; padding-right: 4px; }
+.plan-tabs :deep(.el-tabs__content) { padding-right: 4px; }
 .check-list { display: flex; flex-direction: column; gap: 8px; }
 .check-item { border-left: 2px solid var(--border); padding: 2px 0 2px 10px; }
 .check-item__head { display: flex; align-items: center; gap: 6px; }
@@ -414,5 +415,5 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .config-table th { background: var(--bg-secondary); color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
 .clickable-tag { cursor: pointer; }
 .transferred-mark { font-weight: 600; }
-.detail-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.detail-actions { display: flex; gap: 8px; justify-content: center; }
 </style>

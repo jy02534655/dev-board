@@ -28,7 +28,11 @@
     "yes": "是",
     "no": "否",
     "confirm_delete": "确认删除",
-    "close": "关闭"
+    "close": "关闭",
+    "copyId": "复制编号",
+    "copyPath": "复制路径",
+    "copied": "已复制",
+    "copyFailed": "复制失败，请手动选择"
   },
   "ai": {
     "title": "AI 辅助录入",

@@ -1,6 +1,6 @@
 <!-- detail.vue — Bug 详情 + 附件预览 -->
 <template>
-  <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('bug.detailTitle')" @close="onClose">
+  <el-dialog v-model="isShow" class="detail-dialog" :fullscreen="true" :show-close="false" :title="$t('bug.detailTitle')" @close="onClose">
     <template #footer>
       <div class="detail-actions">
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
@@ -16,7 +16,10 @@
     </template>
     <template v-if="bug">
       <div class="detail-head">
-        <span class="detail-id mono">{{ bug.id }}</span>
+        <span class="detail-head__id">
+          <span class="detail-id mono">{{ bug.id }}</span>
+          <CopyId :text="bug.id" />
+        </span>
         <div class="detail-badges">
           <el-tag v-if="bug.focus" size="small" type="danger" effect="dark">{{ $t('bug.focusBadge') }}</el-tag>
           <el-tag v-if="bug.type" size="small" type="info" effect="plain">{{ bug.type }}</el-tag>
@@ -242,6 +245,7 @@ import { getAiPlanDraft } from '@/api/ai';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
 import AiOpinion from '@/components/AiOpinion.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -469,10 +473,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 
 <style scoped>
 .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-:deep(.el-dialog) { display: flex; flex-direction: column; }
-:deep(.el-dialog__header) { flex: none; }
-:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
-:deep(.el-dialog__footer) { flex: none; }
+.detail-head__id { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
 .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .detail-id { font-size: 13px; color: var(--text-secondary); }
 .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -481,7 +482,7 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .detail-block { margin-top: 12px; }
 .ai-hint { font-size: 12px; color: var(--text-tertiary); margin-bottom: 12px; line-height: 1.6; }
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 220px; overflow-y: auto; }
+.detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; }
 .raw-md { font-size: 12px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; margin: 0; max-height: 320px; overflow-y: auto; color: var(--text-primary); font-family: inherit; }
 .clickable-tag { cursor: pointer; margin: 2px 4px 2px 0; }
 .plan-title-link { margin-left: 8px; }
@@ -499,5 +500,5 @@ defineExpose({ showDialogByData: showDialogByDataExternal });
 .att-item__head { display: flex; align-items: center; gap: 8px; }
 .att-item__name { flex: 1; font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-item__preview { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px; height: 320px; }
-.detail-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.detail-actions { display: flex; gap: 8px; justify-content: center; }
 </style>

@@ -21,6 +21,7 @@
                   <span class="proj-icon"><el-icon><FolderOpened /></el-icon></span>
                   <div class="proj-head__text">
                     <span class="proj-alias" :title="p.name">{{ p.name }}</span>
+                    <CopyId :text="p.id" />
                     <el-tag v-if="isCurrent(p)" size="small" type="success" effect="light" round class="current-tag">
                       <span class="current-dot" />{{ $t('project.card.current') }}
                     </el-tag>
@@ -119,6 +120,7 @@ import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import ProjectEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();

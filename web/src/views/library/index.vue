@@ -37,7 +37,10 @@
             <div v-else class="lib-list">
               <div v-for="d in docState.list" :key="d.id" class="lib-row" @click="openDoc(d)">
                 <div class="lib-row__main">
-                  <div class="lib-row__title">{{ d.title }}</div>
+                  <div class="lib-row__title-row">
+                    <span class="lib-row__title">{{ d.title }}</span>
+                    <CopyId :text="d.path" :label="$t('common.copyPath')" />
+                  </div>
                   <div class="lib-row__meta mono">{{ d.path }}</div>
                   <div class="lib-row__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
                 </div>
@@ -88,7 +91,7 @@
             <div v-else class="lib-list">
               <div v-for="a in accState.list" :key="a.key" class="lib-row lib-row--col" @click="detailRef.show('acceptance', a)">
                 <div class="lib-row__top">
-                  <span class="lib-id mono">{{ a.id }}</span>
+                  <span class="lib-id mono">{{ a.id }}<CopyId :text="a.id" /></span>
                   <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
                   <span class="lib-section">{{ a.section }}</span>
                   <el-tag v-if="a.test_file" size="small" type="success" effect="plain">{{ $t('lib.hasTest') }}</el-tag>
@@ -144,7 +147,7 @@
             <div v-else class="lib-list">
               <div v-for="r in reqState.list" :key="r.key" class="lib-row lib-row--col" @click="detailRef.show('requirement', r)">
                 <div class="lib-row__top">
-                  <span class="lib-id mono">{{ r.id }}</span>
+                  <span class="lib-id mono">{{ r.id }}<CopyId :text="r.id" /></span>
                   <el-tag size="small" type="primary" effect="plain">{{ $t('lib.kind.' + r.kind) }}</el-tag>
                   <el-tag v-if="r.status" size="small" :type="statusTagType(r)" effect="plain">{{ r.status }}</el-tag>
                   <span class="lib-section">{{ r.category }}</span>
@@ -216,6 +219,7 @@ import LibraryDetail from './detail.vue';
 import LibraryEdit from './edit.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -466,7 +470,8 @@ onMounted(() => {
 .lib-row:hover { box-shadow: var(--shadow-md); }
 .lib-row--col { flex-direction: column; align-items: stretch; gap: 6px; }
 .lib-row__main { min-width: 0; }
-.lib-row__title { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-row__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 4px; }
+.lib-row__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-row__meta { font-size: 12px; color: var(--text-secondary); }
 .lib-row__time { font-size: 12px; color: var(--text-tertiary); margin-top: 2px; }
 .lib-row__side { display: flex; align-items: center; gap: 8px; flex: none; }

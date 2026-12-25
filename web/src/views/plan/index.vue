@@ -66,7 +66,10 @@
                 >{{ $t('plan.card.fromBug') }}{{ transferredBugCount(row) > 1 ? 'ￗ' + transferredBugCount(row) : '' }}</el-tag>
               </div>
             </div>
-            <div class="plan-card__title" :title="row.title">{{ row.title }}</div>
+            <div class="plan-card__title-row">
+              <span class="plan-card__title" :title="row.title">{{ row.title }}</span>
+              <CopyId :text="row.id" />
+            </div>
 
             <div v-if="summaryOf(row)" class="plan-card__summary">{{ summaryOf(row) }}</div>
 
@@ -134,6 +137,7 @@ import PlanEdit from './edit.vue';
 import PlanDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -347,7 +351,8 @@ const transferredBugCount = (row) => row.transferred_bug_count ?? 0;
 .plan-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .plan-card__transferred { cursor: default; }
 .plan-card__id { font-size: 12px; color: var(--text-secondary); }
-.plan-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
+.plan-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .plan-card__meta span { display: flex; align-items: center; gap: 4px; }

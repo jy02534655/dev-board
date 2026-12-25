@@ -61,7 +61,10 @@
                 <el-tag size="small" :class="'tag-' + row.severity" effect="plain">{{ $t('bug.severity.' + row.severity) }}</el-tag>
               </div>
             </div>
-            <div class="bug-card__title" :title="row.title">{{ row.title }}</div>
+            <div class="bug-card__title-row">
+              <span class="bug-card__title" :title="row.title">{{ row.title }}</span>
+              <CopyId :text="row.id" />
+            </div>
 
             <div v-if="snippetOf(row)" class="bug-card__desc">{{ snippetOf(row) }}</div>
 
@@ -192,6 +195,7 @@ import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -438,7 +442,8 @@ const formatDateTime = (iso) => {
 .bug-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .bug-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .bug-card__id { font-size: 12px; color: var(--text-secondary); }
-.bug-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bug-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
+.bug-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .clickable { cursor: pointer; }

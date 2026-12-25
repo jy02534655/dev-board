@@ -133,3 +133,41 @@
 
 /* 分页器 */
 .pager { display: flex; justify-content: flex-end; padding: var(--space-3) var(--space-4); }
+
+/* ── 详情弹窗（class="detail-dialog"）：标题固定顶部、操作栏固定底部，仅中间内容区滚动 ──
+   Element Plus 的 el-dialog 根节点是 Teleport，组件内 :deep(.el-dialog) 选不中，
+   因此这套布局放在全局样式，用 detail-dialog 类名挂到 .el-dialog 上。 */
+.el-dialog.detail-dialog {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.el-dialog.detail-dialog.is-fullscreen { overflow: hidden; }
+.el-dialog.detail-dialog .el-dialog__header {
+  flex: none;
+  margin: 0;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+}
+.el-dialog.detail-dialog .el-dialog__header.show-close { padding-right: 20px; }
+.el-dialog.detail-dialog .el-dialog__title { font-size: var(--text-lg); font-weight: 600; }
+.el-dialog.detail-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+}
+.el-dialog.detail-dialog .el-dialog__footer {
+  flex: none;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  background: var(--bg-primary);
+}
+.el-dialog.detail-dialog .el-dialog__footer .detail-actions { justify-content: center; }

@@ -2,21 +2,25 @@
 <template>
   <el-dialog
     v-model="isShow"
+    class="detail-dialog"
     :fullscreen="true"
     :show-close="false"
     :title="dialogTitle"
     @close="onClose"
   >
     <template #footer>
-      <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
-      <el-button v-if="type === 'requirement' && req" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
-      <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+      <div class="detail-actions">
+        <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
+        <el-button v-if="type === 'requirement' && req" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
+        <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
+      </div>
     </template>
     <!-- 文档原文 -->
     <template v-if="type === 'doc' && doc">
       <div class="doc-meta">
         <el-tag size="small" type="primary" effect="plain">{{ doc.category }}</el-tag>
         <span class="doc-path mono">{{ doc.path }}</span>
+        <CopyId :text="doc.path" :label="$t('common.copyPath')" />
         <span class="doc-size">{{ sizeText(doc.size) }}</span>
         <span class="doc-time">{{ timeText(doc.created_at, doc.mtime || doc.updated_at) }}</span>
       </div>
@@ -30,7 +34,7 @@
     <!-- 验收清单条目 -->
     <template v-else-if="type === 'acceptance' && acc">
       <div class="acc-head">
-        <span class="acc-id mono">{{ acc.id }}</span>
+        <span class="acc-id mono">{{ acc.id }}<CopyId :text="acc.id" /></span>
         <el-tag size="small" type="primary" effect="plain">{{ $t('lib.seriesTag') }} {{ acc.series }}</el-tag>
         <span class="acc-section">{{ acc.section }}</span>
       </div>
@@ -76,7 +80,7 @@
     <!-- 需求台账条目 -->
     <template v-else-if="type === 'requirement' && req">
       <div class="acc-head">
-        <span class="acc-id mono">{{ req.id }}</span>
+        <span class="acc-id mono">{{ req.id }}<CopyId :text="req.id" /></span>
         <el-tag size="small" type="primary" effect="plain">{{ $t('lib.kind.' + req.kind) }}</el-tag>
         <el-tag v-if="req.status" size="small" type="info" effect="plain">{{ req.status }}</el-tag>
         <el-tag v-if="req.verified_at" size="small" type="success" effect="dark">{{ $t('lib.reqVerified') }}</el-tag>
@@ -136,6 +140,7 @@ import { useI18n } from 'vue-i18n';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
 import AiOpinion from '@/components/AiOpinion.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq']);
@@ -182,21 +187,18 @@ defineExpose({ show, hideDialog });
 
 <style scoped>
 .doc-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-:deep(.el-dialog) { display: flex; flex-direction: column; }
-:deep(.el-dialog__header) { flex: none; }
-:deep(.el-dialog__body) { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; padding: 16px 20px; }
-:deep(.el-dialog__footer) { flex: none; }
+.detail-actions { display: flex; gap: 8px; justify-content: center; }
 .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .doc-path { font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-size { font-size: 12px; color: var(--text-tertiary); flex: none; }
 .doc-time { font-size: 12px; color: var(--text-tertiary); margin-left: auto; flex: none; }
-.doc-body { height: 70vh; min-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 12px 10px; overflow: hidden; }
+.doc-body { box-sizing: border-box; height: 100%; min-height: 0; border: 1px solid var(--border); border-radius: var(--radius); padding: 0 12px 10px; overflow: hidden; }
 .acc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
 .acc-id { font-size: 15px; font-weight: 700; color: var(--text-primary); }
 .acc-section { font-size: 12px; color: var(--text-secondary); }
 .acc-block { margin-top: 12px; }
 .acc-label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.acc-text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; max-height: 30vh; overflow-y: auto; }
+.acc-text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; }
 .acc-sub { font-size: 12px; color: var(--text-secondary); margin-top: 6px; line-height: 1.6; }
 .req-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .chip { margin: 0 6px 6px 0; cursor: pointer; }
