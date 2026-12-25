@@ -51,6 +51,7 @@
 - **需求先行**：任何功能改动都算需求——包括 UI 修复、按钮/loading 体验优化、错误提示改进、菜单调整，一律先登记需求（`docs/需求台账.md` 或 REST 录入）再写代码，不得以「改动太小」为由跳过。新计划必须关联至少 1 条需求（`requirement_ids`）；未关联需求的新计划会被 `createPlan` 拒绝。需求先登记在 `docs/需求台账.md`（走 REST/MCP 写回），不要先建计划再补需求。
 - **计划承接**：创建/调整计划后，需求台账「关联 bug/计划」列必须出现该计划编号；通过 REST/MCP 创建计划时服务端自动写回，手工改库不算。
 - **完成门槛**：计划 `status=done` 前必须有非空 `config.test_cases`、至少 1 条关联需求、至少 1 条 `test_run`（`plan_id` 指向该计划，`status=passed`，脚本执行或人工验证均可）。门槛未过返回 400，不得绕过接口直接改库。
+- **测试脚本入库**：新写的测试脚本必须登记进 dev-board 测试脚本注册表（`POST /api/scripts` / MCP `register_script`，落项目库 `script` 表），写清名称、类型、执行命令、功能说明（测什么、前置依赖、产物位置、注意事项）、参数、超时、门控与标签；并通过 `POST /api/links` / MCP `link_script` 关联对应计划或 Bug（`source_type=plan|bug`）。只把脚本文件写进仓库、未在 dev-board 注册并关联的，视为脚本未入库、闭环未完成；计划 `done` 前其测试脚本必须已入库且能经 dev-board 触发执行。脚本文件与注册信息随改动一并提交入库。
 - **测试记录**：跑脚本走 `run_script` / `POST /api/test-runs/run/:scriptId`；没有脚本可跑的计划用 `POST /api/plans/:id/verify` 或 MCP `record_plan_verification` 记录人工验证。`skipped` / `queued` 如实保留，不得改成 `passed`。
 - **缺口查询**：`GET /api/requirements?gap=...`、`GET /api/plans?gap=...`；需求派生状态由关联计划状态 + 测试记录计算，`impl_status` 仅作人工备注。
 - 完整规则原文见 `docs/项目硬约束.md` 第四节；新项目登记时必须把该节复制到项目 `AGENTS.md`。
@@ -85,7 +86,7 @@ cd web && npm run build            # 前端构建
 cd server && npm test              # 自动起临时端口 5199 + 临时数据，依次跑：编码守卫单测 / REST 全链路回归 / 门禁互斥排队 / 执行闭环增强 / 修复项回归 / 令牌鉴权冒烟 / MCP 冒烟（可选 UI 冒烟）
 ```
 
-- 回归脚本入库在 `tests/`，`tests/run_all.mjs` 为统一入口；单个脚本可单独运行（如 `node tests/fix_regress.mjs`）。
+- 回归脚本入库在 `tests/`，`tests/run_all.mjs` 为统一入口；单个脚本可单独运行（如 `node tests/fix_regress.mjs`）。新增回归脚本除落盘 `tests/` 并接入统一入口外，还须按 §2.5 登记进 dev-board 测试脚本注册表并关联对应计划 / Bug，脚本文件与注册信息一并提交。
 - 不带令牌的回归服务仅用于隔离临时项目；令牌模式可用 `node tests/auth_smoke.mjs`（临时端口 5198）单独验证。
 - 真实库（`E:\游戏\我的传奇\.dev-board\dev-board.db`）零写入是回归的硬要求。
 - 交付前核对 Bug 台账：本次评审/修复项是否已创建或更新 Bug 记录，状态与 `fix_info` 是否与验证结果一致；未入库不得宣告完成。
