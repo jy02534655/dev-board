@@ -36,6 +36,9 @@
         <el-select v-model="filters.priority" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('plan.filter.allPriorities')" @change="search">
           <el-option v-for="p in priorities" :key="p" :label="p" :value="p" />
         </el-select>
+        <el-select v-model="filters.gap" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('plan.filter.allGaps')" @change="search">
+          <el-option v-for="g in gapOptions" :key="g" :label="$t('plan.gap.' + g)" :value="g" />
+        </el-select>
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -57,6 +60,10 @@
               <div class="plan-card__badges">
                 <el-tag v-if="row.priority" size="small" :type="priorityType(row.priority)" effect="dark">{{ row.priority }}</el-tag>
                 <el-tag v-if="row.category" size="small" type="info" effect="plain">{{ row.category }}</el-tag>
+                <el-tag v-if="row.requirement_count" size="small" type="success" effect="plain">
+                  {{ $t('plan.card.fromRequirement') }} {{ row.requirement_count }}
+                </el-tag>
+                <el-tag v-else size="small" type="danger" effect="plain">{{ $t('plan.card.noRequirement') }}</el-tag>
                 <el-tag
                   v-if="transferredBugCount(row) > 0"
                   size="small"
@@ -89,9 +96,17 @@
               <span v-if="linkedBugsOf(row)">
                 <el-icon><Warning /></el-icon>{{ $t('plan.card.linkedBugs') }} {{ linkedBugsOf(row) }}
               </span>
+              <span v-if="row.test_run_total">
+                <el-icon><VideoPlay /></el-icon>{{ $t('plan.card.testRuns') }} {{ row.test_passed_total }}/{{ row.test_run_total }}
+              </span>
+              <span v-else class="plan-card__gap">{{ $t('plan.card.noTestRecord') }}</span>
             </div>
 
             <div class="plan-card__footer">
+              <div class="plan-card__time">
+                <span v-if="row.created_at">{{ $t('plan.created') }} {{ formatDateTime(row.created_at) }}</span>
+                <span v-if="row.updated_at && row.updated_at !== row.created_at"> · {{ $t('plan.updated') }} {{ formatDateTime(row.updated_at) }}</span>
+              </div>
               <el-tag size="small" :type="planStatusType(row.status)" effect="plain">{{ $t('plan.status.' + row.status) }}</el-tag>
               <div class="plan-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
@@ -124,11 +139,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue';
+import { ref, reactive, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files } from '@element-plus/icons-vue';
+import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
@@ -148,6 +163,7 @@ const { currentProjectId } = useProjectStore();
 const statuses = ['planning', 'in_progress', 'done', 'archived'];
 const tabNames = ['all', ...statuses];
 const priorities = ['P0', 'P1', 'P2', 'P3'];
+const gapOptions = ['no_requirement', 'no_test_case', 'no_test_record', 'no_pass'];
 
 const categories = ref([]);
 const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
@@ -157,6 +173,7 @@ const filters = reactive({
   category: '',
   status: activeTab.value === 'all' ? '' : activeTab.value,
   priority: '',
+  gap: '',
 });
 
 // 每次加载自动带上当前项目 id（分页/刷新/查询都不会丢项目过滤）
@@ -175,6 +192,7 @@ const buildParams = () => ({
   category: filters.category || undefined,
   status: filters.status || undefined,
   priority: filters.priority || undefined,
+  gap: filters.gap || undefined,
 });
 
 const loadStatusCounts = async () => {
@@ -209,7 +227,7 @@ const search = () => {
   loadStatusCounts();
 };
 const resetFilters = () => {
-  filters.q = ''; filters.category = ''; filters.priority = '';
+  filters.q = ''; filters.category = ''; filters.priority = ''; filters.gap = '';
   activeTab.value = 'all';
   filters.status = '';
   search();
@@ -250,12 +268,17 @@ const openDetail = async (row) => {
 // AI 快速录入计划：自由文本 → 结构化字段 → 直接创建计划
 const onAiExtracted = async ({ data }) => {
   if (!data) return;
+  if (!Array.isArray(data.requirement_ids) || !data.requirement_ids.length) {
+    ElMessage.warning(t('plan.fields.requirementsRequired'));
+    return;
+  }
   await addPlan({
     project_id: currentProjectId.value,
     title: data.title || '(未命名计划)',
     category: data.category || '',
     priority: data.priority || '',
     status: data.status || 'planning',
+    requirement_ids: data.requirement_ids || [],
     config: {
       summary: data.summary || '',
       acceptance: data.acceptance || '',
@@ -278,6 +301,14 @@ watch(() => route.query.focusPlan, (val) => {
   highlightId.value = String(val);
   openPlanById(highlightId.value);
 }, { immediate: true });
+
+// 从需求页「制定计划」跳转过来：打开新增弹窗并预选该需求
+onMounted(() => {
+  const reqId = route.query.requirement;
+  if (!reqId) return;
+  dialogRef.value?.showAddWithRequirement(String(reqId));
+  router.replace({ name: 'plans', query: {} });
+});
 
 // 关闭详情后清掉 focusPlan，便于再次从 Bug 跳到同一计划时仍能触发打开
 const clearFocusQuery = () => {
@@ -331,6 +362,13 @@ const configsOf = (row) => row.config_count ?? (configOf(row).configs?.tables?.l
 const docsOf = (row) => row.doc_count ?? (Object.keys(configOf(row).docs || {}).length || 0);
 const linkedBugsOf = (row) => configOf(row).linked_bugs?.length || 0;
 const transferredBugCount = (row) => row.transferred_bug_count ?? 0;
+
+const formatDateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
 </script>
 
 <style scoped>
@@ -356,6 +394,7 @@ const transferredBugCount = (row) => row.transferred_bug_count ?? 0;
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .plan-card__meta span { display: flex; align-items: center; gap: 4px; }
-.plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.plan-card__time { font-size: 11px; color: var(--text-tertiary); }
 .plan-card__actions { display: flex; gap: 4px; }
 </style>

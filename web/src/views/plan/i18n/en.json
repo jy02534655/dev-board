@@ -19,13 +19,18 @@
       "priority": "Priority",
       "priorityPlaceholder": "Select priority",
       "summary": "Summary",
-      "summaryPlaceholder": "One sentence about what this plan does"
+      "summaryPlaceholder": "One sentence about what this plan does",
+      "requirements": "Requirements",
+      "requirementsRequired": "A new plan must link at least one requirement",
+      "requirementsPlaceholder": "Select requirements (register first, then plan)",
+      "requirementsHint": "Saved back to the requirement ledger link column; must stay linked before completion"
     },
     "filter": {
       "searchPlaceholder": "Search ID / title / category / content",
       "allCategories": "All categories",
       "allStatuses": "All statuses",
-      "allPriorities": "All priorities"
+      "allPriorities": "All priorities",
+      "allGaps": "All closure gaps"
     },
     "acceptance": "Acceptance",
     "dynamicFields": "Dynamic Fields",
@@ -33,6 +38,7 @@
     "addField": "Add Field",
     "noFields": "No dynamic fields on this plan",
     "created": "Created",
+    "updated": "Updated",
     "detail": "Detail",
     "detailTitle": "Plan Detail",
     "addTitle": "Add Plan",
@@ -48,7 +54,28 @@
       "checklistCount": "Checklist",
       "testCasesCount": "Test Cases",
       "linkedBugs": "Linked Bugs",
-      "fromBug": "From Bug"
+      "fromBug": "From Bug",
+      "fromRequirement": "From requirement",
+      "noRequirement": "No requirement",
+      "testRuns": "Test records",
+      "noTestRecord": "No test record"
+    },
+    "gap": {
+      "no_requirement": "No requirement",
+      "no_test_case": "No test case",
+      "no_test_record": "No test record",
+      "no_pass": "No pass"
+    },
+    "closure": {
+      "title": "Closure",
+      "noRequirement": "No linked requirement: create the plan from a requirement first",
+      "recordVerify": "Record verification",
+      "markDone": "Mark done",
+      "result": "Result",
+      "passed": "Passed",
+      "failed": "Failed",
+      "note": "Note",
+      "notePlaceholder": "What was verified, evidence, gaps (saved to the test record)"
     }
   }
 }

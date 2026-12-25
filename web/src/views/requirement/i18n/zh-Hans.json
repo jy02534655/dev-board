@@ -1,0 +1,67 @@
+{
+  "requirement": {
+    "title": "需求",
+    "subtitle": "需求台账：先登记需求，再按需求制定计划；计划完成必须有测试用例与通过的测试记录",
+    "all": "全部",
+    "addTitle": "新增需求",
+    "empty": "当前项目还没有需求条目",
+    "emptyHint": "先登记需求，再按需求制定计划；也可以从资料页同步 docs/需求台账.md",
+    "searchPlaceholder": "搜索编号 / 标题 / 状态 / 验收编号 / 关联",
+    "allKinds": "全部类型",
+    "allGaps": "全部缺口",
+    "sortClosure": "按缺口优先",
+    "gap": {
+      "no_plan": "未承接",
+      "no_test_case": "缺测试用例",
+      "no_test_record": "缺测试记录",
+      "no_pass": "测试未通过",
+      "no_acceptance": "缺验收编号",
+      "done_without_pass": "完成未通过"
+    },
+    "derived": {
+      "all": "全部",
+      "unplanned": "未承接",
+      "planned": "已排期",
+      "in_progress": "进行中",
+      "partial": "部分完成",
+      "pending_test": "待测试",
+      "test_failed": "测试未通过",
+      "implemented": "已实现",
+      "archived": "已归档"
+    },
+    "kind": {
+      "requirement": "需求",
+      "pending": "待拍板",
+      "decision": "裁决",
+      "anomaly": "异常"
+    },
+    "meta": {
+      "plans": "计划",
+      "testCases": "测试用例",
+      "testRuns": "测试记录",
+      "acceptance": "验收",
+      "bugs": "Bug"
+    },
+    "nextAction": "下一步",
+    "createPlan": "制定计划",
+    "detailTitle": "需求详情",
+    "basis": "依据 / 事实",
+    "implNote": "人工口径备注",
+    "implNoteHint": "仅作说明；实现状态由关联计划与测试记录派生",
+    "plans": "承接计划",
+    "noPlans": "还没有承接计划：先按这条需求制定计划",
+    "testCaseCount": "用例",
+    "testRunCount": "测试",
+    "acceptances": "验收条目",
+    "noAcceptances": "还没有验收编号",
+    "bugs": "关联 Bug",
+    "noBugs": "没有关联 Bug",
+    "gaps": "闭环缺口",
+    "noGaps": "闭环已完整",
+    "goPlan": "查看计划",
+    "aiIntake": "AI 录入",
+    "editTitle": "编辑需求",
+    "created": "创建",
+    "updated": "更新"
+  }
+}

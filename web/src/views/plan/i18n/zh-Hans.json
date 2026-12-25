@@ -19,13 +19,18 @@
       "priority": "优先级",
       "priorityPlaceholder": "选择优先级",
       "summary": "概述",
-      "summaryPlaceholder": "一句话说明这个计划要做什么"
+      "summaryPlaceholder": "一句话说明这个计划要做什么",
+      "requirements": "关联需求",
+      "requirementsRequired": "新计划必须先关联至少 1 条需求",
+      "requirementsPlaceholder": "选择需求（先登记需求，再制定计划）",
+      "requirementsHint": "保存后会写回需求台账的「关联 bug/计划」列；计划完成前必须保持关联"
     },
     "filter": {
       "searchPlaceholder": "搜索编号 / 标题 / 分类 / 内容",
       "allCategories": "全部分类",
       "allStatuses": "全部状态",
-      "allPriorities": "全部优先级"
+      "allPriorities": "全部优先级",
+      "allGaps": "全部闭环缺口"
     },
     "acceptance": "验收标准",
     "dynamicFields": "动态配置字段",
@@ -33,6 +38,7 @@
     "addField": "添加字段",
     "noFields": "该计划暂无动态字段",
     "created": "创建时间",
+    "updated": "更新时间",
     "detail": "详情",
     "detailTitle": "计划详情",
     "addTitle": "新增计划",
@@ -48,7 +54,28 @@
       "checklistCount": "进度记录",
       "testCasesCount": "测试用例",
       "linkedBugs": "关联 Bug",
-      "fromBug": "由 Bug 转需求"
+      "fromBug": "由 Bug 转需求",
+      "fromRequirement": "来源需求",
+      "noRequirement": "未关联需求",
+      "testRuns": "测试记录",
+      "noTestRecord": "无测试记录"
+    },
+    "gap": {
+      "no_requirement": "未关联需求",
+      "no_test_case": "缺测试用例",
+      "no_test_record": "缺测试记录",
+      "no_pass": "测试未通过"
+    },
+    "closure": {
+      "title": "闭环状态",
+      "noRequirement": "未关联需求：先按需求制定计划",
+      "recordVerify": "记录验证",
+      "markDone": "标记完成",
+      "result": "结果",
+      "passed": "通过",
+      "failed": "未通过",
+      "note": "验证说明",
+      "notePlaceholder": "验了什么、依据、未覆盖项（会写入测试记录）"
     }
   }
 }

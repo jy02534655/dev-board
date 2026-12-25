@@ -1,0 +1,67 @@
+{
+  "requirement": {
+    "title": "Requirements",
+    "subtitle": "Requirement ledger: register the requirement first, then create plans from it; a plan can only be completed with test cases and a passing test record",
+    "all": "All",
+    "addTitle": "New Requirement",
+    "empty": "No requirement in this project yet",
+    "emptyHint": "Register a requirement first, then create a plan from it; you can also sync docs/需求台账.md from Library",
+    "searchPlaceholder": "Search id / title / status / acceptance / links",
+    "allKinds": "All kinds",
+    "allGaps": "All gaps",
+    "sortClosure": "Gaps first",
+    "gap": {
+      "no_plan": "No plan",
+      "no_test_case": "No test case",
+      "no_test_record": "No test record",
+      "no_pass": "No pass",
+      "no_acceptance": "No acceptance",
+      "done_without_pass": "Done without pass"
+    },
+    "derived": {
+      "all": "All",
+      "unplanned": "Unplanned",
+      "planned": "Planned",
+      "in_progress": "In progress",
+      "partial": "Partial",
+      "pending_test": "Pending test",
+      "test_failed": "Test failed",
+      "implemented": "Implemented",
+      "archived": "Archived"
+    },
+    "kind": {
+      "requirement": "Requirement",
+      "pending": "Pending decision",
+      "decision": "Decision",
+      "anomaly": "Anomaly"
+    },
+    "meta": {
+      "plans": "Plans",
+      "testCases": "Test cases",
+      "testRuns": "Test records",
+      "acceptance": "Acceptance",
+      "bugs": "Bugs"
+    },
+    "nextAction": "Next",
+    "createPlan": "Create plan",
+    "detailTitle": "Requirement detail",
+    "basis": "Basis / facts",
+    "implNote": "Manual note",
+    "implNoteHint": "Note only; implementation status is derived from linked plans and test records",
+    "plans": "Linked plans",
+    "noPlans": "No linked plan yet: create a plan from this requirement first",
+    "testCaseCount": "Cases",
+    "testRunCount": "Tests",
+    "acceptances": "Acceptance items",
+    "noAcceptances": "No acceptance id yet",
+    "bugs": "Linked bugs",
+    "noBugs": "No linked bug",
+    "gaps": "Closure gaps",
+    "noGaps": "Closure complete",
+    "goPlan": "View plan",
+    "aiIntake": "AI intake",
+    "editTitle": "Edit requirement",
+    "created": "Created",
+    "updated": "Updated"
+  }
+}

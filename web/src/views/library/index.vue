@@ -1,4 +1,4 @@
-<!-- index.vue — 资料库（文档库 / 验收清单 / 需求台账） -->
+<!-- index.vue — 资料库（文档库 / 验收清单；需求台账已独立为 /requirements） -->
 <template>
   <div class="page-view">
     <div class="page-section">
@@ -10,6 +10,10 @@
         </div>
       </div>
       <div class="lib-hint">{{ $t('lib.syncHint') }}</div>
+      <div class="lib-hint">
+        {{ $t('lib.requirementMoved') }}
+        <router-link :to="{ name: 'requirements' }">{{ $t('nav.requirements') }}</router-link>
+      </div>
 
       <el-tabs v-model="tab" class="lib-tabs" @tab-change="onTabChange">
         <!-- ── 文档库 ── -->
@@ -34,22 +38,25 @@
 
           <div v-loading="docState.loading">
             <BrandEmpty v-if="!docState.list.length && !docState.loading" :text="$t('lib.title')" :hint="$t('lib.emptyDoc')" />
-            <div v-else class="lib-list">
-              <div v-for="d in docState.list" :key="d.id" class="lib-row" @click="openDoc(d)">
-                <div class="lib-row__main">
-                  <div class="lib-row__title-row">
-                    <span class="lib-row__title">{{ d.title }}</span>
-                    <CopyId :text="d.path" :label="$t('common.copyPath')" />
-                  </div>
-                  <div class="lib-row__meta mono">{{ d.path }}</div>
-                  <div class="lib-row__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
-                </div>
-                <div class="lib-row__side">
+            <div v-else class="card-grid">
+              <el-card
+                v-for="d in docState.list"
+                :key="d.id"
+                shadow="hover"
+                class="lib-card"
+                @click="openDoc(d)"
+              >
+                <div class="lib-card__header">
                   <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
-                  <span class="lib-row__size">{{ formatSize(d.size) }}</span>
+                  <span class="lib-card__size">{{ formatSize(d.size) }}</span>
+                </div>
+                <div class="lib-card__title" :title="d.title">{{ d.title }}</div>
+                <div class="lib-card__path mono">{{ d.path }}</div>
+                <div class="lib-card__footer">
+                  <div class="lib-card__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
                   <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
                 </div>
-              </div>
+              </el-card>
             </div>
           </div>
           <div v-if="docState.total > 0" class="pager">
@@ -88,21 +95,27 @@
 
           <div v-loading="accState.loading">
             <BrandEmpty v-if="!accState.list.length && !accState.loading" :text="$t('lib.tabs.acceptance')" :hint="$t('lib.emptyAcc')" />
-            <div v-else class="lib-list">
-              <div v-for="a in accState.list" :key="a.key" class="lib-row lib-row--col" @click="detailRef.show('acceptance', a)">
-                <div class="lib-row__top">
-                  <span class="lib-id mono">{{ a.id }}<CopyId :text="a.id" /></span>
+            <div v-else class="card-grid">
+              <el-card
+                v-for="a in accState.list"
+                :key="a.key"
+                shadow="hover"
+                class="lib-card lib-card--col"
+                @click="detailRef.show('acceptance', a)"
+              >
+                <div class="lib-card__top">
+                  <span class="lib-card__id mono">{{ a.id }}<CopyId :text="a.id" /></span>
                   <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
-                  <span class="lib-section">{{ a.section }}</span>
+                  <span class="lib-card__section">{{ a.section }}</span>
                   <el-tag v-if="a.test_file" size="small" type="success" effect="plain">{{ $t('lib.hasTest') }}</el-tag>
                 </div>
-                <div class="lib-must">{{ a.must || a.forbid }}</div>
-                <div v-if="a.forbid && a.must" class="lib-sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
-                <div class="lib-row__time">{{ timeText(a.created_at, a.updated_at) }}</div>
-                <div class="lib-row__actions">
+                <div class="lib-card__must">{{ a.must || a.forbid }}</div>
+                <div v-if="a.forbid && a.must" class="lib-card__sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
+                <div class="lib-card__footer">
+                  <div class="lib-card__time">{{ timeText(a.created_at, a.updated_at) }}</div>
                   <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
                 </div>
-              </div>
+              </el-card>
             </div>
           </div>
           <div v-if="accState.total > 0" class="pager">
@@ -119,81 +132,6 @@
           </div>
         </el-tab-pane>
 
-        <!-- ── 需求台账 ── -->
-        <el-tab-pane :label="tabLabel('requirement')" name="requirement">
-          <div class="filter-bar">
-            <el-input
-              v-model="reqState.q"
-              clearable
-              class="filter-bar__search"
-              :placeholder="$t('lib.filter.reqSearch')"
-              @keyup.enter="searchReq"
-              @clear="searchReq"
-            >
-              <template #prefix><el-icon><Search /></el-icon></template>
-            </el-input>
-            <el-select v-model="reqState.kind" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('lib.filter.allKinds')" @change="searchReq">
-              <el-option v-for="k in kinds" :key="k" :label="$t('lib.kind.' + k)" :value="k" />
-            </el-select>
-            <el-button type="primary" @click="searchReq">{{ $t('common.search') }}</el-button>
-            <el-button @click="resetReq">{{ $t('common.reset') }}</el-button>
-            <el-button @click="aiIntakeRef?.show()">
-              <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
-            </el-button>
-          </div>
-
-          <div v-loading="reqState.loading">
-            <BrandEmpty v-if="!reqState.list.length && !reqState.loading" :text="$t('lib.tabs.requirement')" :hint="$t('lib.emptyReq')" />
-            <div v-else class="lib-list">
-              <div v-for="r in reqState.list" :key="r.key" class="lib-row lib-row--col" @click="detailRef.show('requirement', r)">
-                <div class="lib-row__top">
-                  <span class="lib-id mono">{{ r.id }}<CopyId :text="r.id" /></span>
-                  <el-tag size="small" type="primary" effect="plain">{{ $t('lib.kind.' + r.kind) }}</el-tag>
-                  <el-tag v-if="r.status" size="small" :type="statusTagType(r)" effect="plain">{{ r.status }}</el-tag>
-                  <span class="lib-section">{{ r.category }}</span>
-                </div>
-                <div class="lib-must">{{ r.title }}</div>
-                <div v-if="r.impl_status" class="lib-sub">{{ r.impl_status }}</div>
-                <div class="lib-row__time">{{ timeText(r.created_at, r.updated_at) }}</div>
-                <div class="lib-row__actions">
-                  <el-button size="small" link type="primary" @click.stop="editRef.show('requirement', r)">{{ $t('common.edit') }}</el-button>
-                  <el-tag
-                    v-if="(r.status === '已完成' || r.status === '已归档' || r.archived) && r.verified_at"
-                    size="small"
-                    type="success"
-                    effect="dark"
-                  >{{ $t('lib.reqVerified') }}</el-tag>
-                  <el-button
-                    v-if="(r.status === '已完成' || r.status === '已归档' || r.archived) && !r.verified_at"
-                    size="small"
-                    link
-                    type="success"
-                    @click.stop="onReqCheck(r)"
-                  >{{ $t('lib.reqCheckAction') }}</el-button>
-                  <el-button
-                    size="small"
-                    link
-                    :type="r.archived ? 'warning' : 'info'"
-                    @click.stop="onReqArchive(r)"
-                  >{{ r.archived ? $t('lib.reqUnarchive') : $t('lib.reqArchive') }}</el-button>
-                  <el-button size="small" link type="danger" @click.stop="onReqRemove(r)">{{ $t('common.delete') }}</el-button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div v-if="reqState.total > 0" class="pager">
-            <el-pagination
-              v-model:current-page="reqState.page"
-              v-model:page-size="reqState.limit"
-              :total="reqState.total"
-              :page-sizes="[10, 20, 40, 60]"
-              layout="total, sizes, prev, pager, next"
-              background
-              @current-change="loadReq"
-              @size-change="onReqSize"
-            />
-          </div>
-        </el-tab-pane>
       </el-tabs>
     </div>
 
@@ -212,7 +150,7 @@ import { useProjectStore } from '@/composition/projectStore';
 import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
-  getRequirementList, syncLibrary, createRequirement, setRequirementArchived, checkRequirement, removeRequirement,
+  getRequirementList, syncLibrary, createRequirement, checkRequirement, removeRequirement,
 } from '@/api/library';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import LibraryDetail from './detail.vue';
@@ -226,7 +164,7 @@ const route = useRoute();
 const router = useRouter();
 const { currentProjectId } = useProjectStore();
 
-const tabs = ['docs', 'acceptance', 'requirement'];
+const tabs = ['docs', 'acceptance'];
 const tab = ref(tabs.includes(route.query.tab) ? route.query.tab : 'docs');
 const kinds = ['requirement', 'pending', 'decision', 'anomaly'];
 
@@ -244,7 +182,7 @@ const syncing = ref(false);
 
 const tabLabel = (name) => {
   const base = t(`lib.tabs.${name}`);
-  const total = { docs: docState.total, acceptance: accState.total, requirement: reqState.total }[name];
+  const total = { docs: docState.total, acceptance: accState.total }[name];
   return total === null ? base : `${base}（${total}）`;
 };
 
@@ -327,12 +265,12 @@ const searchReq = () => { reqState.page = 1; loadReq(); };
 const resetReq = () => { reqState.q = ''; reqState.kind = ''; searchReq(); };
 const onReqSize = (size) => { reqState.limit = size; reqState.page = 1; loadReq(); };
 
-const loaders = { docs: loadDocs, acceptance: loadAcc, requirement: loadReq };
+const loaders = { docs: loadDocs, acceptance: loadAcc };
 
 const onTabChange = (name) => { loaders[name]?.(); };
 
 const statusTagType = (r) => {
-  if (r.kind === 'pending') return r.title.includes('已定') || r.impl_status.includes('已定') ? 'success' : 'warning';
+  if (r.kind === 'pending') return r.title.includes('已定') || (r.impl_status || '').includes('已定') ? 'success' : 'warning';
   return r.status.startsWith('有效') ? 'success' : 'info';
 };
 
@@ -374,11 +312,6 @@ const onReqAiExtracted = async ({ data }) => {
 const onReqCheck = async (r) => {
   await checkRequirement(r.key, currentProjectId.value);
   ElMessage.success(t('lib.reqVerifiedDone'));
-  loadReq();
-};
-const onReqArchive = async (r) => {
-  await setRequirementArchived(r.key, !r.archived, currentProjectId.value);
-  ElMessage.success(t('message.saveSuccess'));
   loadReq();
 };
 const onReqRemove = (r) => {
@@ -426,7 +359,7 @@ watch(() => route.query, (q) => {
   if (!q) return;
   if (q.tab && tabs.includes(q.tab)) {
     tab.value = q.tab;
-    const st = { docs: docState, acceptance: accState, requirement: reqState }[q.tab];
+    const st = { docs: docState, acceptance: accState }[q.tab];
     if (q.q !== undefined) st.q = String(q.q || '');
     st.page = 1;
     loaders[q.tab]?.();
@@ -442,7 +375,7 @@ watch(currentProjectId, (pid) => {
 
 onMounted(() => {
   if (route.query.q !== undefined) {
-    const st = { docs: docState, acceptance: accState, requirement: reqState }[tab.value];
+    const st = { docs: docState, acceptance: accState }[tab.value];
     st.q = String(route.query.q || '');
     loaders[tab.value]?.();
   }
@@ -452,7 +385,6 @@ onMounted(() => {
 <style scoped>
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.lib-row__actions { display: flex; justify-content: flex-end; margin-top: 2px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;
