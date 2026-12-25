@@ -81,7 +81,7 @@
                   <el-icon class="check-item__icon"><CircleCheck /></el-icon>
                   <span v-if="item.date" class="check-item__date">{{ item.date }}</span>
                   <span v-if="item.section" class="check-item__section">{{ item.section }}</span>
-                  <span class="check-item__action">{{ item.action || item.title || item.text }}</span>
+                  <span class="check-item__action">{{ item.action || item.title || item.text || item.item }}</span>
                 </div>
                 <div v-if="item.files" class="check-item__line mono">{{ item.files }}</div>
                 <div v-if="item.note" class="check-item__line">{{ item.note }}</div>
@@ -510,6 +510,16 @@ defineExpose({ showDialogByData: showDialogByDataExternal, hideDialog });
 .detail-block { margin-top: 10px; }
 .detail-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .detail-block__text { font-size: 13px; color: var(--text-primary); line-height: 1.7; white-space: pre-wrap; word-break: break-word; background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px; }
+.closure-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.closure-stat { font-size: 12px; color: var(--text-secondary); }
+.closure-warn { font-size: 12px; color: var(--warning, #e6a23c); }
+.closure-hint { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--warning, #e6a23c); background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 6px 10px; margin-top: 8px; line-height: 1.6; }
+.closure-actions { display: flex; gap: 8px; margin-top: 8px; }
+.run-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.run-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer; padding: 3px 6px; border-radius: var(--radius-sm); }
+.run-row:hover { background: var(--bg-secondary); }
+.run-time { color: var(--text-tertiary); }
+.run-link { margin-left: auto; color: var(--primary); }
 .plan-tabs { margin-top: 14px; }
 .plan-tabs :deep(.el-tabs__content) { padding-right: 4px; }
 .check-list { display: flex; flex-direction: column; gap: 8px; }
