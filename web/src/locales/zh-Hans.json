@@ -95,7 +95,12 @@
       "priority": "优先级",
       "status": "状态",
       "summary": "概述",
-      "acceptance": "验收标准"
+      "acceptance": "验收标准",
+      "id": "编号",
+      "kind": "类型",
+      "code_location": "代码位置",
+      "env": "环境",
+      "requirement_ids": "关联需求"
     },
     "configTitle": "AI 接入配置",
     "configHint": "支持配置多个模型并切换；未配置时回退到服务端环境变量（DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL）。",
@@ -122,7 +127,21 @@
     "formRequired": "名称与模型 ID 必填",
     "removeConfirm": "确认删除模型「{name}」？",
     "switched": "已切换到 {name}",
-    "updateCollecting": "AI 正在收集信息…"
+    "updateCollecting": "AI 正在收集信息…",
+    "thinkingNow": "AI 正在思考…",
+    "stop": "停止",
+    "retry": "重试",
+    "requestFailed": "AI 请求失败",
+    "stopped": "已停止本次生成。",
+    "modelSwitchFailed": "模型切换失败，请重试",
+    "inputHint": "Enter 发送，Shift+Enter 换行",
+    "draftHint": "把问题或需求描述发给 AI，草稿会实时出现在这里，可随时编辑。",
+    "missing": "缺失",
+    "missingFields": "还缺必填字段：{fields}",
+    "manualEdited": "已手动修改，AI 不会覆盖",
+    "customInput": "选择或直接输入",
+    "forceReady": "就用这些信息生成",
+    "forceReadyPrompt": "（用户要求：就用当前已提供的信息直接生成完整结构化结果，不要再追问）"
   },
   "file": {
     "syntaxOk": "语法正确"

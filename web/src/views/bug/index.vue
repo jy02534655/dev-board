@@ -168,7 +168,7 @@
 
     <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" @deleted="onDeleted" />
-    <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" @extracted="onAiExtracted" />
+    <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" :apply-fn="applyAiBug" />
 
     <el-image-viewer
       v-if="viewer.visible"
@@ -307,9 +307,8 @@ const aiIntakeRef = ref(null);
 const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
 const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
 
-// AI 快速录入：把 AI 提取的结构化字段直接建成 Bug
-const onAiExtracted = async ({ data }) => {
-  if (!data) return;
+// AI 快速录入：把 AI 提取的结构化字段直接建成 Bug（作为 applyFn 交给 AiIntake，失败时弹窗保留草稿）
+const applyAiBug = async (data) => {
   await addBug({
     project_id: currentProjectId.value,
     title: data.title || '(未命名问题)',
@@ -319,6 +318,8 @@ const onAiExtracted = async ({ data }) => {
     steps: data.steps || '',
     expected: data.expected || '',
     actual: data.actual || '',
+    code_location: data.code_location || '',
+    env: data.env || '',
     status: 'open',
   });
   ElMessage.success(t('message.saveSuccess'));

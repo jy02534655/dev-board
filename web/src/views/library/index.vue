@@ -153,7 +153,7 @@
 
     <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
-    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" @extracted="onReqAiExtracted" />
+    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
 </template>
 
@@ -313,17 +313,15 @@ const onDetailEditReq = (req) => {
   editRef.value?.show('requirement', req);
 };
 
-// AI 快速录入需求
-const onReqAiExtracted = async ({ data }) => {
-  if (!data) return;
+// AI 快速录入需求（资料库页）：失败时弹窗保留草稿
+const applyAiRequirement = async (data) => {
   await createRequirement({
     project_id: currentProjectId.value,
-    id: data.id || undefined,
+    id: data.id,
     kind: data.kind || 'requirement',
     title: data.title || '(未命名需求)',
     category: data.category || '',
     basis: data.basis || '',
-    impl_status: data.impl_status || '',
     related: data.related || '',
   });
   ElMessage.success(t('message.saveSuccess'));

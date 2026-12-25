@@ -225,6 +225,8 @@ export function updateProject(id, body) {
 export function deleteProject(id) {
   const existing = regGet('SELECT * FROM project WHERE id = ?', [id]);
   if (!existing) return { errors: [{ field: 'id', message: '项目不存在' }] };
+  clearRunLockTimer(id);
+  try { fs.rmSync(path.join(projectDataDir(existing.path), 'runs.lock'), { force: true }); } catch { /* ignore */ }
   regRun('DELETE FROM project WHERE id = ?', [id]);
   closeProjectDbs(id);
   runSlots.delete(id);
@@ -1160,6 +1162,43 @@ function runSlot(projectId) {
   return slot;
 }
 
+// 运行锁（跨实例保护）：项目有在执行/排队的运行时，写入 <project>/.dev-board/runs.lock（PID + 心跳）。
+// 其他实例启动时的 reconcileRunningRuns 看到存活 PID 且心跳新鲜就跳过该项目，
+// 避免把别的实例的在途运行误标为「服务重启中断」。
+const runLockHeartbeats = new Map(); // projectId -> timer
+const RUN_LOCK_HEARTBEAT_MS = 30_000;
+const RUN_LOCK_STALE_MS = 10 * 60_000;
+const runLockPathOf = (entry) => path.join(entry.dir, 'runs.lock');
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+function acquireRunLock(entry) {
+  try {
+    fs.mkdirSync(entry.dir, { recursive: true });
+    fs.writeFileSync(runLockPathOf(entry), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), 'utf-8');
+  } catch { /* 锁写失败不阻塞执行 */ }
+  if (!runLockHeartbeats.has(entry.project.id)) {
+    const timer = setInterval(() => acquireRunLock(entry), RUN_LOCK_HEARTBEAT_MS);
+    if (timer.unref) timer.unref();
+    runLockHeartbeats.set(entry.project.id, timer);
+  }
+}
+function clearRunLockTimer(projectId) {
+  const timer = runLockHeartbeats.get(projectId);
+  if (timer) { clearInterval(timer); runLockHeartbeats.delete(projectId); }
+}
+function releaseRunLock(entry) {
+  clearRunLockTimer(entry.project.id);
+  try { fs.rmSync(runLockPathOf(entry), { force: true }); } catch { /* ignore */ }
+}
+function runLockHeldByLiveInstance(entry) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(runLockPathOf(entry), 'utf-8'));
+    return !!raw?.pid && raw.pid !== process.pid && pidAlive(raw.pid)
+      && (Date.now() - new Date(raw.at).getTime()) < RUN_LOCK_STALE_MS;
+  } catch { return false; }
+}
+
 function busyRuns(entry, scriptId = null) {
   // retrying 也属于持有串行锁的活跃执行，必须纳入同脚本去重与互斥判断
   const where = ['project_id = ?', "status IN ('running', 'queued', 'retrying')"];
@@ -1294,6 +1333,7 @@ function startJob(job, { retained = false } = {}) {
     closeRunQuiet(entry, runId, { status: 'error', exitCode: null, output: `${cmdHeader}\n启动失败：${err.message}`, durationMs: Date.now() - startedAtMs, logPath });
     closeLog();
     slot.active = Math.max(0, slot.active - 1);
+    if (slot.active === 0 && slot.queue.length === 0) releaseRunLock(entry);
     pumpQueue(projectId);
     return;
   }
@@ -1367,6 +1407,7 @@ function startJob(job, { retained = false } = {}) {
     const finalRow = pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [runId]) || { ...runRow, status, exit_code: exitCode, duration_ms: durationMs };
     sendRunNotify(entry, script, finalRow, summary, output);
     slot.active = Math.max(0, slot.active - 1);
+    if (slot.active === 0 && slot.queue.length === 0) releaseRunLock(entry);
     pumpQueue(projectId);
   };
 
@@ -1501,6 +1542,8 @@ export function runScript(scriptId, options = {}) {
   const triggerSource = options.trigger_source || 'manual';
   const retryPolicy = parseJson(script.retry_policy, {});
   const maxAttempts = Math.min(5, Math.max(1, Number(retryPolicy.max_attempts) || 1));
+  // 运行锁：标记本项目有实例在执行/排队，防止其他实例启动时 reconcile 误清在途运行
+  acquireRunLock(entry);
   const run = createTestRun(entry, {
     scriptId, bugId, planId, kind: 'script', status: queued ? 'queued' : 'running', scriptSnapshot: storedSnapshot,
     triggerSource, triggerActor: options.trigger_actor || '', attempt: 1, maxAttempts,
@@ -1543,6 +1586,8 @@ export function reconcileRunningRuns() {
   runSlots.clear();
   for (const entry of listProjectDbs()) {
     try {
+      // 运行锁保护：另一个存活实例正在该项目执行/排队时，不要清它的在途运行
+      if (runLockHeldByLiveInstance(entry)) continue;
       pRun(entry,
         "UPDATE test_run SET status = 'error', finished_at = ?, output = COALESCE(output, '') || '\n[服务重启，执行/排队/重试中断]' WHERE status IN ('running', 'queued', 'retrying')",
         [now()]);

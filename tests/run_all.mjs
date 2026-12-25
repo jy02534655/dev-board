@@ -1,14 +1,37 @@
 // tests/run_all.mjs — npm test 编排：临时端口起服务 → REST 回归 → 门禁回归 → 执行闭环冒烟 → UI 冒烟（可选）
 import { spawn } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
+import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const PORT = process.env.DEVBOARD_TEST_PORT || 5199;
+// 选一个真正空闲的端口：上一次异常退出留下的监听会让固定端口 EADDRINUSE
+const pickFreePort = async (start) => {
+  for (let p = start; p < start + 20; p++) {
+    const free = await new Promise((res) => {
+      const s = net.createServer();
+      s.once('error', () => res(false));
+      s.once('listening', () => s.close(() => res(true)));
+      s.listen(p, '127.0.0.1');
+    });
+    if (free) return p;
+  }
+  throw new Error('找不到空闲测试端口');
+};
+const PORT = Number(process.env.DEVBOARD_TEST_PORT) || await pickFreePort(5199);
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const TMP = path.join(__dirname, '.tmp-test-data');
+
+// Windows 下只 kill 直接子进程可能留下孙进程占端口，按进程树强杀
+const stopServer = (proc) => {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { windowsHide: true });
+    else proc.kill('SIGTERM');
+  } catch { /* 已退出 */ }
+};
 
 let failures = 0;
 const runStep = (name, cmd, args, env = {}) => {
@@ -34,7 +57,7 @@ for (let i = 0; i < 60; i++) {
   } catch { /* 未就绪 */ }
   await sleep(250);
 }
-if (!serverUp) { console.error('服务启动失败'); server.kill(); process.exit(1); }
+if (!serverUp) { console.error('服务启动失败'); stopServer(server); process.exit(1); }
 console.log('服务就绪');
 
 try {
@@ -59,18 +82,22 @@ try {
   // 4.3 新项目 AGENTS.md 约束托管块回归
   await runStep('约束托管块冒烟', process.execPath, ['tests/constraints_smoke.mjs']);
 
+  // 4.4 AI 抽取意图分流与 JSON 容错（stub fetch，不访问真实模型）
+  await runStep('AI 抽取冒烟', process.execPath, ['tests/ai_extract_smoke.mjs']);
+
   // 5. MCP 冒烟（协议 + run_script 开关验证，复用主服务建临时项目）
   await runStep('MCP 冒烟', process.execPath, ['tests/mcp_smoke.mjs'], { DEVBOARD_TEST_PORT: String(PORT) });
 
   // 6. UI 冒烟（Playwright，浏览器缺失或未构建时跳过不失败）
   const distExists = await import('node:fs/promises').then((fs) => fs.access(path.join(ROOT, 'web', 'dist')).then(() => true).catch(() => false));
   if (process.env.RUN_UI !== '0' && distExists) {
-    await runStep('UI 冒烟（Playwright）', process.execPath, ['tests/ui_smoke.mjs']);
+    // 预览服务通过 DEVBOARD_API_TARGET 把 /api 代理到本次临时后端，数据断言才真正生效
+    await runStep('UI 冒烟（Playwright）', process.execPath, ['tests/ui_smoke.mjs'], { DEVBOARD_API_TARGET: `http://127.0.0.1:${PORT}` });
   } else {
     console.log('\n=== UI 冒烟跳过（未构建或 RUN_UI=0）===');
   }
 } finally {
-  server.kill();
+  stopServer(server);
 }
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `FAILED: ${failures} 步`}`);

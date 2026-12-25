@@ -7,6 +7,7 @@ server/data/backup/
 *.log
 .DS_Store
 Thumbs.db
+*.lnk
 __pycache__/
 *.pyc
 # 项目自身本地数据（计划/Bug/需求/验收等，不进 git）

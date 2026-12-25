@@ -3,7 +3,9 @@
 import json, os, shutil, time, urllib.request, urllib.error, tempfile
 
 BASE = os.environ.get('DEVBOARD_BASE', 'http://127.0.0.1:5183/api')
-TMP = os.environ.get('DEVBOARD_TMP', os.path.join(tempfile.gettempdir(), 'dev-board-gate'))
+# 每次跑用独立目录：避免上一次异常中断留下的「已登记项目」让本轮创建失败
+_TMP_BASE = os.environ.get('DEVBOARD_TMP', os.path.join(tempfile.gettempdir(), 'dev-board-gate'))
+TMP = '%s-%d' % (_TMP_BASE, int(time.time()))
 
 
 def call(method, path, body=None):
@@ -46,8 +48,15 @@ if os.path.isdir(TMP):
 os.makedirs(TMP, exist_ok=True)
 
 st, r = call('POST', '/projects', {'name': '运行互斥回归', 'path': TMP})
-check('创建临时项目', st == 200 and r.get('success'), r)
-pid = r['data']['id']
+if st == 200 and r.get('success'):
+    pid = r['data']['id']
+else:
+    # 目录被历史项目占用时复用那一条，保证回归可重跑
+    _st, _list = call('GET', '/projects')
+    hit = next((p for p in ((_list or {}).get('data') or []) if os.path.normcase(p.get('path', '')) == os.path.normcase(TMP)), None)
+    pid = hit['id'] if hit else None
+    r = r if pid else r
+check('创建临时项目', bool(pid), r)
 
 LONG = 'node -e "setTimeout(()=>console.log(\'gate-long done\'),5000)"'
 QUICK = 'node -e "console.log(\'quick done\')"'

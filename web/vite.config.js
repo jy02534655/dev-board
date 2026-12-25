@@ -18,4 +18,15 @@ export default defineConfig({
       },
     },
   },
+  // vite preview（UI 冒烟用）同样需要 /api 代理；目标可用 DEVBOARD_API_TARGET 覆盖到临时测试端口
+  preview: {
+    host: '127.0.0.1',
+    port: 4173,
+    proxy: {
+      '/api': {
+        target: process.env.DEVBOARD_API_TARGET || 'http://localhost:5180',
+        changeOrigin: true,
+      },
+    },
+  },
 });

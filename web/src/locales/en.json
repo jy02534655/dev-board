@@ -95,7 +95,12 @@
       "priority": "Priority",
       "status": "Status",
       "summary": "Summary",
-      "acceptance": "Acceptance"
+      "acceptance": "Acceptance",
+      "id": "ID",
+      "kind": "Kind",
+      "code_location": "Code location",
+      "env": "Environment",
+      "requirement_ids": "Requirements"
     },
     "configTitle": "AI Connection",
     "configHint": "Configure multiple models and switch between them; falls back to server env vars (DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL) when unset.",
@@ -122,7 +127,21 @@
     "formRequired": "Name and model ID are required",
     "removeConfirm": "Remove model \"{name}\"?",
     "switched": "Switched to {name}",
-    "updateCollecting": "AI is collecting information..."
+    "updateCollecting": "AI is collecting information...",
+    "thinkingNow": "AI is thinking...",
+    "stop": "Stop",
+    "retry": "Retry",
+    "requestFailed": "AI request failed",
+    "stopped": "Generation stopped.",
+    "modelSwitchFailed": "Model switch failed, please retry",
+    "inputHint": "Enter to send, Shift+Enter for newline",
+    "draftHint": "Send the problem or requirement to AI; the draft appears here in real time and stays editable.",
+    "missing": "missing",
+    "missingFields": "Missing required fields: {fields}",
+    "manualEdited": "Edited manually; AI will not overwrite",
+    "customInput": "Pick or type a custom value",
+    "forceReady": "Generate with what I have",
+    "forceReadyPrompt": "(User request: generate the complete structured result from the information already provided; do not ask more questions)"
   },
   "file": {
     "syntaxOk": "Syntax OK"

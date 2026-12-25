@@ -136,7 +136,7 @@
 
     <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="onDataChanged" @deleted="onDeleted" />
-    <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" @extracted="onAiExtracted" />
+    <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" :apply-fn="applyAiPlan" />
   </div>
 </template>
 
@@ -267,12 +267,11 @@ const openDetail = async (row) => {
   } catch { /* 错误已由 request 层提示 */ }
 };
 
-// AI 快速录入计划：自由文本 → 结构化字段 → 直接创建计划
-const onAiExtracted = async ({ data }) => {
-  if (!data) return;
+// AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿
+const applyAiPlan = async (data) => {
   if (!Array.isArray(data.requirement_ids) || !data.requirement_ids.length) {
     ElMessage.warning(t('plan.fields.requirementsRequired'));
-    return;
+    throw { field: 'requirement_ids', errors: [{ field: 'requirement_ids', message: t('plan.fields.requirementsRequired') }] };
   }
   await addPlan({
     project_id: currentProjectId.value,
@@ -280,7 +279,7 @@ const onAiExtracted = async ({ data }) => {
     category: data.category || '',
     priority: data.priority || '',
     status: data.status || 'planning',
-    requirement_ids: data.requirement_ids || [],
+    requirement_ids: data.requirement_ids,
     config: {
       summary: data.summary || '',
       acceptance: data.acceptance || '',

@@ -35,7 +35,7 @@ function buildQuery(params) {
   return s ? `?${s}` : '';
 }
 
-async function doRequest({ url, method, params, body, timeout = 60000 }) {
+async function doRequest({ url, method, params, body, timeout = 60000, signal }) {
   const opts = { method, headers: {} };
   const token = getAuthToken();
   if (token) opts.headers.Authorization = `Bearer ${token}`;
@@ -50,8 +50,12 @@ async function doRequest({ url, method, params, body, timeout = 60000 }) {
   }
   let res;
   try {
-    res = await fetch(fullUrl, { ...opts, signal: AbortSignal.timeout(timeout) });
+    res = await fetch(fullUrl, { ...opts, signal: signal || AbortSignal.timeout(timeout) });
   } catch (e) {
+    if (e.name === 'AbortError' && signal?.aborted) {
+      // 调用方主动取消：静默 reject，不弹全局错误提示
+      return Promise.reject({ message: 'aborted', aborted: true, cause: e });
+    }
     if (e.name === 'TimeoutError' || e.name === 'AbortError') {
       ElMessage({ type: 'error', message: t('message.timeout') });
       return Promise.reject({ message: t('message.timeout'), cause: e });

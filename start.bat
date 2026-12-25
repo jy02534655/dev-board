@@ -12,7 +12,16 @@ echo.
 
 where node >nul 2>nul
 if errorlevel 1 (
-  echo [错误] 未找到 node，请先安装 Node.js 18 或更高版本
+  echo [错误] 未找到 node，请先安装 Node.js 22 或更高版本
+  pause
+  exit /b 1
+)
+
+rem 数据层使用 node:sqlite，需要 Node.js 22.5+（主版本 22 或更高）
+for /f "delims=" %%v in ('node -p "process.versions.node.split('.')[0]"') do set "NODE_MAJOR=%%v"
+if %NODE_MAJOR% LSS 22 (
+  echo [错误] 当前 Node.js 主版本为 %NODE_MAJOR%，dev-board 需要 Node.js 22 或更高（数据层 node:sqlite）
+  echo        请运行: nvm use 22.23.1   （或安装 Node.js 22+）后重新执行 start.bat
   pause
   exit /b 1
 )

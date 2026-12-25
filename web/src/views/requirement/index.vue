@@ -154,7 +154,7 @@
       @createPlan="createPlan"
     />
     <LibraryEdit ref="editRef" @submitSuccess="onEdited" />
-    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" @extracted="onAiExtracted" />
+    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
 </template>
 
@@ -338,16 +338,15 @@ const onRemove = (r) => {
     }).catch(() => {});
 };
 
-const onAiExtracted = async ({ data }) => {
-  if (!data) return;
+// AI 快速录入需求：编号必填（AI 参考现有编号风格草拟，可编辑），失败时弹窗保留草稿
+const applyAiRequirement = async (data) => {
   await addRequirement({
     project_id: currentProjectId.value,
-    id: data.id || undefined,
+    id: data.id,
     kind: data.kind || 'requirement',
     title: data.title || '(未命名需求)',
     category: data.category || '',
     basis: data.basis || '',
-    impl_status: data.impl_status || '',
     related: data.related || '',
   });
   ElMessage.success(t('message.saveSuccess'));
