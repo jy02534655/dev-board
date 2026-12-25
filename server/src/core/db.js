@@ -444,6 +444,7 @@ function migrateTestRun(db) {
           exit_code   INTEGER,
           output      TEXT NOT NULL DEFAULT '',
           script_snapshot TEXT NOT NULL DEFAULT '{}',
+          session_id TEXT NOT NULL DEFAULT '',
           started_at  TEXT NOT NULL,
           finished_at TEXT,
           client_request_id TEXT
@@ -466,6 +467,9 @@ function migrateTestRun(db) {
   }
   if (!afterCols.includes('script_snapshot')) {
     db.exec("ALTER TABLE test_run ADD COLUMN script_snapshot TEXT NOT NULL DEFAULT '{}'");
+  }
+  if (!afterCols.includes('session_id')) {
+    db.exec("ALTER TABLE test_run ADD COLUMN session_id TEXT NOT NULL DEFAULT ''");
   }
 }
 
