@@ -51,7 +51,6 @@
             shadow="hover"
             class="bug-card"
             :class="{ 'bug-card--focus': row.focus }"
-            @click="openDetail(row)"
           >
             <div class="bug-card__header">
               <span class="bug-card__id mono">{{ row.id }}</span>
@@ -442,7 +441,7 @@ const formatDateTime = (iso) => {
 .filter-bar__search { width: 340px; }
 .filter-bar__select { width: 170px; }
 .filter-bar__select--sm { width: 140px; }
-.bug-card { cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s; }
+.bug-card { transition: box-shadow 0.15s, border-color 0.15s; }
 .bug-card:hover { box-shadow: var(--shadow-md); }
 .bug-card--focus { border-left: 3px solid var(--danger); }
 .bug-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

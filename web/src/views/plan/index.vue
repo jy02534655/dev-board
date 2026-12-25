@@ -53,7 +53,6 @@
             shadow="hover"
             class="plan-card"
             :class="{ 'plan-card--highlight': highlightId && row.id === highlightId }"
-            @click="openDetail(row)"
           >
             <div class="plan-card__header">
               <span class="plan-card__id mono">{{ row.id }}</span>
@@ -389,7 +388,7 @@ const formatDateTime = (iso) => {
 .filter-bar__search { width: 340px; }
 .filter-bar__select { width: 170px; }
 .filter-bar__select--sm { width: 140px; }
-.plan-card { cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s; }
+.plan-card { transition: box-shadow 0.15s, border-color 0.15s; }
 .plan-card:hover { box-shadow: var(--shadow-md); }
 .plan-card--highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light, rgba(64, 158, 255, 0.25)); }
 .plan-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

@@ -75,7 +75,6 @@
             :key="r.key"
             shadow="hover"
             class="req-card"
-            @click="openDetail(r)"
           >
             <div class="req-card__header">
               <span class="req-card__id mono">{{ r.id }}</span>
@@ -108,6 +107,7 @@
                 <span v-if="r.updated_at && r.updated_at !== r.created_at"> · {{ $t('requirement.updated') }} {{ formatDateTime(r.updated_at) }}</span>
               </div>
               <div class="req-card__actions" @click.stop>
+                <el-button size="small" link type="primary" @click="openDetail(r)">{{ $t('requirement.detail') }}</el-button>
                 <el-button v-if="r.kind === 'requirement'" size="small" link type="primary" @click="createPlan(r)">{{ $t('requirement.createPlan') }}</el-button>
                 <el-button size="small" link type="primary" @click="openEdit(r)">{{ $t('common.edit') }}</el-button>
                 <el-button size="small" link type="danger" @click="onRemove(r)">{{ $t('common.delete') }}</el-button>
@@ -335,7 +335,7 @@ onMounted(applyQuery);
 .closure-cell__label { font-size: 12px; color: var(--text-secondary); }
 .closure-cell--gap .closure-cell__count { color: var(--el-color-danger); }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
-.req-card { cursor: pointer; transition: box-shadow 0.15s; }
+.req-card { transition: box-shadow 0.15s; }
 .req-card:hover { box-shadow: var(--shadow-md); }
 .req-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .req-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
