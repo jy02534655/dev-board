@@ -49,10 +49,14 @@
                 <div class="lib-card__header">
                   <span class="lib-card__id mono">{{ d.id }}</span>
                   <CopyActions :id="d.id" type="doc" />
-                  <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
-                  <span class="lib-card__size">{{ formatSize(d.size) }}</span>
                 </div>
-                <div class="lib-card__title" :title="d.title">{{ d.title }}</div>
+                <div class="lib-card__title-row">
+                  <div class="lib-card__title" :title="d.title">{{ d.title }}</div>
+                  <div class="lib-card__badges">
+                    <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
+                    <span class="lib-card__size">{{ formatSize(d.size) }}</span>
+                  </div>
+                </div>
                 <div class="lib-card__path mono">{{ d.path }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
@@ -120,12 +124,16 @@
                 <div class="lib-card__top">
                   <span class="lib-card__id mono">{{ a.id }}</span>
                   <CopyActions :id="a.id" type="doc" />
-                  <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
-                  <span class="lib-card__section">{{ a.section }}</span>
-                  <el-tag size="small" :type="coverageType(a.coverage)" effect="dark">{{ $t('lib.coverage.' + a.coverage) }}</el-tag>
-                  <el-tag v-if="a.test_file" size="small" type="success" effect="plain">{{ $t('lib.hasTest') }}</el-tag>
                 </div>
-                <div class="lib-card__must">{{ a.must || a.forbid }}</div>
+                <div class="lib-card__title-row">
+                  <div class="lib-card__must" :title="a.must || a.forbid">{{ a.must || a.forbid }}</div>
+                  <div class="lib-card__badges">
+                    <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
+                    <span class="lib-card__section">{{ a.section }}</span>
+                    <el-tag size="small" :type="coverageType(a.coverage)" effect="dark">{{ $t('lib.coverage.' + a.coverage) }}</el-tag>
+                    <el-tag v-if="a.test_file" size="small" type="success" effect="plain">{{ $t('lib.hasTest') }}</el-tag>
+                  </div>
+                </div>
                 <div v-if="a.forbid && a.must" class="lib-card__sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(a.created_at, a.updated_at) }}</div>
@@ -442,8 +450,11 @@ watch(currentProjectId, (pid) => {
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .lib-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
 .lib-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.lib-card__header .lib-card__size { margin-left: auto; }
-.lib-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.lib-card__top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lib-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.lib-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
+.lib-card__id { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.lib-card__size { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 .lib-card__time { font-size: 12px; color: var(--text-tertiary); }
 .lib-card__actions { display: flex; gap: 4px; }
 .filter-bar {
@@ -479,8 +490,10 @@ watch(currentProjectId, (pid) => {
 .lib-row__size { font-size: 12px; color: var(--text-tertiary); }
 .lib-row__top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .lib-id { font-size: 13px; font-weight: 700; color: var(--accent); }
-.lib-section { font-size: 12px; color: var(--text-secondary); }
-.lib-must { font-size: 13px; color: var(--text-primary); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lib-sub { font-size: 12px; color: var(--text-secondary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-card__section { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.lib-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-card__title-row .lib-card__title { flex: 1; }
+.lib-card__must { flex: 1; min-width: 0; font-size: 13px; color: var(--text-primary); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lib-card__sub { margin-top: 4px; font-size: 12px; color: var(--text-secondary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
 .pager { display: flex; justify-content: flex-end; margin-top: 14px; }
 </style>

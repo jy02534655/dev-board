@@ -74,9 +74,11 @@
             <div class="script-card__header">
               <span class="script-card__id mono">{{ row.id }}</span>
               <CopyActions :id="row.id" type="script" />
+            </div>
+            <div class="script-card__title-row">
+              <span class="script-card__title" :title="row.name">{{ row.name }}</span>
               <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
             </div>
-            <div class="script-card__title" :title="row.name">{{ row.name }}</div>
             <div class="script-card__desc">
               <div class="script-card__desc-label">{{ $t('script.description') }}</div>
               <div class="script-card__desc-text">{{ row.description || $t('script.noDescription') }}</div>
@@ -256,9 +258,10 @@ const onRemove = (row) => {
 .filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
 .script-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.script-card__header > .el-tag { margin-left: auto; }
+.script-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .script-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
-.script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.script-card__title-row .script-card__title { flex: 1; }
 .script-card__desc {
   background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--el-color-primary);
   border-radius: 4px; padding: 8px 10px; margin-bottom: 10px;
