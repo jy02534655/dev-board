@@ -1,11 +1,35 @@
 # dev-board
 
-需求 / 计划 / Bug / 测试脚本 / 资料的可视化管理工具。本工具**只注册和调用**测试脚本，不负责编写脚本。
+**需求 → 计划 → Bug → 测试脚本 → 测试记录 → 资料：一个跑在本机的闭环开发台账。**
 
-- 前端：Vue 3 + Element Plus + Vue I18n（卡片式列表 + 模糊/分类/状态筛选）
-- 后端：Express + SQLite（Node 内置 `node:sqlite`），**每个项目一个本地库**
-- AI 接入：MCP Server + 同语义 REST API 双通道，共用单一校验层与 JSON Schema 约束
-- 定位：本机使用（默认只监听 `127.0.0.1:5180`），项目数据只存本地、不提交 git
+`Vue 3` · `Element Plus` · `Express` · `SQLite` · `MCP Server（47 个工具）` · `纯本地，数据不出机`
+
+本工具**只注册和调用**测试脚本，不负责编写脚本；人用界面，AI 用 MCP / REST——读写同一套数据和同一份校验。
+
+它和普通看板不一样的地方在于：**状态是算出来的，不是手填的**。需求状态由「关联计划 + 最新一次测试记录」派生；计划要标完成，必须至少关联 1 条需求、有非空测试用例，并且有 1 条通过的测试记录。缺什么、卡在哪，「闭环缺口」直接列给你。
+
+- **前端**：Vue 3 + Element Plus + Vue I18n（卡片式列表 + 模糊/分类/状态筛选）
+- **后端**：Express + SQLite（Node 内置 `node:sqlite`），**每个项目一个本地库**
+- **AI 接入**：MCP Server + 同语义 REST API 双通道，共用单一校验层与 JSON Schema 约束
+- **定位**：本机使用（默认只监听 `127.0.0.1:5180`），项目数据只存本地、不提交 git
+
+## 界面截图
+
+| 需求：派生状态 + 闭环缺口 | 计划：来源需求 + 测试记录 |
+|:---:|:---:|
+| ![需求台账](docs/images/screenshots/01-requirements.webp) | ![计划管理](docs/images/screenshots/02-plans.webp) |
+| **Bug：状态 / 严重度 / 复现缩略图** | **测试脚本：功能说明 + 一键执行** |
+| ![Bug 管理](docs/images/screenshots/03-bugs.webp) | ![测试脚本](docs/images/screenshots/04-scripts.webp) |
+| **测试记录：脚本执行 + 人工验证** | **资料：文档库 + 验收清单** |
+| ![测试记录](docs/images/screenshots/05-test-runs.webp) | ![资料库](docs/images/screenshots/06-library.webp) |
+
+## 核心特性
+
+- **闭环驱动**：需求派生状态（未承接 / 已排期 / 进行中 / 部分完成 / 待测试 / 测试未通过 / 已实现 / 已归档）由关联计划与测试记录算出；`gap=` 直接筛出缺计划、缺用例、缺记录、未通过的条目。
+- **人和 AI 同一套规则**：MCP Server（47 个工具）与 REST API 同语义，共用 `core/validation.js` + `core/schemas.js` 单一校验层，未知字段、非法枚举一律拒绝；列表不传分页参数就返回全部，避免 AI 被静默截断。
+- **门禁互斥内置**：同项目脚本串行执行（默认并发 1）；同脚本重复触发返回 `skipped`，同项目其它脚本在跑则 `queued` 排队，超时记 `skipped`，不让多个会话同时把机器干卡。
+- **源 Markdown 是权威**：文档、验收清单、需求台账先回写项目内源文件，再由唯一解析器重建派生表，失败自动回滚。
+- **本地优先**：`<项目>/.dev-board/dev-board.db` 一项目一库，数据不进 git；Windows 双击 `start.bat`，一个窗口起前后端。
 
 ## 数据存储
 
@@ -70,8 +94,9 @@ npm run dev
 2. **调试排队**：同一时间同一项目只允许一个会话启动程序类操作（Godot 编辑器/游戏实例、`npm start` / `npm run dev`、构建/导出、soak/E2E、UI 基线）；已在运行就复用，被占用就排队或跳过，需要独占时用 `.dev-board/locks/<用途>.lock`（用完即删）。
 3. **禁止**：并发跑门禁；运行期间清理日志/产物目录；多会话同时起引擎或两个 dev server；无提示 kill 别人的进程。被跳过或被排队的检查必须写明原因，**不得写成通过**。
 4. **需求→计划→测试记录闭环**：新计划必须关联需求；计划完成前必须有测试用例与至少 1 条通过的测试记录。原文见 `docs/项目硬约束.md` 第四节。
+5. **代码提交**：完成计划、修复 Bug 并验证通过后，无特殊情况直接 `git commit`（message 带计划 / Bug 编号），无需逐次请示。原文见 `docs/项目硬约束.md` 第八节。
 
-新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一 ~ 六」节（门禁互斥、调试排队、检查清单、需求→计划→测试记录闭环、问题/评审/修复必须录入 Bug 台账、约束规则变更同步）自动写入该项目 `AGENTS.md` 的托管块（`constraints.js` 的 `initProjectConstraints`，块外自定义内容保留）。
+新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一 ~ 八」节（门禁互斥、调试排队、检查清单、需求→计划→测试记录闭环、问题/评审/修复必须录入 Bug 台账、约束规则变更同步、需求变更留痕联动、代码提交）自动写入该项目 `AGENTS.md` 的托管块（`constraints.js` 的 `initProjectConstraints`，块外自定义内容保留）。
 
 ## 枚举与数据模型
 
