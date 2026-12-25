@@ -174,37 +174,51 @@ const onOpen = async () => {
   await loadProviders();
   await loadState();
 };
+// loading 至少保持 minMs 毫秒：请求太快时避免按钮 spinner 一闪而过导致撑大/缩小跳动
+const runWithMinLoading = async (loadingRef, fn, minMs = 400) => {
+  loadingRef.value = true;
+  const start = Date.now();
+  try {
+    await fn();
+  } finally {
+    const elapsed = Date.now() - start;
+    if (elapsed < minMs) await new Promise((r) => setTimeout(r, minMs - elapsed));
+    loadingRef.value = false;
+  }
+};
 const onSave = async () => {
   if (!form.value.provider) return ElMessage.warning(t('sync.selectProviderFirst'));
-  saving.value = true;
-  try {
-    const config = {};
-    if (form.value.provider === 'http') {
-      config.endpoint = form.value.config.endpoint.trim();
-      if (form.value.config.token) config.token = form.value.config.token;
-    } else if (form.value.provider === 'cloudflare') {
-      config.accountId = form.value.config.accountId.trim();
-      config.databaseId = form.value.config.databaseId.trim();
-      if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
-    } else {
-      config.tursoUrl = form.value.config.tursoUrl.trim();
-      if (form.value.config.token) config.token = form.value.config.token;
-    }
-    await saveSyncConfig(projectId.value, form.value.provider, config, form.value.syncIntervalMin || null);
-    ElMessage.success(t('message.saveSuccess'));
-    tokenConfigured.value = Object.prototype.hasOwnProperty.call(config, 'token') || Object.prototype.hasOwnProperty.call(config, 'apiToken');
-    await loadState();
-  } catch { /* 错误已由 request 层提示 */ } finally { saving.value = false; }
+  await runWithMinLoading(saving, async () => {
+    try {
+      const config = {};
+      if (form.value.provider === 'http') {
+        config.endpoint = form.value.config.endpoint.trim();
+        if (form.value.config.token) config.token = form.value.config.token;
+      } else if (form.value.provider === 'cloudflare') {
+        config.accountId = form.value.config.accountId.trim();
+        config.databaseId = form.value.config.databaseId.trim();
+        if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
+      } else {
+        config.tursoUrl = form.value.config.tursoUrl.trim();
+        if (form.value.config.token) config.token = form.value.config.token;
+      }
+      await saveSyncConfig(projectId.value, form.value.provider, config, form.value.syncIntervalMin || null);
+      ElMessage.success(t('message.saveSuccess'));
+      tokenConfigured.value = Object.prototype.hasOwnProperty.call(config, 'token') || Object.prototype.hasOwnProperty.call(config, 'apiToken');
+      await loadState();
+    } catch { /* 错误已由 request 层提示 */ }
+  });
 };
 const onSyncNow = async () => {
   if (!form.value.provider) return;
-  syncing.value = true;
-  try {
-    const r = await syncNow(projectId.value, form.value.provider);
-    lastResult.value = r;
-    ElMessage.success(t('sync.syncDone'));
-    await loadState();
-  } catch { /* 错误已由 request 层提示 */ } finally { syncing.value = false; }
+  await runWithMinLoading(syncing, async () => {
+    try {
+      const r = await syncNow(projectId.value, form.value.provider);
+      lastResult.value = r;
+      ElMessage.success(t('sync.syncDone'));
+      await loadState();
+    } catch { /* 错误已由 request 层提示 */ }
+  });
 };
 
 defineExpose({
@@ -221,4 +235,6 @@ defineExpose({
 .sync-error { margin-left: 8px; font-size: 12px; color: var(--el-color-danger); }
 .sync-result { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .muted { color: var(--text-tertiary); font-size: 12px; }
+/* 按钮固定最小宽度：loading spinner 出现/消失时不改变按钮宽度，避免跳动 */
+.sync-form .el-button { min-width: 96px; }
 </style>
