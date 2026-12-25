@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
 });
 router.get('/:id', (req, res) => {
   const r = m.getScript(req.params.id, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 router.post('/', (req, res) => {

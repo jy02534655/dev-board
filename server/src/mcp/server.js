@@ -27,6 +27,7 @@ const fail = (message, errors) => ({
   content: [{ type: 'text', text: JSON.stringify({ success: false, message, errors }) }],
   isError: true,
 });
+const getFail = (fallback, r) => fail(r.ambiguous ? '记录在多个项目中存在，请指定 project_id' : fallback, r.errors);
 
 const idSchema = z.string().min(1);
 const projectIdSchema = z.string().min(1).describe('项目 id（先调 list_projects 获取）');
@@ -135,7 +136,7 @@ server.tool(
   { id: idSchema, project_id: z.string().optional() },
   async (args) => {
     const r = m.getBug(args.id, args.project_id);
-    if (r.errors) return fail('Bug 不存在', r.errors);
+    if (r.errors) return getFail('Bug 不存在', r);
     return okData(r.data);
   },
 );
@@ -226,7 +227,7 @@ server.tool(
   { id: idSchema, project_id: z.string().optional() },
   async (args) => {
     const r = m.getPlan(args.id, args.project_id);
-    if (r.errors) return fail('计划不存在', r.errors);
+    if (r.errors) return getFail('计划不存在', r);
     return okData(r.data);
   },
 );
@@ -597,7 +598,7 @@ server.tool(
 server.tool('get_doc_categories', '查询资料库文档分类清单及数量', { ...projectFilter }, async (args) => ok(m.getDocCategories(args.project_id).data));
 server.tool('get_doc', '按 doc id 读取单篇文档全文（含 Markdown 正文 content）', { id: idSchema, ...projectFilter }, async (args) => {
   const r = m.getDoc(args.id, args.project_id);
-  return r.errors ? fail('文档不存在', r.errors) : okData(r.data);
+  return r.errors ? getFail('文档不存在', r) : okData(r.data);
 });
 server.tool(
   'create_doc',
@@ -663,7 +664,7 @@ server.tool(
 );
 server.tool('get_acceptance', '按内部 key 读取单条验收清单条目（含 must/forbid/method/status/test_file/互链）', { key: idSchema, ...projectFilter }, async (args) => {
   const r = m.getAcceptance(args.key, args.project_id);
-  return r.errors ? fail('验收条目不存在', r.errors) : okData(r.data);
+  return r.errors ? getFail('验收条目不存在', r) : okData(r.data);
 });
 server.tool(
   'create_acceptance',
@@ -716,7 +717,7 @@ server.tool(
 );
 server.tool('get_requirement', '按内部 key 读取单条需求台账条目（含 acceptance_ids/plan_ids/bug_ids 互链）', { key: idSchema, ...projectFilter }, async (args) => {
   const r = m.getRequirement(args.key, args.project_id);
-  return r.errors ? fail('需求台账条目不存在', r.errors) : okData(r.data);
+  return r.errors ? getFail('需求台账条目不存在', r) : okData(r.data);
 });
 server.tool(
   'get_change_log',

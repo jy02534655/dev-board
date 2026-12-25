@@ -26,7 +26,7 @@ router.post('/manual', (req, res) => {
 });
 router.get('/:id', (req, res) => {
   const r = m.getTestRun(req.params.id, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 // 一键执行脚本：异步 spawn，立即返回 run 记录（status=running）；body 可传临时 params / bug_id / plan_id
@@ -43,7 +43,7 @@ router.post('/run/:scriptId', (req, res) => {
 // SSE 实时日志：GET /api/test-runs/:id/stream
 router.get('/:id/stream', (req, res) => {
   const r = m.getTestRun(req.params.id, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   const run = r.data;
   res.set({
     'Content-Type': 'text/event-stream',
@@ -94,7 +94,7 @@ router.get('/:id/stream', (req, res) => {
 // 日志文件全文：GET /api/test-runs/:id/log
 router.get('/:id/log', (req, res) => {
   const r = m.getExecutionLogs(req.params.id, { tail: 100000 }, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.set('Content-Type', 'text/plain; charset=utf-8');
   res.set('X-Content-Type-Options', 'nosniff');
   res.send(r.data.text);

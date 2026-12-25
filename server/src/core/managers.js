@@ -206,7 +206,16 @@ const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), sec
 // 执行记录：解析 summary JSON 供详情/对比接口直接使用
 const normalizeRun = (r) => (r ? { ...r, summary: parseJson(r.summary, {}), script_snapshot: parseJson(r.script_snapshot, {}), env_fingerprint: parseJson(r.env_fingerprint, {}), params_json: parseJson(r.params_json, {}) } : r);
 
-// 在指定项目库或全部项目库中定位一条记录
+// 在指定项目库或全部项目库中定位一条记录；省略 projectId 时若命中多个项目必须报歧义，避免读错数据
+function ambiguousMatchError(id, matches) {
+  const names = matches.map((m) => m.entry.project.name || m.entry.project.id).join('、');
+  return {
+    errors: [{ field: 'project_id', message: `记录 ${id} 在多个项目中存在（${names}），请指定 project_id` }],
+    ambiguous: true,
+  };
+}
+const locError = (loc) => ({ errors: loc.errors, ...(loc.ambiguous ? { ambiguous: true } : {}) });
+
 function locate(table, id, projectId) {
   if (projectId) {
     const entry = getProjectDb(projectId);
@@ -215,10 +224,13 @@ function locate(table, id, projectId) {
     if (!row) return { errors: [{ field: 'id', message: '记录不存在' }], notFound: true };
     return { entry, row };
   }
+  const matches = [];
   for (const entry of listProjectDbs()) {
     const row = pGet(entry, `SELECT * FROM ${table} WHERE id = ?`, [id]);
-    if (row) return { entry, row };
+    if (row) matches.push({ entry, row });
   }
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) return ambiguousMatchError(id, matches);
   return { errors: [{ field: 'id', message: '记录不存在' }], notFound: true };
 }
 
@@ -441,7 +453,7 @@ export function getPlanStatusCounts({ projectId, q, category, priority } = {}) {
 
 export function getPlan(id, projectId) {
   const loc = locate('plan', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row } = loc;
   const data = normalizePlan(row);
   const reqMap = planRequirementMap(entry);
@@ -515,7 +527,7 @@ export function updatePlan(id, body) {
   const errors = validatePlan(body, { partial: true });
   if (errors.length) return { errors };
   const loc = locate('plan', id, body.project_id);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row: existing } = loc;
   const next = { ...existing };
   if (body.title !== undefined) next.title = body.title;
@@ -552,7 +564,7 @@ export function updatePlan(id, body) {
 
 export function deletePlan(id, projectId) {
   const loc = locate('plan', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry } = loc;
   let transferred = [];
   entry.db.exec('BEGIN');
@@ -710,7 +722,7 @@ export function getBugStatusCounts({ projectId, planId, q, category, severity, f
 
 export function getBug(id, projectId) {
   const loc = locate('bug', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const data = normalizeBug(loc.row);
   // 转需求的 Bug 带上关联计划的状态/标题，供前端展示「需求是否完成」
   if (data.plan_id) {
@@ -748,7 +760,7 @@ export function updateBug(id, body) {
   const errors = validateBug(body, { partial: true });
   if (errors.length) return { errors };
   const loc = locate('bug', id, body.project_id);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row: existing } = loc;
   const next = { ...existing };
   const assign = ['title', 'type', 'description', 'steps', 'actual', 'expected', 'code_location', 'source', 'env', 'severity', 'status', 'focus_reason', 'raw_md'];
@@ -782,7 +794,7 @@ export function updateBug(id, body) {
 
 export function deleteBug(id, projectId) {
   const loc = locate('bug', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry } = loc;
   const atts = pAll(entry, "SELECT * FROM attachment WHERE owner_type = 'bug' AND owner_id = ?", [id]);
   entry.db.exec('BEGIN');
@@ -803,20 +815,20 @@ export function deleteBug(id, projectId) {
 // Bug 归档 / 取消归档 / 人工核验
 export function setBugArchived(id, archived, projectId) {
   const loc = locate('bug', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET archived = ?, updated_at = ? WHERE id = ?', [archived ? 1 : 0, now(), id]);
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 export function verifyBug(id, projectId) {
   const loc = locate('bug', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET verified_at = ?, updated_at = ? WHERE id = ?', [now(), now(), id]);
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 // AI 意见落库（详情页可回显）
 export function setBugAiOpinion(id, opinion, projectId) {
   const loc = locate('bug', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET ai_opinion = ?, updated_at = ? WHERE id = ?', [String(opinion || ''), now(), id]);
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
@@ -859,7 +871,7 @@ export function listScripts({ projectId, q, type, regex, page, limit } = {}) {
 }
 export function getScript(id, projectId) {
   const loc = locate('script', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   return { data: normalizeScript(loc.row) };
 }
 export function createScript(body) {
@@ -883,7 +895,7 @@ export function updateScript(id, body) {
   const errors = validateScript(body, { partial: true });
   if (errors.length) return { errors };
   const loc = locate('script', id, body.project_id);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row: existing } = loc;
   const next = { ...existing };
   for (const k of ['name', 'type', 'command', 'timeout', 'description', 'gate']) if (body[k] !== undefined) next[k] = body[k];
@@ -903,7 +915,7 @@ export function updateScript(id, body) {
 }
 export function deleteScript(id, projectId) {
   const loc = locate('script', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry } = loc;
   entry.db.exec('BEGIN');
   try {
@@ -979,7 +991,7 @@ export function createLink(body) {
 }
 export function deleteLink(id, projectId) {
   const loc = locate('link', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'DELETE FROM link WHERE id = ?', [id]);
   return { data: { deleted: true } };
 }
@@ -1033,7 +1045,7 @@ export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status,
 }
 export function getTestRun(id, projectId) {
   const loc = locate('test_run', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   return { data: loc.row };
 }
 function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running', scriptSnapshot = null, triggerSource = 'manual', triggerActor = '', attempt = 1, maxAttempts = 1, paramsJson = '{}', envFingerprint = null, clientRequestId = null }) {
@@ -1056,7 +1068,7 @@ export function createManualVerification(body) {
   const errors = validateManualVerification(body || {});
   if (errors.length) return { errors };
   const loc = locate('bug', body.bug_id, body.project_id);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row: bug } = loc;
 
   const nextStatus = body.target_status || (body.result === 'passed' ? 'closed' : 'open');
@@ -1109,7 +1121,7 @@ export function createPlanVerification(body = {}) {
   const result = body.result === 'passed' ? 'passed' : body.result === 'failed' ? 'failed' : '';
   if (!result) return { errors: [{ field: 'result', message: "result 只能是 'passed' 或 'failed'" }] };
   const loc = locate('plan', planId, body.project_id);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry } = loc;
   const ts = now();
   const id = genId('run');
@@ -1644,7 +1656,7 @@ export function runScript(scriptId, options = {}) {
   const optErrors = validateScriptRunOptions(options || {});
   if (optErrors.length) return { errors: optErrors };
   const loc = locate('script', scriptId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const { entry, row: script } = loc;
   const project = entry.project;
 
@@ -1816,7 +1828,7 @@ export function reconcileRunningRuns() {
 // 读取单条执行的结构化摘要（不含原始 output）
 export function getExecution(runId, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = normalizeRun(loc.row);
   const summary = run.summary && Object.keys(run.summary).length ? run.summary : buildSummary(run, loc.entry);
   return { data: summary };
@@ -1850,7 +1862,7 @@ function truncateUtf8Bytes(text, maxBytes) {
 // 读取执行日志尾部（优先日志文件，DB output 兜底），支持关键字过滤，硬上限 20KB（按字节）
 export function getExecutionLogs(runId, { tail = 200, grep } = {}, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = loc.row;
   const absLog = resolveLogPath(loc.entry, run.log_path);
   let text = '';
@@ -1887,7 +1899,7 @@ function resolveLogPath(entry, logPath) {
 // SSE 增量日志：按字节游标读取（每次最多 256KB），不做全文件读
 export function getExecutionLogChunk(runId, { fromByte = 0 } = {}, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = loc.row;
   const absLog = resolveLogPath(loc.entry, run.log_path);
   if (absLog && fs.existsSync(absLog)) {
@@ -1902,7 +1914,7 @@ export function getExecutionLogChunk(runId, { fromByte = 0 } = {}, projectId) {
 // 兼容接口：按行游标返回（仅适合中小日志，新代码请用 getExecutionLogChunk）
 export function getExecutionLogLines(runId, { fromLine = 0 } = {}, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = loc.row;
   const absLog = resolveLogPath(loc.entry, run.log_path);
   let text = '';
@@ -1923,7 +1935,7 @@ export async function waitExecution(runId, { timeoutSec = 60 } = {}, projectId) 
   const deadline = Date.now() + Math.max(1, Math.min(600, Number(timeoutSec) || 60)) * 1000;
   while (Date.now() < deadline) {
     const loc = locate('test_run', runId, projectId);
-    if (loc.errors) return { errors: loc.errors };
+    if (loc.errors) return locError(loc);
     const run = normalizeRun(loc.row);
     if (!['running', 'queued', 'retrying'].includes(run.status)) {
       return { data: run.summary && Object.keys(run.summary).length ? run.summary : buildSummary(run, loc.entry) };
@@ -1931,7 +1943,7 @@ export async function waitExecution(runId, { timeoutSec = 60 } = {}, projectId) 
     await new Promise((r) => setTimeout(r, 1000));
   }
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = normalizeRun(loc.row);
   return { data: { ...(run.summary || buildSummary(run, loc.entry)), timeout: true } };
 }
@@ -1963,7 +1975,7 @@ function diffLines(base, target) {
 }
 export function compareRuns(runId, { base = 'prev' } = {}, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const entry = loc.entry;
   const target = normalizeRun(loc.row);
   let baseRow = null;
@@ -1999,7 +2011,7 @@ export function compareRuns(runId, { base = 'prev' } = {}, projectId) {
 // 重放（P2）：用快照参数走 runScript，hash 漂移需 confirm=true；被脱敏的敏感参数必须重新提供
 export function replayRun(runId, { confirm = false, params: suppliedParams = null } = {}, projectId) {
   const loc = locate('test_run', runId, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const run = normalizeRun(loc.row);
   const snap = run.script_snapshot;
   if (!snap || !snap.id) return { errors: [{ field: 'script_snapshot', message: '该记录无脚本快照，无法重放' }] };
@@ -2076,7 +2088,7 @@ export function triggerRun(scriptId, { token, idempotencyKey } = {}) {
   if (resolved.errors) return resolved;
   const { entry: tokenEntry, hash } = resolved;
   const loc = locate('script', scriptId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   if (loc.entry.project.id !== tokenEntry.project.id) return { errors: [{ field: 'project_id', message: '令牌无权访问该项目' }] };
   // 幂等优先：同一幂等键重复投递直接返回原记录，不受限流影响
   if (idempotencyKey) {
@@ -2240,7 +2252,7 @@ export function listAttachments({ projectId, ownerType, ownerId, page, limit } =
 }
 export function getAttachment(id, projectId) {
   const loc = locate('attachment', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   return { data: loc.row, entry: loc.entry };
 }
 // 根据 owner（bug/plan/script）反查所属项目 id（附件上传未带 project_id 时兜底）
@@ -2269,7 +2281,7 @@ export function createAttachment({ projectId, ownerType, ownerId, filename, path
 }
 export function deleteAttachment(id, projectId) {
   const loc = locate('attachment', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'DELETE FROM attachment WHERE id = ?', [id]);
   safeUnlink(loc.row.path);
   return { data: { deleted: true } };
@@ -2283,10 +2295,13 @@ function libEntries(projectId) {
 }
 
 function getByKey(table, key, projectId) {
+  const matches = [];
   for (const entry of libEntries(projectId)) {
     const row = pGet(entry, `SELECT * FROM ${table} WHERE key = ?`, [key]);
-    if (row) return { entry, row };
+    if (row) matches.push({ entry, row });
   }
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) return ambiguousMatchError(key, matches);
   return { errors: [{ field: 'key', message: '记录不存在' }], notFound: true };
 }
 
@@ -2329,7 +2344,7 @@ export function listDocs({ projectId, q, category, page, limit } = {}) {
 
 export function getDoc(id, projectId) {
   const loc = locate('doc', id, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   return { data: loc.row };
 }
 
@@ -2593,7 +2608,7 @@ export function getAcceptanceGaps({ projectId } = {}) {
 
 export function getAcceptance(key, projectId) {
   const loc = getByKey('acceptance', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   return { data: normalizeAcceptance(loc.row) };
 }
 
@@ -2761,7 +2776,7 @@ export function getRequirementSummary({ projectId } = {}) {
 
 export function getRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   const req = normalizeRequirement(loc.row);
   const entry = loc.entry;
   const planMap = {};
@@ -2834,7 +2849,7 @@ export function getChangeLogs({ projectId, entity, entityKey } = {}) {
 // 需求归档 / 取消归档 / 人工核验 / 删除（常规运维操作）
 export function setRequirementArchived(key, archived, projectId) {
   const loc = getByKey('requirement', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE requirement SET archived = ? WHERE key = ?', [archived ? 1 : 0, key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
@@ -2857,7 +2872,7 @@ export function batchArchiveRequirements({ projectId, keys = [], archived = true
 
 export function verifyRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE requirement SET verified_at = ? WHERE key = ?', [now(), key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
@@ -2868,7 +2883,7 @@ export function verifyRequirement(key, projectId) {
 // AI 意见落库（详情页可回显）
 export function setRequirementAiOpinion(key, opinion, projectId) {
   const loc = getByKey('requirement', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE requirement SET ai_opinion = ? WHERE key = ?', [String(opinion || ''), key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
@@ -2878,7 +2893,7 @@ export function setRequirementAiOpinion(key, opinion, projectId) {
 }
 export function deleteRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
-  if (loc.errors) return { errors: loc.errors };
+  if (loc.errors) return locError(loc);
   // 已承接计划 / 关联 Bug 的需求不能直接删除：删掉会让计划、测试记录与 Bug 失去上游关联，只能归档
   const row = normalizeRequirement(loc.row);
   const planIds = row.plan_ids || [];

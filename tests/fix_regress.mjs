@@ -28,10 +28,16 @@ const waitFinal = async (runId, timeout = 15000) => {
 const proj = m.createProject({ name: '修复回归', path: tmp });
 if (proj.errors) { console.error('建项目失败', proj.errors); process.exit(1); }
 const pid = proj.data.id;
+const extraProjects = [];
+const extraTmp = [];
 // 无论成功/异常退出都注销临时项目，避免注册库残留“修复回归”重复项
 const cleanup = () => {
-  try { m.deleteProject(pid); } catch { /* ignore */ }
-  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows 文件锁，忽略 */ }
+  for (const id of [pid, ...extraProjects]) {
+    try { m.deleteProject(id); } catch { /* ignore */ }
+  }
+  for (const dir of [tmp, ...extraTmp]) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows 文件锁，忽略 */ }
+  }
 };
 process.on('exit', cleanup);
 
@@ -221,6 +227,29 @@ const docMoved = await lw.updateDoc(customDocId, { project_id: pid, path: 'docs/
 const sync2 = await lw.syncLibrary({ projectId: pid });
 const docAfterMove = m.getDoc(customDocId, pid);
 ok('P1-2：改 path 后全量同步仍保留原 doc id', !docMoved.errors && !sync2.errors && !docAfterMove.errors && docAfterMove.data?.path === 'docs/custom-p12-moved.md' && docAfterMove.data?.content.includes('v2'), JSON.stringify({ move: docMoved.errors || docMoved.data?.path, sync: sync2.errors || sync2.data, doc: docAfterMove.errors || docAfterMove.data?.path }));
+
+// ── 9. 跨项目主键冲突读取报歧义（P1-3） ──
+const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'db-fix-p13-'));
+extraTmp.push(tmp2);
+const proj2 = m.createProject({ name: '跨项目冲突回归', path: tmp2 });
+if (proj2.errors) { console.error('建第二项目失败', proj2.errors); process.exit(1); }
+const pid2 = proj2.data.id;
+extraProjects.push(pid2);
+const doc2 = await lw.createDoc({ project_id: pid2, id: customDocId, title: '第二项目同 id 文档', path: 'docs/custom-p12-other.md', content: 'other' });
+ok('P1-3：第二项目创建同 id 文档', !doc2.errors && doc2.data?.id === customDocId, JSON.stringify(doc2.errors || doc2.data || {}));
+const ambDoc = m.getDoc(customDocId);
+ok('P1-3：省略 project_id 命中多个文档返回歧义错误', !!ambDoc.errors && ambDoc.ambiguous === true && ambDoc.errors[0]?.field === 'project_id' && !ambDoc.data, JSON.stringify(ambDoc));
+const scopedDoc1 = m.getDoc(customDocId, pid);
+const scopedDoc2 = m.getDoc(customDocId, pid2);
+ok('P1-3：指定 project_id 后各读各项目文档', !scopedDoc1.errors && !scopedDoc2.errors && scopedDoc1.data?.project_id === pid && scopedDoc2.data?.project_id === pid2, JSON.stringify({ p1: scopedDoc1.errors || scopedDoc1.data?.project_id, p2: scopedDoc2.errors || scopedDoc2.data?.project_id }));
+const accA1 = await lw.createAcceptance({ project_id: pid, id: 'A900', section: '1. 基础验收', must: 'P1-3 验收一' });
+const accA2 = await lw.createAcceptance({ project_id: pid2, id: 'A900', section: '1. 基础验收', must: 'P1-3 验收二' });
+ok('P1-3：两项目创建同编号验收条目', !accA1.errors && !accA2.errors && accA1.data?.key === accA2.data?.key, JSON.stringify({ a1: accA1.errors || accA1.data?.key, a2: accA2.errors || accA2.data?.key }));
+const ambAcc = m.getAcceptance(accA1.data.key);
+ok('P1-3：省略 project_id 命中多个验收条目返回歧义错误', !!ambAcc.errors && ambAcc.ambiguous === true, JSON.stringify(ambAcc));
+const scopedAcc1 = m.getAcceptance(accA1.data.key, pid);
+const scopedAcc2 = m.getAcceptance(accA2.data.key, pid2);
+ok('P1-3：指定 project_id 后各读各项目验收条目', !scopedAcc1.errors && !scopedAcc2.errors && scopedAcc1.data?.must === 'P1-3 验收一' && scopedAcc2.data?.must === 'P1-3 验收二', JSON.stringify({ p1: scopedAcc1.errors || scopedAcc1.data?.must, p2: scopedAcc2.errors || scopedAcc2.data?.must }));
 
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();

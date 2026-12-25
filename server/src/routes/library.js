@@ -34,7 +34,7 @@ docsRouter.get('/categories', (req, res) => {
 });
 docsRouter.get('/:id', (req, res) => {
   const r = m.getDoc(req.params.id, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 docsRouter.post('/', handle((req) => lw.createDoc(req.body || {})));
@@ -62,7 +62,7 @@ acceptanceRouter.get('/gaps', (req, res) => {
 });
 acceptanceRouter.get('/:key', (req, res) => {
   const r = m.getAcceptance(req.params.key, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 // 变更留痕：GET /api/acceptance/:key/changes
@@ -114,7 +114,7 @@ requirementsRouter.post('/cleanup-links', async (req, res) => {
 });
 requirementsRouter.get('/:key', (req, res) => {
   const r = m.getRequirement(req.params.key, req.query.project_id);
-  if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 // 变更留痕：GET /api/requirements/:key/changes
