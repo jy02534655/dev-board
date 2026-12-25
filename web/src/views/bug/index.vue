@@ -59,6 +59,13 @@
                 <el-tag v-if="row.type" size="small" type="info" effect="plain">{{ row.type }}</el-tag>
                 <el-tag size="small" :class="'tag-' + row.severity" effect="plain">{{ $t('bug.severity.' + row.severity) }}</el-tag>
                 <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
+                <el-tag v-if="row.archived" size="small" type="info" effect="dark">{{ $t('bug.card.archived') }}</el-tag>
+                <el-tag
+                  v-if="(row.status === 'fixed' || row.status === 'transferred') && row.verified_at"
+                  size="small"
+                  type="success"
+                  effect="dark"
+                >{{ $t('bug.checkVerified') }}</el-tag>
               </div>
             </div>
             <div class="bug-card__title-row">
@@ -124,15 +131,12 @@
                 {{ $t('bug.createdShort') }} {{ formatDateTime(row.created_at) }}
                 <template v-if="row.updated_at"> · {{ $t('bug.updatedShort') }} {{ formatDateTime(row.updated_at) }}</template>
               </span>
-              <div class="bug-card__actions" @click.stop>
+              <div class="bug-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
-                <el-tag
-                  v-if="(row.status === 'fixed' || row.status === 'transferred') && row.verified_at"
-                  size="small"
-                  type="success"
-                  effect="dark"
-                >{{ $t('bug.checkVerified') }}</el-tag>
+                <el-button size="small" link type="primary" @click="openAiAdjust(row)">
+                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
+                </el-button>
                 <el-button
                   v-if="(row.status === 'fixed' || row.status === 'transferred') && !row.verified_at"
                   size="small"
@@ -170,6 +174,7 @@
     <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" @deleted="onDeleted" />
     <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" :apply-fn="applyAiBug" />
+    <AiUpdate ref="aiUpdateRef" entity="bug" :id="aiTarget?.id || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
 
     <el-image-viewer
       v-if="viewer.visible"
@@ -182,18 +187,19 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch } from 'vue';
+import { ref, reactive, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, MagicStick } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, setBugArchived, checkBug } from '@/api/bug';
+import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, editBug, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
+import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -205,15 +211,16 @@ const { currentProjectId } = useProjectStore();
 
 const severities = ['critical', 'high', 'normal', 'low'];
 const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
-const tabNames = ['all', ...statuses];
+const tabNames = ['all', ...statuses, 'archived'];
 
 const categories = ref([]);
 const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
-const statusCounts = reactive({ total: 0, counts: {} });
+const statusCounts = reactive({ total: 0, counts: {}, archived: 0 });
 const filters = reactive({
   q: route.query.q ? String(route.query.q) : '',
   category: '',
-  status: activeTab.value === 'all' ? '' : activeTab.value,
+  status: activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value,
+  archived: activeTab.value === 'archived',
   severity: '',
   focusOnly: false,
 });
@@ -235,6 +242,8 @@ const buildParams = () => ({
   status: filters.status || undefined,
   severity: filters.severity || undefined,
   focus: filters.focusOnly ? true : undefined,
+  // 正常 tab 只看未归档；「已归档」tab 只看已归档，归档才有明确状态
+  archived: filters.archived ? true : false,
 });
 
 const loadStatusCounts = async () => {
@@ -249,17 +258,23 @@ const loadStatusCounts = async () => {
     });
     statusCounts.total = res?.total ?? 0;
     statusCounts.counts = res?.counts || {};
-  } catch { statusCounts.total = 0; statusCounts.counts = {}; }
+    statusCounts.archived = res?.archived ?? 0;
+  } catch { statusCounts.total = 0; statusCounts.counts = {}; statusCounts.archived = 0; }
 };
 
 const tabLabel = (name) => {
-  const base = name === 'all' ? t('bug.filter.allStatuses') : t('bug.status.' + name);
-  const count = name === 'all' ? statusCounts.total : (statusCounts.counts[name] || 0);
+  const base = name === 'all' ? t('bug.filter.allStatuses')
+    : name === 'archived' ? t('bug.filter.archivedTab')
+      : t('bug.status.' + name);
+  const count = name === 'all' ? statusCounts.total
+    : name === 'archived' ? statusCounts.archived
+      : (statusCounts.counts[name] || 0);
   return `${base}（${count}）`;
 };
 
 const onTabChange = (name) => {
-  filters.status = name === 'all' ? '' : name;
+  filters.archived = name === 'archived';
+  filters.status = name === 'all' || name === 'archived' ? '' : name;
   if (route.query.status) router.replace({ name: 'bugs', query: { ...route.query, status: undefined } });
   search();
 };
@@ -273,6 +288,7 @@ const resetFilters = () => {
   filters.q = ''; filters.category = ''; filters.severity = ''; filters.focusOnly = false;
   activeTab.value = 'all';
   filters.status = '';
+  filters.archived = false;
   search();
 };
 
@@ -295,18 +311,34 @@ watch(() => route.query.q, (q) => {
 
 // 从项目卡牌状态统计跳转过来：直接定位对应状态 tab
 watch(() => route.query.status, (s) => {
-  if (!s || !statuses.includes(String(s))) return;
+  if (!s || !tabNames.includes(String(s))) return;
   activeTab.value = String(s);
-  filters.status = String(s);
+  filters.archived = String(s) === 'archived';
+  filters.status = String(s) === 'all' || String(s) === 'archived' ? '' : String(s);
   search();
 });
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
 const aiIntakeRef = ref(null);
+const aiUpdateRef = ref(null);
+const aiTarget = ref(null);
 
 const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
 const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
+
+// 列表直接对单条 Bug 做 AI 调整，不必先打开详情
+const openAiAdjust = async (row) => {
+  aiTarget.value = row;
+  await nextTick();
+  aiUpdateRef.value?.show();
+};
+const onAiAdjusted = async ({ data }) => {
+  if (!aiTarget.value) return;
+  await editBug({ id: aiTarget.value.id, project_id: aiTarget.value.project_id, ...data });
+  ElMessage.success(t('message.saveSuccess'));
+  onDataChanged();
+};
 
 // AI 快速录入：把 AI 提取的结构化字段直接建成 Bug（作为 applyFn 交给 AiIntake，失败时弹窗保留草稿）
 const applyAiBug = async (data) => {
@@ -467,7 +499,7 @@ const formatDateTime = (iso) => {
 .bug-card__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .bug-card__thumb--more { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
 .bug-card__thumb-ext { font-size: 10px; font-weight: 600; color: var(--text-secondary); }
-.bug-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bug-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .bug-card__date { font-size: 12px; color: var(--text-tertiary); }
 .bug-card__actions { display: flex; gap: 4px; }
 </style>

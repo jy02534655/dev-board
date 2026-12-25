@@ -205,7 +205,9 @@
       entity="bug"
       :project-id="bug?.project_id || ''"
       :record-id="bug?.id || ''"
+      :record-label="bug ? (bug.id + ' ' + bug.title) : ''"
       :quick-actions="['opinion', 'planDraft']"
+      :apply-fn="applyAiBug"
       @open-plan-draft="openPlanDraft"
       @opinion-saved="refreshBug"
     />
@@ -246,7 +248,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
 import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
-import { verifyBug, removeBug, setBugArchived, editBug, getBug } from '@/api/bug';
+import { verifyBug, removeBug, setBugArchived, editBug, getBug, addBug } from '@/api/bug';
 import { addPlan } from '@/api/plan';
 import { getAiPlanDraft } from '@/api/ai';
 import { compositionDialogBase } from '@/composition/dialog/Base';
@@ -265,6 +267,25 @@ const aiChatRef = ref(null);
 const refreshBug = async () => {
   if (!bug.value) return;
   try { bug.value = await getBug(bug.value.id, bug.value.project_id); } catch { /* request 层已提示 */ }
+};
+
+// AI 录入新 Bug（与列表页同一创建链路，成功后通知列表刷新）
+const applyAiBug = async (data) => {
+  await addBug({
+    project_id: bug.value?.project_id,
+    title: data.title || '(未命名问题)',
+    type: data.type || '',
+    severity: data.severity || 'normal',
+    description: data.description || '',
+    steps: data.steps || '',
+    expected: data.expected || '',
+    actual: data.actual || '',
+    code_location: data.code_location || '',
+    env: data.env || '',
+    status: 'open',
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  emit('updated');
 };
 
 // AI 生成计划草稿

@@ -123,9 +123,12 @@
               <el-tag v-if="(row.closure_gaps || []).includes('last_run_failed')" size="small" type="danger" effect="dark">
                 {{ $t('plan.gap.last_run_failed') }}
               </el-tag>
-              <div class="plan-card__actions" @click.stop>
+              <div class="plan-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
+                <el-button size="small" link type="primary" @click="openAiAdjust(row)">
+                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
+                </el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
               </div>
             </div>
@@ -150,22 +153,24 @@
     <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="onDataChanged" @deleted="onDeleted" />
     <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" :apply-fn="applyAiPlan" />
+    <AiUpdate ref="aiUpdateRef" entity="plan" :id="aiTarget?.id || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
+import { ref, reactive, watch, onMounted, onDeactivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan } from '@/api/plan';
+import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan, editPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
 import PlanDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
+import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -271,6 +276,8 @@ const dialogRef = ref(null);
 const detailRef = ref(null);
 const aiIntakeRef = ref(null);
 const highlightId = ref('');
+const aiUpdateRef = ref(null);
+const aiTarget = ref(null);
 
 const openDetail = async (row) => {
   try {
@@ -284,6 +291,28 @@ const openDetail = async (row) => {
 const goRequirement = (rid) => {
   if (!rid) return;
   router.push({ name: 'requirements', query: { q: rid } });
+};
+
+// 列表直接对单条计划做 AI 调整；概述/验收在 config 里，提交时按 config 结构合并
+const openAiAdjust = async (row) => {
+  aiTarget.value = row;
+  await nextTick();
+  aiUpdateRef.value?.show();
+};
+const onAiAdjusted = async ({ data }) => {
+  if (!aiTarget.value) return;
+  const { summary, acceptance, ...rest } = data || {};
+  const config = {};
+  if (summary !== undefined) config.summary = summary;
+  if (acceptance !== undefined) config.acceptance = acceptance;
+  await editPlan({
+    ...rest,
+    id: aiTarget.value.id,
+    project_id: aiTarget.value.project_id,
+    ...(Object.keys(config).length ? { config } : {}),
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  onDataChanged();
 };
 
 // AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿
@@ -427,7 +456,7 @@ const formatDateTime = (iso) => {
 .plan-card__req-tag { cursor: pointer; }
 .plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .plan-card__meta span { display: flex; align-items: center; gap: 4px; }
-.plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.plan-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .plan-card__time { font-size: 12px; color: var(--text-tertiary); }
 .plan-card__actions { display: flex; gap: 4px; }
 </style>

@@ -54,7 +54,7 @@
                 <div class="lib-card__path mono">{{ d.path }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
-                  <div class="lib-card__actions">
+                  <div class="lib-card__actions card-actions-row">
                     <el-button size="small" link type="primary" @click.stop="openDoc(d)">{{ $t('lib.detail') }}</el-button>
                     <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
                   </div>
@@ -126,7 +126,7 @@
                 <div v-if="a.forbid && a.must" class="lib-card__sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(a.created_at, a.updated_at) }}</div>
-                  <div class="lib-card__actions">
+                  <div class="lib-card__actions card-actions-row">
                     <el-button size="small" link type="primary" @click.stop="detailRef.show('acceptance', a)">{{ $t('lib.detail') }}</el-button>
                     <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
                   </div>
@@ -151,7 +151,7 @@
       </el-tabs>
     </div>
 
-    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" />
+    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" @refresh="loadReq" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
     <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
@@ -404,7 +404,7 @@ onMounted(() => {
 <style scoped>
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.lib-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.lib-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
 .lib-card__time { font-size: 12px; color: var(--text-tertiary); }
 .lib-card__actions { display: flex; gap: 4px; }
 .filter-bar {

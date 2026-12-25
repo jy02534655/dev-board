@@ -157,6 +157,7 @@
       <div class="detail-actions">
         <el-button type="primary" @click="$emit('edit', req)">{{ $t('common.edit') }}</el-button>
         <el-button @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
+        <el-button @click="aiUpdateRef?.show()">{{ $t('ai.adjust') }}</el-button>
         <el-button v-if="canCreatePlan" @click="$emit('createPlan', req)">{{ $t('requirement.createPlan') }}</el-button>
         <el-button v-if="req && req.kind === 'requirement'" :loading="archiving" @click="toggleArchive">
           {{ req.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}
@@ -171,8 +172,17 @@
     entity="requirement"
     :project-id="req?.project_id || ''"
     :record-id="req?.key || ''"
+    :record-label="req ? (req.id + ' ' + req.title) : ''"
     :quick-actions="['opinion']"
+    :apply-fn="applyAiRequirement"
     @opinion-saved="reloadReq"
+  />
+  <AiUpdate
+    ref="aiUpdateRef"
+    entity="requirement"
+    :id="req?.key || ''"
+    :project-id="req?.project_id || ''"
+    @updated="onAiAdjusted"
   />
 </template>
 
@@ -180,17 +190,43 @@
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
-import { getRequirement, getRequirementChanges, archiveRequirement } from '@/api/requirement';
+import { getRequirement, getRequirementChanges, archiveRequirement, addRequirement, editRequirement } from '@/api/requirement';
 import CopyId from '@/components/CopyId.vue';
 import AiIntake from '@/components/AiIntake.vue';
+import AiUpdate from '@/components/AiUpdate.vue';
 
 const aiChatRef = ref(null);
+const aiUpdateRef = ref(null);
 
 // 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
 const reloadReq = async () => {
   const row = req.value;
   if (!row?.key) return;
   try { const full = await getRequirement(row.key, row.project_id); if (full) req.value = full; } catch { /* request 层已提示 */ }
+};
+
+// AI 调整：把生成的字段写回当前需求，再刷新详情与列表
+const onAiAdjusted = async ({ data }) => {
+  if (!req.value?.key) return;
+  const res = await editRequirement(req.value.key, { project_id: req.value.project_id, ...data });
+  if (res) req.value = res;
+  ElMessage.success(t('message.saveSuccess'));
+  emit('refresh');
+};
+
+// AI 录入新需求（与列表页同一创建链路，成功后通知列表刷新）
+const applyAiRequirement = async (data) => {
+  await addRequirement({
+    project_id: req.value?.project_id,
+    id: data.id,
+    kind: data.kind || 'requirement',
+    title: data.title || '(未命名需求)',
+    category: data.category || '',
+    basis: data.basis || '',
+    related: data.related || '',
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  emit('refresh');
 };
 
 const { t } = useI18n({ useScope: 'global' });

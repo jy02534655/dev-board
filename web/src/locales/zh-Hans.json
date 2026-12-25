@@ -40,8 +40,8 @@
     "tokenPrompt": "请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。"
   },
   "ai": {
-    "title": "AI 辅助录入",
-    "intake": "AI 录入",
+    "title": "AI 助手",
+    "intake": "AI 助手",
     "notConfigured": "AI 未配置：请在服务端设置 DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL 环境变量后使用。",
     "hint": "粘贴一段问题/需求描述，AI 会提取成结构化字段，确认后直接创建。",
     "placeholder": "粘贴问题或需求描述…",
@@ -144,7 +144,9 @@
     "forceReady": "就用这些信息生成",
     "forceReadyPrompt": "（用户要求：就用当前已提供的信息直接生成完整结构化结果，不要再追问）",
     "recordTitle": "AI 助手 · 当前记录问答",
-    "askAi": "AI 问答",
+    "askAi": "AI 助手",
+    "adjust": "AI 调整",
+    "ctxTag": "上下文：{label}",
     "quickOpinion": "生成评审意见",
     "quickPlanDraft": "生成计划草稿",
     "quickUpdate": "AI 辅助更新",

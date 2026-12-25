@@ -86,7 +86,7 @@
               <span v-if="hasParams(row)" class="script-card__params mono" :title="paramsText(row)">{{ paramsText(row) }}</span>
             </div>
             <div class="script-card__footer">
-              <div class="script-card__actions" @click.stop>
+              <div class="script-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="success" @click="onRun(row)">
                   <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
                 </el-button>

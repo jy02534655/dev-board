@@ -13,6 +13,7 @@ router.get('/', (req, res) => {
     status: req.query.status,
     severity: req.query.severity,
     focus: req.query.focus,
+    archived: req.query.archived,
     page: req.query.page,
     limit: req.query.limit,
   });

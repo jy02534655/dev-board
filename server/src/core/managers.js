@@ -647,7 +647,7 @@ function attachBugMedia(list) {
   }
 }
 
-export function listBugs({ projectId, planId, q, category, status, severity, focus, page, limit } = {}) {
+export function listBugs({ projectId, planId, q, category, status, severity, focus, archived, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
@@ -660,6 +660,10 @@ export function listBugs({ projectId, planId, q, category, status, severity, foc
     if (focus !== undefined && focus !== null && focus !== '') {
       const f = focus === true || focus === 1 || focus === '1' || focus === 'true';
       where.push('b.focus = ?'); params.push(f ? 1 : 0);
+    }
+    if (archived !== undefined && archived !== null && archived !== '') {
+      const a = archived === true || archived === 1 || archived === '1' || archived === 'true';
+      where.push('b.archived = ?'); params.push(a ? 1 : 0);
     }
     applyQ(where, params, q, BUG_SEARCH_COLS.map((c) => `b.${c}`));
     return { where: where.join(' AND '), params };
@@ -701,6 +705,7 @@ export function getBugCategories({ projectId } = {}) {
 export function getBugStatusCounts({ projectId, planId, q, category, severity, focus } = {}) {
   const counts = {};
   let total = 0;
+  let archived = 0;
   for (const entry of planEntries(projectId)) {
     const where = ['project_id = ?'];
     const params = [entry.project.id];
@@ -712,12 +717,14 @@ export function getBugStatusCounts({ projectId, planId, q, category, severity, f
       where.push('focus = ?'); params.push(f ? 1 : 0);
     }
     applyQ(where, params, q, BUG_SEARCH_COLS);
-    for (const r of pAll(entry, `SELECT status, COUNT(*) c FROM bug WHERE ${where.join(' AND ')} GROUP BY status`, params)) {
+    // 已归档单独计数：状态 tab 只统计未归档 Bug，归档 tab 单独展示，避免归档后仍混在正常列表
+    archived += Number(pGet(entry, `SELECT COUNT(*) c FROM bug WHERE ${where.join(' AND ')} AND archived = 1`, params)?.c || 0);
+    for (const r of pAll(entry, `SELECT status, COUNT(*) c FROM bug WHERE ${where.join(' AND ')} AND archived = 0 GROUP BY status`, params)) {
       counts[r.status || ''] = (counts[r.status || ''] || 0) + r.c;
       total += r.c;
     }
   }
-  return { total, counts };
+  return { total, counts, archived };
 }
 
 export function getBug(id, projectId) {

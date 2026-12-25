@@ -135,7 +135,9 @@
       entity="requirement"
       :project-id="req?.project_id || ''"
       :record-id="req?.key || ''"
+      :record-label="req ? (req.id + ' ' + req.title) : ''"
       :quick-actions="['opinion', 'update']"
+      :apply-fn="applyAiRequirement"
       @open-update="openAiUpdate"
       @opinion-saved="refreshReq"
     />
@@ -151,10 +153,10 @@ import FilePreview from '@/components/file/preview.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import CopyId from '@/components/CopyId.vue';
 import AiUpdate from '@/components/AiUpdate.vue';
-import { updateRequirement, getRequirement } from '@/api/library';
+import { updateRequirement, getRequirement, createRequirement } from '@/api/library';
 
 const { t } = useI18n({ useScope: 'global' });
-defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq']);
+const emit = defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq', 'refresh']);
 
 const type = ref('doc');
 const doc = ref(null);
@@ -169,6 +171,21 @@ const openAiUpdate = () => { updateRef.value?.show(); };
 const refreshReq = async () => {
   if (!req.value) return;
   try { req.value = await getRequirement(req.value.key, req.value.project_id); } catch { /* request 层已提示 */ }
+};
+
+// AI 录入新需求（与列表页同一创建链路，成功后通知列表刷新）
+const applyAiRequirement = async (data) => {
+  await createRequirement({
+    project_id: req.value?.project_id,
+    id: data.id,
+    kind: data.kind || 'requirement',
+    title: data.title || '(未命名需求)',
+    category: data.category || '',
+    basis: data.basis || '',
+    related: data.related || '',
+  });
+  ElMessage.success(t('message.saveSuccess'));
+  emit('refresh');
 };
 
 const dialogTitle = computed(() => {

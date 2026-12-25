@@ -126,10 +126,13 @@
                 <span v-if="r.created_at">{{ $t('requirement.created') }} {{ formatDateTime(r.created_at) }}</span>
                 <span v-if="r.updated_at && r.updated_at !== r.created_at"> · {{ $t('requirement.updated') }} {{ formatDateTime(r.updated_at) }}</span>
               </div>
-              <div class="req-card__actions" @click.stop>
+              <div class="req-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(r)">{{ $t('requirement.detail') }}</el-button>
                 <el-button v-if="canCreatePlan(r)" size="small" link type="primary" @click="createPlan(r)">{{ $t('requirement.createPlan') }}</el-button>
                 <el-button size="small" link type="primary" @click="openEdit(r)">{{ $t('common.edit') }}</el-button>
+                <el-button size="small" link type="primary" @click="openAiAdjust(r)">
+                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
+                </el-button>
                 <el-button v-if="canDelete(r)" size="small" link type="danger" @click="onRemove(r)">{{ $t('common.delete') }}</el-button>
                 <el-button
                   v-else
@@ -168,6 +171,7 @@
       @openAcceptance="openAcceptance"
       @edit="openEdit"
       @createPlan="createPlan"
+      @refresh="refreshAfterAction"
     />
     <ClosureDialog ref="closureRef" @openPlan="openPlanDialog" @openCase="openCaseDialog" @openRun="openRunDrawer" />
     <PlanDetail
@@ -179,6 +183,7 @@
     <PlanEdit ref="planEditRef" @submitSuccess="refreshAfterAction" />
     <TestCaseDialog ref="caseRef" />
     <ExecutionDrawer :run-id="activeRunId" :project-id="currentProjectId" @closed="activeRunId = ''" />
+    <AiUpdate ref="aiUpdateRef" entity="requirement" :id="aiTarget?.key || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
     <LibraryEdit ref="editRef" @submitSuccess="onEdited" />
     <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
@@ -193,7 +198,7 @@ import { Plus, Search, MagicStick, Document, VideoPlay, CircleCheck } from '@ele
 import { compositionTableData } from '@/composition/table/Data';
 import {
   getRequirementList, getRequirementSummary, batchArchiveRequirements,
-  cleanupRequirementLinks, addRequirement, removeRequirement, archiveRequirement,
+  cleanupRequirementLinks, addRequirement, editRequirement, removeRequirement, archiveRequirement,
 } from '@/api/requirement';
 import { getPlan } from '@/api/plan';
 import { useProjectStore } from '@/composition/projectStore';
@@ -205,6 +210,7 @@ import LibraryEdit from '@/views/library/edit.vue';
 import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import AiIntake from '@/components/AiIntake.vue';
+import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -348,6 +354,8 @@ const planDetailRef = ref(null);
 const planEditRef = ref(null);
 const caseRef = ref(null);
 const activeRunId = ref('');
+const aiUpdateRef = ref(null);
+const aiTarget = ref(null);
 
 const openDetail = (row) => detailRef.value?.show(row);
 const openAdd = () => editRef.value?.show('requirement', null);
@@ -364,9 +372,22 @@ const createPlan = (r) => {
 // 已实现 / 已归档的需求不再提供「制定计划」：要追加工作应重新打开计划，避免把已闭环需求拉回未完成
 const canCreatePlan = (r) => r.kind === 'requirement' && !['implemented', 'archived'].includes(r.derived_status);
 // 已承接计划或关联 Bug 的需求不能删除：删除会让计划、测试记录与 Bug 失去上游关联，只能归档
-const canDelete = (r) => !(Number(r.plan_count) > 0) && !(r.bug_ids || []).length;
+const canDelete = (r) => !(Number(r.plan_count) > 0) && !(r.plan_ids || []).length && !(r.bug_ids || []).length;
 
 const openClosure = (r, tab) => { closureRef.value?.show(r, tab); };
+
+// 列表直接对单条需求做 AI 调整（改标题/分类/依据/关联等），无需先开详情
+const openAiAdjust = async (r) => {
+  aiTarget.value = r;
+  await nextTick();
+  aiUpdateRef.value?.show();
+};
+const onAiAdjusted = async ({ data }) => {
+  if (!aiTarget.value) return;
+  await editRequirement(aiTarget.value.key, { project_id: aiTarget.value.project_id, ...data });
+  ElMessage.success(t('message.saveSuccess'));
+  refreshAfterAction();
+};
 
 const openPlanDialog = async (id) => {
   if (!id) return;
@@ -475,7 +496,7 @@ onMounted(applyQuery);
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
 .req-card__meta-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .req-card__meta-link:hover { color: var(--el-color-primary); text-decoration: underline; }
-.req-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.req-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .req-card__time { font-size: 12px; color: var(--text-tertiary); }
 .req-card__actions { display: flex; gap: 4px; }
 .filter-bar {

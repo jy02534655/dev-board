@@ -121,6 +121,8 @@ app.use((err, _req, res, _next) => {
 reconcileRunningRuns();
 startScheduleTick();
 
-app.listen(PORT, HOST, () => {
-  console.log(`dev-board server listening on http://${HOST}:${PORT}`);
+// PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
+const server = app.listen(PORT, HOST, () => {
+  const actualPort = server.address()?.port || PORT;
+  console.log(`dev-board server listening on http://${HOST}:${actualPort}`);
 });

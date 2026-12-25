@@ -40,8 +40,8 @@
     "tokenPrompt": "Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser."
   },
   "ai": {
-    "title": "AI Assisted Intake",
-    "intake": "AI Intake",
+    "title": "AI Assistant",
+    "intake": "AI Assistant",
     "notConfigured": "AI is not configured. Set DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL on the server to enable.",
     "hint": "Paste a problem/requirement description; AI extracts structured fields, then create on confirm.",
     "placeholder": "Paste the problem or requirement description…",
@@ -144,7 +144,9 @@
     "forceReady": "Generate with what I have",
     "forceReadyPrompt": "(User request: generate the complete structured result from the information already provided; do not ask more questions)",
     "recordTitle": "AI Assistant · Record Q&A",
-    "askAi": "Ask AI",
+    "askAi": "AI Assistant",
+    "adjust": "AI adjust",
+    "ctxTag": "Context: {label}",
     "quickOpinion": "Generate review opinion",
     "quickPlanDraft": "Generate plan draft",
     "quickUpdate": "AI assisted update",
