@@ -40,6 +40,9 @@
             </div>
             <div v-if="states[p.id]?.last_error" class="sync-card__error">{{ states[p.id].last_error }}</div>
             <div class="sync-card__footer">
+              <el-button v-if="states[p.id]?.provider" size="small" type="success" :loading="syncingId === p.id" @click="syncOne(p)">
+                <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
+              </el-button>
               <el-button size="small" type="primary" @click="openDialog(p.id)">{{ $t('sync.openSettings') }}</el-button>
             </div>
           </el-card>
@@ -70,6 +73,7 @@ const projects = ref([]);
 const states = ref({});
 const loading = ref(false);
 const syncingAll = ref(false);
+const syncingId = ref('');
 const dialogRef = ref(null);
 
 const tagType = (status) => ({ ok: 'success', error: 'danger', configured: 'info' }[status] || 'info');
@@ -94,6 +98,16 @@ const load = async () => {
 };
 
 const openDialog = (pid) => { dialogRef.value?.showDialog(pid); };
+
+// 单项目立即同步（已配置项目的卡片按钮）
+const syncOne = async (p) => {
+  syncingId.value = p.id;
+  try {
+    await syncNow(p.id);
+    ElMessage.success(t('sync.syncDone'));
+    await load();
+  } catch { /* 错误已由 request 层提示 */ } finally { syncingId.value = ''; }
+};
 
 // 全部同步：逐个项目同步（未配置的项目会返回提示，不中断整体）
 const syncAll = async () => {
