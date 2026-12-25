@@ -1,6 +1,6 @@
 // routes/ai.js — AI 辅助录入 + AI 意见 + 多模型配置
 import { Router } from 'express';
-import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, aiConfigured } from '../core/ai.js';
+import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, generateUpdateDraft, aiConfigured } from '../core/ai.js';
 import * as cfg from '../core/aiConfig.js';
 import * as m from '../core/managers.js';
 
@@ -51,9 +51,9 @@ router.post('/config/active', (req, res) => {
   res.json({ success: true, data: r.data });
 });
 
-// POST /api/ai/extract — { entity: 'bug'|'requirement'|'plan', project_id, text }
+// POST /api/ai/extract — { entity, project_id, text, history? }
 router.post('/extract', async (req, res) => {
-  const { entity, project_id, text } = req.body || {};
+  const { entity, project_id, text, history } = req.body || {};
   if (!entity || !['bug', 'requirement', 'plan'].includes(entity)) {
     return res.status(400).json({ success: false, errors: [{ field: 'entity', message: 'entity 只能是 bug / requirement / plan' }] });
   }
@@ -62,12 +62,12 @@ router.post('/extract', async (req, res) => {
   }
   try {
     const r = entity === 'bug'
-      ? await extractBug({ projectId: project_id, text })
+      ? await extractBug({ projectId: project_id, text, history })
       : entity === 'plan'
-        ? await extractPlan({ projectId: project_id, text })
-        : await extractRequirement({ projectId: project_id, text });
+        ? await extractPlan({ projectId: project_id, text, history })
+        : await extractRequirement({ projectId: project_id, text, history });
     if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
-    res.json({ success: true, data: r.data });
+    res.json({ success: true, data: r.data, reasoning: r.reasoning || null });
   } catch (e) {
     res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
   }
@@ -106,6 +106,29 @@ router.post('/plan-draft', async (req, res) => {
     const r = await generatePlanDraft({ record, instruction: String(instruction || '') });
     if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
     res.json({ success: true, data: r.data });
+  } catch (e) {
+    res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
+  }
+});
+
+// POST /api/ai/update-draft — { entity, id, project_id, instruction, history? } → AI 基于当前记录 + 用户意图生成更新字段
+router.post('/update-draft', async (req, res) => {
+  const { entity, id, project_id, instruction, history } = req.body || {};
+  if (!entity || !['bug', 'plan', 'requirement'].includes(entity)) {
+    return res.status(400).json({ success: false, errors: [{ field: 'entity', message: 'entity 只能是 bug / plan / requirement' }] });
+  }
+  if (!id) return res.status(400).json({ success: false, errors: [{ field: 'id', message: 'id 必填' }] });
+  let record;
+  try {
+    if (entity === 'bug') record = m.getBug(id, project_id)?.data;
+    else if (entity === 'plan') record = m.getPlan(id, project_id)?.data;
+    else record = m.getRequirement(id, project_id)?.data;
+  } catch { record = null; }
+  if (!record) return res.status(404).json({ success: false, errors: [{ field: 'id', message: '记录不存在' }] });
+  try {
+    const r = await generateUpdateDraft({ entity, record, instruction: String(instruction || ''), history });
+    if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
+    res.json({ success: true, data: r.data, reasoning: r.reasoning || null });
   } catch (e) {
     res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
   }

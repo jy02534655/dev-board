@@ -6,7 +6,8 @@
     "scripts": "Test Scripts",
     "testRuns": "Test Runs",
     "library": "Library",
-    "aiConfig": "AI Settings"
+    "aiConfig": "AI Settings",
+    "requirements": "Requirements"
   },
   "common": {
     "add": "Add",
@@ -60,6 +61,21 @@
     "saveToRecord": "Save to record",
     "saved": "Saved",
     "savedToast": "AI opinion saved to record",
+    "updateTitle": "AI Assisted Update",
+    "updateHint": "Describe your modification intent; AI generates updated fields based on the current record. Enter intent on the left, review and edit generated fields on the right, then confirm to submit.",
+    "updatePlaceholder": "Describe modification intent, e.g. change severity to high, add repro steps…",
+    "generateUpdate": "Generate Update",
+    "updateTextRequired": "Please describe your modification intent first",
+    "reset": "Reset",
+    "changesLabel": "Change Summary",
+    "updateEmpty": "Enter modification intent and click Generate Update",
+    "updateFormLabel": "Updated Fields (editable)",
+    "applyUpdate": "Confirm Update",
+    "you": "You",
+    "ai": "AI",
+    "thinking": "Thinking",
+    "formEmpty": "Enter content and click Extract with AI",
+    "formLabel": "Extracted result (editable)",
     "fields": {
       "title": "Title",
       "type": "Category",
@@ -111,5 +127,8 @@
     "deleteSuccess": "Deleted",
     "networkError": "Network error, please retry",
     "fieldError": "Submit failed, please check the form"
+  },
+  "lib": {
+    "requirementMoved": "The requirement ledger now lives on the Requirements page (before Plans); Library keeps docs and acceptance only."
   }
 }
