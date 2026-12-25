@@ -51,6 +51,7 @@
 - **需求先行**：任何功能改动都算需求——包括 UI 修复、按钮/loading 体验优化、错误提示改进、菜单调整，一律先登记需求（`docs/需求台账.md` 或 REST 录入）再写代码，不得以「改动太小」为由跳过。新计划必须关联至少 1 条需求（`requirement_ids`）；未关联需求的新计划会被 `createPlan` 拒绝。需求先登记在 `docs/需求台账.md`（走 REST/MCP 写回），不要先建计划再补需求。
 - **计划承接**：创建/调整计划后，需求台账「关联 bug/计划」列必须出现该计划编号；通过 REST/MCP 创建计划时服务端自动写回，手工改库不算。
 - **完成门槛**：计划 `status=done` 前必须有非空 `config.test_cases`、至少 1 条关联需求、至少 1 条 `test_run`（`plan_id` 指向该计划，`status=passed`，脚本执行或人工验证均可）。门槛未过返回 400，不得绕过接口直接改库。
+- **测试用例前置**：创建计划时必须同时登记对应的测试用例（`config.test_cases` 至少 1 条），dev-board 会拒绝缺测试用例的新计划（与「必须关联需求」同级门槛）；不得先建空计划后补。
 - **测试脚本入库**：新写的测试脚本必须登记进 dev-board 测试脚本注册表（`POST /api/scripts` / MCP `register_script`，落项目库 `script` 表），写清名称、类型、执行命令、功能说明（测什么、前置依赖、产物位置、注意事项）、参数、超时、门控与标签；并通过 `POST /api/links` / MCP `link_script` 关联对应计划或 Bug（`source_type=plan|bug`）。只把脚本文件写进仓库、未在 dev-board 注册并关联的，视为脚本未入库、闭环未完成；计划 `done` 前其测试脚本必须已入库且能经 dev-board 触发执行。脚本文件与注册信息随改动一并提交入库。
 - **测试记录**：跑脚本走 `run_script` / `POST /api/test-runs/run/:scriptId`；没有脚本可跑的计划用 `POST /api/plans/:id/verify` 或 MCP `record_plan_verification` 记录人工验证。`skipped` / `queued` 如实保留，不得改成 `passed`。
 - **缺口查询**：`GET /api/requirements?gap=...`、`GET /api/plans?gap=...`；需求派生状态由关联计划状态 + 测试记录计算，`impl_status` 仅作人工备注。

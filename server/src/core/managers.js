@@ -522,6 +522,12 @@ export function createPlan(body) {
   if (!requirementIds.length) {
     return { errors: [{ field: 'requirement_ids', message: '新计划必须先关联需求：请先在「需求」页登记需求，再按需求制定计划' }] };
   }
+  // 测试用例前置：与「必须关联需求」同级门槛（REQ-PLANTC-001）——创建计划时必须同时登记对应的测试用例，
+  // 避免「空计划流转」导致验收口径与开发脱节；后续补用例走 updatePlan
+  const testCases = Array.isArray(body.config?.test_cases) ? body.config.test_cases : [];
+  if (!testCases.length) {
+    return { errors: [{ field: 'config.test_cases', message: '新计划必须同时登记测试用例：config.test_cases 至少 1 条（如 [{ id: "TC1", title: "场景", detail: "步骤/预期" }]）' }] };
+  }
   if (body.status === 'done') {
     return { errors: [{ field: 'status', message: '新计划不能直接标记完成：先补充测试用例并跑通测试记录' }] };
   }

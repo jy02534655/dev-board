@@ -59,9 +59,12 @@ plan_id = r['data']['id']
 st, r = call('PUT', f'/plans/{plan_id}', {'project_id': pid, 'title': '回归计划A改', 'status': 'in_progress', 'config': {'summary': '摘要A2'}})
 cfg = r['data']['config'] if st == 200 else {}
 check('更新计划(config 浅合并保留 checklist/acceptance)', st == 200 and cfg.get('checklist') and cfg.get('acceptance') == '验收A', cfg)
-st, r = call('POST', '/plans', {'project_id': pid, 'title': '回归计划B', 'category': '测试', 'status': 'planning', 'requirement_ids': [req_id]})
+st, r = call('POST', '/plans', {'project_id': pid, 'title': '回归计划B', 'category': '测试', 'status': 'planning', 'requirement_ids': [req_id], 'config': {'test_cases': ['TC-B1']}})
 check('创建计划B', st == 200 and r.get('data', {}).get('id'), r)
 plan2 = r['data']['id'] if st == 200 else plan_id
+# 计划创建门槛（REQ-PLANTC-001）：缺 test_cases 的建计划请求必须被 400 拒绝
+st, r = call('POST', '/plans', {'project_id': pid, 'title': '回归计划缺用例', 'category': '测试', 'status': 'planning', 'requirement_ids': [req_id]})
+check('创建计划缺测试用例被拒(400, config.test_cases)', st == 400 and any(e.get('field') == 'config.test_cases' for e in (r.get('errors') or [])), r)
 st, r = call('GET', '/plans', params={'project_id': pid, 'q': '回归', 'category': '测试', 'priority': 'P1', 'status': 'in_progress'})
 check('计划模糊+分类+优先级+状态组合筛选', st == 200 and r['total'] == 1 and r['data'][0]['id'] == plan_id, r.get('total'))
 st, r = call('GET', '/plans/categories', params={'project_id': pid})

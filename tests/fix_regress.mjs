@@ -192,8 +192,11 @@ const delFree = m.deleteRequirement('FIX-REQ-002', pid);
 ok('需求：未关联计划时可删除', !delFree.errors, JSON.stringify(delFree.errors || {}));
 
 // ── 7. 删除计划不破坏 transferred 不变量（P0-2） ──
-const planB = m.createPlan({ project_id: pid, title: '删计划转需求回归', status: 'planning', requirement_ids: ['FIX-REQ-001'] });
+const planB = m.createPlan({ project_id: pid, title: '删计划转需求回归', status: 'planning', requirement_ids: ['FIX-REQ-001'], config: { test_cases: ['TC-DEL-1'] } });
 ok('P0-2：创建承接计划', !planB.errors && !!planB.data?.id, JSON.stringify(planB.errors || {}));
+// 计划创建门槛（REQ-PLANTC-001）：缺测试用例的建计划请求必须被拒绝
+const planNoTc = m.createPlan({ project_id: pid, title: '缺用例计划', status: 'planning', requirement_ids: ['FIX-REQ-001'] });
+ok('创建计划缺测试用例被拒(config.test_cases)', !!planNoTc.errors && planNoTc.errors.some((e) => e.field === 'config.test_cases'), JSON.stringify(planNoTc.errors || {}));
 const bugTrans = m.createBug({ project_id: pid, plan_id: planB.data.id, title: '转需求 Bug', status: 'transferred', severity: 'normal' });
 ok('P0-2：创建 transferred Bug', !bugTrans.errors && !!bugTrans.data?.id, JSON.stringify(bugTrans.errors || {}));
 const delPlanB = m.deletePlan(planB.data.id, pid);
