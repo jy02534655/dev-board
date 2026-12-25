@@ -123,14 +123,22 @@ try {
   const planCardsBefore = await page.locator('.plan-card').count();
   // 诊断：卡片为 0 时打印当前项目与接口返回，便于区分“没数据”与“取数失败”
   if (planCardsBefore === 0) {
-    const dbg = await page.evaluate(async () => {
-      const pid = localStorage.getItem('devboard-project-id');
-      const r = await fetch(`/api/plans?project_id=${pid}`);
-      const j = await r.json().catch(() => ({}));
-      const d = j.data;
-      return { pid, n: Array.isArray(d) ? d.length : (d && d.list ? d.list.length : -1) };
-    });
-    console.log(`诊断 计划页：localStorage 项目=${dbg.pid} 接口条数=${dbg.n}`);
+    try {
+      const dbg = await page.evaluate(async () => {
+        const pid = localStorage.getItem('devboard-project-id');
+        try {
+          const r = await fetch(`/api/plans?project_id=${pid}`);
+          const j = await r.json();
+          const d = j.data;
+          return { pid, n: Array.isArray(d) ? d.length : (d && d.list ? d.list.length : -1) };
+        } catch (e) {
+          return { pid, n: 'fetch 失败: ' + e.message };
+        }
+      });
+      console.log(`诊断 计划页：localStorage 项目=${dbg.pid} 接口条数=${dbg.n}`);
+    } catch (e) {
+      console.log(`诊断 计划页失败（不影响断言）：${e.message}`);
+    }
   }
   // 切到「已完成」状态 tab
   const doneTab = page.locator('.status-tabs .el-tabs__item', { hasText: '已完成' });
