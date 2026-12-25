@@ -137,9 +137,9 @@ const navItems = [
   { route: 'requirements', icon: Tickets, i18nKey: 'nav.requirements' },
   { route: 'plans', icon: Collection, i18nKey: 'nav.plans' },
   { route: 'bugs', icon: Warning, i18nKey: 'nav.bugs' },
+  { route: 'library', icon: Reading, i18nKey: 'nav.library' },
   { route: 'scripts', icon: Cpu, i18nKey: 'nav.scripts' },
   { route: 'test-runs', icon: VideoPlay, i18nKey: 'nav.testRuns' },
-  { route: 'library', icon: Reading, i18nKey: 'nav.library' },
   { route: 'sync', icon: Share, i18nKey: 'nav.cloudSync' },
   { route: 'ai-config', icon: Setting, i18nKey: 'nav.aiConfig' },
 ];
