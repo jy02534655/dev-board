@@ -38,7 +38,9 @@ dev-board/
 
 ## 启动
 
-**Windows 一键启动**：直接双击根目录 `start.bat`。脚本会自动检查 `node` / `npm`、按需安装前后端依赖，只在**一个窗口**内后台启动后端、前台运行前端（已运行的端口会自动跳过，避免重复启动）。启动后访问 `http://localhost:5175` 即可（后端 API 在 `http://127.0.0.1:5180`）；关闭这一个窗口即同时停止前后端。
+**环境要求**：Node.js ≥ 22.5（数据层 `node:sqlite` 需要）与 Python 3（资料库验收/需求写入与全量同步由 `tools/sync_legend_library.py` 回写源 Markdown；回归脚本也使用 Python）。`start.bat` 会自动检查 `node` / `npm` / `python`。
+
+**Windows 一键启动**：直接双击根目录 `start.bat`。脚本会自动检查 `node` / `npm` / `python`、按需安装前后端依赖，只在**一个窗口**内后台启动后端、前台运行前端（已运行的端口会自动跳过，避免重复启动）。启动后访问 `http://localhost:5175` 即可（后端 API 在 `http://127.0.0.1:5180`）；关闭这一个窗口即同时停止前后端。
 
 手动启动（或需要覆盖端口时）：
 
@@ -188,5 +190,6 @@ cd server && npm test                  # 自动起临时端口 5199 服务 + 临
 ```
 
 > 回归脚本已入库在 `tests/`（`tests/run_all.mjs` 为统一入口），不再依赖 `.temp/`。
-> 回归默认使用临时端口与 `tests/.tmp-test-data/` 临时项目，不触碰运行中的 5180/5175 与真实项目库；
+> 回归默认使用临时端口与临时数据目录（`DEVBOARD_DATA_DIR`）、临时项目目录，不触碰运行中的 5180/5175 与真实项目库；
+> UI 冒烟依赖 `web/node_modules` 中的 Playwright 与已构建的 `web/dist`，缺失时自动跳过并说明原因。
 > 同一项目只用一个 dev-board 实例执行脚本：跨实例只做同脚本去重，不同脚本的排队是进程内的。

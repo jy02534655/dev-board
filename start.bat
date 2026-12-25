@@ -32,6 +32,19 @@ if errorlevel 1 (
   exit /b 1
 )
 
+where python >nul 2>nul
+if errorlevel 1 (
+  echo [错误] 未找到 python，资料库写入/同步与回归脚本需要 Python 3
+  pause
+  exit /b 1
+)
+python -c "import sys; sys.exit(0 if sys.version_info.major >= 3 else 1)" >nul 2>nul
+if errorlevel 1 (
+  echo [错误] 需要 Python 3（资料库写入/同步与回归脚本依赖）
+  pause
+  exit /b 1
+)
+
 if not exist "%~dp0server\node_modules" (
   echo [准备] 安装后端依赖...
   call npm --prefix "%~dp0server" install
