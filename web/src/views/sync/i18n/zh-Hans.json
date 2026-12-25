@@ -77,6 +77,26 @@
     "currentProject": "当前项目",
     "allProjects": "全部项目同步状态",
     "noProject": "请先在项目页选择一个项目",
-    "lastError": "最近错误"
+    "lastError": "最近错误",
+    "progressTitle": "同步进度",
+    "stageExport": "导出本地",
+    "stagePush": "推送到云端",
+    "stagePull": "拉取云端",
+    "stageMerge": "合并",
+    "stageApply": "写回本地",
+    "pushed": "推送",
+    "pulled": "拉回",
+    "remoteWins": "远端胜",
+    "localWins": "本地胜",
+    "conflictShort": "{n} 行冲突",
+    "conflictFound": "发现 {n} 行冲突，需手动合并",
+    "syncFailed": "同步失败",
+    "conflictTitle": "同步冲突手动合并",
+    "conflictEmpty": "暂无待合并冲突",
+    "keepLocal": "保留本地",
+    "keepRemote": "保留远端",
+    "manualEdit": "手动编辑",
+    "resolveMerge": "应用合并",
+    "mergeDone": "冲突已合并"
   }
 }

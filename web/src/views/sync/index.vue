@@ -44,6 +44,9 @@
               <el-button v-if="states[p.id]?.provider" size="small" type="success" :loading="syncingId === p.id" @click="syncOne(p)">
                   <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
                 </el-button>
+              <el-button v-if="states[p.id]?.provider" size="small" type="warning" :loading="restoringId === p.id" @click="restoreOne(p)">
+                  <el-icon><Download /></el-icon>{{ $t('sync.restore') }}
+                </el-button>
               <el-button size="small" type="primary" @click="openDialog(p.id)">{{ $t('sync.openSettings') }}</el-button>
             </div>
           </el-card>
@@ -53,19 +56,23 @@
 
     <SyncDialog ref="dialogRef" @synced="load" />
     <SyncLogDialog ref="logRef" />
+    <SyncProgressDialog ref="progressRef" @done="onSyncDone" />
+    <SyncConflictDialog ref="conflictRef" @resolved="load" />
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Refresh } from '@element-plus/icons-vue';
-import { ElMessage } from 'element-plus';
+import { Refresh, Download } from '@element-plus/icons-vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { getAllProjects } from '@/api/project';
-import { getSyncState, syncNow } from '@/api/sync';
+import { getSyncState, syncNow, restoreFromCloud } from '@/api/sync';
 import { useProjectStore } from '@/composition/projectStore';
 import SyncDialog from '@/components/sync/SyncDialog.vue';
 import SyncLogDialog from '@/components/sync/SyncLogDialog.vue';
+import SyncProgressDialog from '@/components/sync/SyncProgressDialog.vue';
+import SyncConflictDialog from '@/components/sync/SyncConflictDialog.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -77,8 +84,11 @@ const states = ref({});
 const loading = ref(false);
 const syncingAll = ref(false);
 const syncingId = ref('');
+const restoringId = ref('');
 const dialogRef = ref(null);
 const logRef = ref(null);
+const progressRef = ref(null);
+const conflictRef = ref(null);
 
 const tagType = (status) => ({ ok: 'success', error: 'danger', configured: 'info' }[status] || 'info');
 const tagText = (status) => ({ ok: t('sync.tagOk'), error: t('sync.tagError'), configured: t('sync.tagConfigured') }[status] || status);
@@ -104,14 +114,41 @@ const load = async () => {
 const openDialog = (pid) => { dialogRef.value?.showDialog(pid); };
 const openLog = (pid) => { logRef.value?.showDialog(pid); };
 
-// 单项目立即同步（卡片按钮）
-const syncOne = async (p) => {
+// 单项目立即同步（卡片按钮）：流式进度弹窗，完成后刷新；若有冲突转手动合并弹窗
+const syncOne = (p) => {
   syncingId.value = p.id;
+  progressRef.value?.showDialog(p.id, states.value[p.id]?.provider || '');
+};
+
+const onSyncDone = async (data) => {
+  syncingId.value = '';
+  if (data?.conflicts?.length) {
+    conflictRef.value?.showDialog(currentProjectId.value || '');
+    return;
+  }
+  ElMessage.success(t('sync.syncDone'));
+  await load();
+};
+
+const onSyncConflict = (n) => {
+  conflictRef.value?.showDialog(currentProjectId.value || '');
+};
+
+// 单项目从云端恢复（卡片按钮，需二次确认）
+const restoreOne = async (p) => {
   try {
-    await syncNow(p.id);
-    ElMessage.success(t('sync.syncDone'));
+    await ElMessageBox.confirm(
+      t('sync.restoreConfirm'),
+      t('sync.restore'),
+      { type: 'warning', confirmButtonText: t('sync.restore'), cancelButtonText: t('common.cancel') },
+    );
+  } catch { return; /* 用户取消 */ }
+  restoringId.value = p.id;
+  try {
+    await restoreFromCloud(p.id);
+    ElMessage.success(t('sync.restoreDone'));
     await load();
-  } catch { /* 错误已由 request 层提示 */ } finally { syncingId.value = ''; }
+  } catch { /* 错误已由 request 层提示 */ } finally { restoringId.value = ''; }
 };
 
 // 全部同步：逐个项目同步（未配置的项目会返回提示，不中断整体）

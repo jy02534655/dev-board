@@ -85,6 +85,79 @@ router.post('/', async (req, res) => {
   res.json({ success: true, data: out.data });
 });
 
+// 流式同步进度：POST /api/sync/stream  body {project_id, provider?}  → SSE 分阶段进度
+router.post('/stream', async (req, res) => {
+  const r = resolveProject(req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  const entry = getProjectDb(req.body.project_id);
+  if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  res.set({
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders?.();
+  const send = (event, data) => { try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch { /* ignore */ } };
+  const finished = new Promise((resolve) => {
+    sync.syncProject(entry, {
+      providerName: req.body?.provider,
+      onProgress: (p) => send('progress', p),
+    }).then((out) => {
+      if (out.errors) send('error', { message: out.errors.map((e) => e.message).join('；') });
+      else send('done', out.data);
+      resolve();
+    }).catch((err) => { send('error', { message: String(err?.message || err) }); resolve(); });
+  });
+  req.on('close', () => { /* 客户端断开：sync 仍会跑完，结果丢弃 */ });
+  await finished;
+  try { res.end(); } catch { /* ignore */ }
+});
+
+// 待手动合并的冲突：GET /api/sync/conflicts?project_id=
+router.get('/conflicts', (req, res) => {
+  const r = resolveProject(req.query.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  const entry = getProjectDb(req.query.project_id);
+  if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  const rows = entry.db.prepare(
+    'SELECT id, table_name, row_id, local_json, remote_json, resolution, created_at FROM sync_merge_conflict WHERE project_id = ? ORDER BY created_at DESC',
+  ).all(entry.project.id);
+  const data = rows.map((x) => ({
+    id: x.id, table: x.table_name, row_id: x.row_id,
+    local: JSON.parse(x.local_json || '{}'),
+    remote: JSON.parse(x.remote_json || '{}'),
+    resolution: x.resolution, created_at: x.created_at,
+  }));
+  res.json({ success: true, data });
+});
+
+// 手动合并冲突：POST /api/sync/resolve  body {project_id, resolutions:[{table,row_id,choice,manual?}]}
+router.post('/resolve', (req, res) => {
+  const r = resolveProject(req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  const entry = getProjectDb(req.body.project_id);
+  if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  const out = sync.resolveMergeConflicts(entry, { resolutions: req.body?.resolutions || [] });
+  if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
+  res.json({ success: true, data: out.data });
+});
+
+// 恢复：POST /api/sync/restore  body {project_id, provider?, confirm}
+// 从云端拉取快照后全量覆盖本地（不经过 LWW 合并），需 confirm=true 才执行
+router.post('/restore', async (req, res) => {
+  const r = resolveProject(req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({ success: false, errors: [{ field: 'confirm', message: '恢复操作需 confirm=true 确认（本地数据将被云端快照全量覆盖）' }] });
+  }
+  const entry = getProjectDb(req.body.project_id);
+  if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  const out = await sync.restoreFromCloud(entry, { providerName: req.body?.provider });
+  if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
+  res.json({ success: true, data: out.data });
+});
+
 // 同步记录列表（分页，时间倒序）：GET /api/sync/log?project_id=&page=&limit=
 router.get('/log', (req, res) => {
   const r = resolveProject(req.query.project_id);

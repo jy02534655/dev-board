@@ -77,6 +77,26 @@
     "currentProject": "Current project",
     "allProjects": "Sync state of all projects",
     "noProject": "Select a project on the Projects page first",
-    "lastError": "Last error"
+    "lastError": "Last error",
+    "progressTitle": "Sync progress",
+    "stageExport": "Export local",
+    "stagePush": "Push to cloud",
+    "stagePull": "Pull from cloud",
+    "stageMerge": "Merge",
+    "stageApply": "Write back",
+    "pushed": "pushed",
+    "pulled": "pulled",
+    "remoteWins": "remote wins",
+    "localWins": "local wins",
+    "conflictShort": "{n} conflicts",
+    "conflictFound": "{n} conflicting rows need manual merge",
+    "syncFailed": "Sync failed",
+    "conflictTitle": "Sync conflict merge",
+    "conflictEmpty": "No pending conflicts",
+    "keepLocal": "Keep local",
+    "keepRemote": "Keep remote",
+    "manualEdit": "Edit manually",
+    "resolveMerge": "Apply merge",
+    "mergeDone": "Conflicts merged"
   }
 }

@@ -75,6 +75,39 @@ function mergeTable(localRows, remoteRows) {
   return { rows: [...map.values()], remoteWins, localWins };
 }
 
+// 冲突感知合并：以 last_sync_at 为基线做三方合并。
+// 双方自基线后都改过且内容不同 → 冲突（落 sync_merge_conflict，交给手动合并）；
+// 只有一方改过 → LWW 取新者；一方独有 → 合入。
+function mergeTableConflicts(entry, localRows, remoteRows, baseTime) {
+  const map = new Map(localRows.map((r) => [r.id, r]));
+  const conflicts = [];
+  let remoteWins = 0;
+  let localWins = 0;
+  const baseMs = baseTime ? Date.parse(baseTime) || 0 : 0;
+  const changedSince = (row) => {
+    if (!baseMs) return true; // 首次同步：无基线，全部按"已改"处理（走 LWW，不判冲突）
+    const t = Date.parse(row.updated_at || row.created_at || '') || 0;
+    return t > baseMs;
+  };
+  const sameRow = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const remote of remoteRows) {
+    if (!remote || !remote.id) continue;
+    const local = map.get(remote.id);
+    if (!local) { map.set(remote.id, remote); continue; }
+    const localChanged = changedSince(local);
+    const remoteChanged = changedSince(remote);
+    if (localChanged && remoteChanged && !sameRow(local, remote)) {
+      conflicts.push({ table: '', row_id: remote.id, local, remote });
+      continue; // 冲突行暂不入合并结果，等手动解决
+    }
+    const lt = String(local.updated_at || local.created_at || '');
+    const rt = String(remote.updated_at || remote.created_at || '');
+    if (rt > lt) { map.set(remote.id, remote); remoteWins++; }
+    else localWins++;
+  }
+  return { rows: [...map.values()], conflicts, remoteWins, localWins };
+}
+
 // 把合并结果写回本地（全表替换式：本地 ∪ 远端，按 LWW 取胜）
 function applyMerged(entry, merged) {
   const db = entry.db;
@@ -102,7 +135,7 @@ function applyMerged(entry, merged) {
 }
 
 // 统一同步入口
-export async function syncProject(entry, { providerName } = {}) {
+export async function syncProject(entry, { providerName, onProgress } = {}) {
   const state = getState(entry);
   const name = providerName || state?.provider;
   if (!name || !providers.has(name)) {
@@ -116,6 +149,7 @@ export async function syncProject(entry, { providerName } = {}) {
   const provider = providers.get(name);
   const config = parseJson(state?.config, {});
   const startedAtMs = Date.now();
+  const emit = (stage, extra = {}) => { try { onProgress?.({ stage, ...extra }); } catch { /* 进度回调失败不阻塞同步 */ } };
   const logSync = (status, extra = {}) => {
     try {
       pRun(entry,
@@ -128,24 +162,58 @@ export async function syncProject(entry, { providerName } = {}) {
   };
   try {
     // 1. push 本地全量
+    emit('export');
     const pushData = exportForSync(entry);
     if (pushData.errors) return pushData;
     const pushRes = await provider.push(entry.project.id, pushData.data, config);
+    emit('push', { pushed: pushRes?.pushed ?? null });
     // 2. pull 远端
     const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
+    emit('pull', { pulled: pullRes?.pulled ?? null });
     const remoteTables = (pullRes && pullRes.tables) || {};
-    // 3. LWW 合并
+    // 3. 冲突感知合并（三方：以 last_sync_at 为基线）
+    const baseTime = state?.last_sync_at || null;
     const merged = {};
+    const conflicts = [];
     const stats = { remoteWins: 0, localWins: 0, added: 0 };
     for (const t of SYNC_TABLES) {
       const local = readTable(entry, t);
-      const m = mergeTable(local, remoteTables[t] || []);
+      const m = mergeTableConflicts(entry, local, remoteTables[t] || [], baseTime);
       merged[t] = m.rows;
       stats.remoteWins += m.remoteWins;
       stats.localWins += m.localWins;
       stats.added += m.rows.length - local.length;
+      for (const c of m.conflicts) {
+        c.table = t;
+        conflicts.push(c);
+      }
+    }
+    emit('merge', { stats, conflicts: conflicts.length });
+    // 有冲突：不自动覆盖，落 sync_merge_conflict 交手动合并，返回冲突清单
+    if (conflicts.length) {
+      entry.db.prepare('DELETE FROM sync_merge_conflict WHERE project_id = ?').run(entry.project.id);
+      const ins = entry.db.prepare(
+        `INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, '', ?)`);
+      for (const c of conflicts) {
+        ins.run(`mc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+          entry.project.id, c.table, c.row_id, JSON.stringify(c.local), JSON.stringify(c.remote), now());
+      }
+      saveState(entry, { last_status: 'conflict', last_error: `${conflicts.length} 行冲突待手动合并` });
+      logSync('conflict', { error: `${conflicts.length} 行冲突待手动合并` });
+      emit('conflict', { conflicts: conflicts.length });
+      return {
+        data: {
+          provider: name,
+          pushed: pushRes?.pushed ?? null,
+          pulled: pullRes?.pulled ?? null,
+          conflicts: conflicts.map((c) => ({ table: c.table, row_id: c.row_id, local: c.local, remote: c.remote })),
+          state: { provider: name, cursor: (pullRes && pullRes.cursor) || state?.cursor || '', last_sync_at: state?.last_sync_at, last_status: 'conflict' },
+        },
+      };
     }
     const written = applyMerged(entry, merged);
+    emit('apply', { written });
     const nextCursor = (pullRes && pullRes.cursor) || state?.cursor || '';
     const st = saveState(entry, {
       provider: name, cursor: nextCursor, last_sync_at: now(), last_status: 'ok', last_error: '',
@@ -236,6 +304,36 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
     saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
     logSync('error', { error: String(err.message || err).slice(0, 500) });
     return { errors: [{ field: 'provider', message: `恢复失败：${String(err.message || err).slice(0, 300)}` }] };
+  }
+}
+
+// 手动合并冲突：逐行应用用户选择的版本（local/remote/manual），标记已解决
+export function resolveMergeConflicts(entry, { resolutions = [] } = {}) {
+  if (!entry) return { errors: [{ field: 'project_id', message: '项目库无法打开' }] };
+  if (!Array.isArray(resolutions) || !resolutions.length) {
+    return { errors: [{ field: 'resolutions', message: 'resolutions 不能为空' }] };
+  }
+  const db = entry.db;
+  db.exec('BEGIN');
+  try {
+    const resolvedIds = new Set();
+    for (const r of resolutions) {
+      const choice = r.choice;
+      const row = choice === 'remote' ? r.remote : (choice === 'manual' ? (r.manual || r.local) : r.local);
+      if (!row || !row.id) continue;
+      const cols = Object.keys(row);
+      if (!cols.length) continue;
+      db.prepare(`INSERT OR REPLACE INTO ${r.table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+        .run(...cols.map((c) => row[c]));
+      resolvedIds.add(`${r.table}::${r.row_id}`);
+      db.prepare('UPDATE sync_merge_conflict SET resolution = ?, resolved_at = ? WHERE project_id = ? AND table_name = ? AND row_id = ?')
+        .run(choice, now(), entry.project.id, r.table, r.row_id);
+    }
+    db.exec('COMMIT');
+    return { data: { resolved: resolvedIds.size } };
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return { errors: [{ field: 'resolve', message: `合并失败：${String(err.message || err).slice(0, 200)}` }] };
   }
 }
 

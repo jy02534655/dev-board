@@ -23,6 +23,47 @@ export function syncNow(projectId, provider) {
   return ajaxPostBack('/sync', { project_id: projectId, provider });
 }
 
+/** 流式同步进度（SSE，POST）：返回 async iterator，每步 {stage, ...}，done 事件带结果，error 事件带错误 */
+export async function* syncStream(projectId, provider, signal) {
+  const res = await fetch('/api/sync/stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project_id: projectId, provider }),
+    signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`同步流请求失败：${res.status}`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const frames = buf.split('\n\n');
+      buf = frames.pop() || '';
+      for (const frame of frames) {
+        const evLine = frame.split('\n').find((l) => l.startsWith('event:'));
+        const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
+        if (!dataLine) continue;
+        const event = evLine ? evLine.slice(6).trim() : 'message';
+        const data = JSON.parse(dataLine.slice(5).trim());
+        yield { event, data };
+      }
+    }
+  } finally { try { reader.cancel(); } catch { /* ignore */ } }
+}
+
+/** 待手动合并的冲突列表 */
+export function getConflicts(projectId) {
+  return ajaxBack('/sync/conflicts', { project_id: projectId });
+}
+
+/** 手动合并冲突：resolutions = [{table, row_id, choice: 'local'|'remote'|'manual', manual?}] */
+export function resolveConflicts(projectId, resolutions) {
+  return ajaxPostBack('/sync/resolve', { project_id: projectId, resolutions });
+}
+
 /** 从云端恢复（全量覆盖本地，需 confirm=true） */
 export function restoreFromCloud(projectId, provider) {
   return ajaxPostBack('/sync/restore', { project_id: projectId, provider, confirm: true });

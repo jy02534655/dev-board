@@ -24,7 +24,8 @@ import { recordChangeLog } from './libraryWrite.js';
 
 // ─── 通用辅助 ───
 function genId(prefix) {
-  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  // 强唯一 id：UUID 杜绝多人协作/合并时的撞号（时间戳+随机位理论可能撞）
+  return `${prefix}_${crypto.randomUUID()}`;
 }
 
 function parseJson(text, fallback) {
@@ -2421,6 +2422,72 @@ export function getDocCategories(projectId) {
     }
   }
   return { data: [...out.entries()].map(([category, count]) => ({ category, count })) };
+}
+
+// ─── 分类管理 ───
+// 分类是 free text 散落在 plan.category / bug.type / doc.category 三列（无独立字典表）；
+// 管理模块提供「列出 / 重命名 / 删除」三个批量操作，改名后下拉与标签因 DISTINCT 动态取数自动生效。
+// requirement.category 由需求台账章节标题派生重建，不纳入改名，避免与 Markdown 源冲突。
+const CATEGORY_SPECS = [
+  { entity: 'plan', table: 'plan', column: 'category' },
+  { entity: 'bug', table: 'bug', column: 'type' },
+  { entity: 'doc', table: 'doc', column: 'category' },
+];
+
+// 列出当前项目三组分类（计划 / Bug / 文档）+ 各自引用计数
+export function getCategoryGroups({ projectId } = {}) {
+  const counts = new Map(); // key: `${entity}::${name}` -> count
+  for (const entry of planEntries(projectId)) {
+    for (const spec of CATEGORY_SPECS) {
+      const rows = pAll(entry,
+        `SELECT ${spec.column} AS name, COUNT(*) c FROM ${spec.table} WHERE ${spec.column} <> '' GROUP BY ${spec.column}`);
+      for (const r of rows) {
+        const key = `${spec.entity}::${r.name}`;
+        counts.set(key, (counts.get(key) || 0) + r.c);
+      }
+    }
+  }
+  return CATEGORY_SPECS.map((spec) => ({
+    entity: spec.entity,
+    column: spec.column,
+    items: [...counts.entries()]
+      .filter(([k]) => k.startsWith(`${spec.entity}::`))
+      .map(([k, count]) => ({ name: k.slice(spec.entity.length + 2), count }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  }));
+}
+
+// 重命名分类：把该分类下所有实体的分类字段批量改为新名（新名已存在则等价于合并）
+export function renameCategory({ projectId, entity, oldName, newName } = {}) {
+  const spec = CATEGORY_SPECS.find((s) => s.entity === entity);
+  if (!spec) return { errors: [{ field: 'entity', message: 'entity 必须是 plan / bug / doc' }] };
+  if (!oldName || !newName) return { errors: [{ field: 'name', message: '旧名与新名必填' }] };
+  if (oldName === newName) return { errors: [{ field: 'name', message: '新旧名称相同' }] };
+  const entry = getProjectDb(projectId);
+  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
+  const updated = pRun(entry,
+    `UPDATE ${spec.table} SET ${spec.column} = ? WHERE ${spec.column} = ?`, [newName, oldName]).changes;
+  recordChangeLog(entry, {
+    entity: 'category', entityKey: entity, entityId: oldName,
+    action: 'rename', changes: [{ field: 'name', old: oldName, new: newName }],
+  });
+  return { data: { entity, old_name: oldName, new_name: newName, updated } };
+}
+
+// 删除分类：把该分类下所有实体的分类字段清空（不删实体本身）
+export function deleteCategory({ projectId, entity, name } = {}) {
+  const spec = CATEGORY_SPECS.find((s) => s.entity === entity);
+  if (!spec) return { errors: [{ field: 'entity', message: 'entity 必须是 plan / bug / doc' }] };
+  if (!name) return { errors: [{ field: 'name', message: '分类名称必填' }] };
+  const entry = getProjectDb(projectId);
+  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
+  const cleared = pRun(entry,
+    `UPDATE ${spec.table} SET ${spec.column} = '' WHERE ${spec.column} = ?`, [name]).changes;
+  recordChangeLog(entry, {
+    entity: 'category', entityKey: entity, entityId: name,
+    action: 'delete', changes: [{ field: 'name', old: name, new: '' }],
+  });
+  return { data: { entity, name, cleared } };
 }
 
 // 需求闭环的 SQL CTE：把「计划状态 + 测试统计 → 需求派生状态/缺口判断」下推到 SQLite，

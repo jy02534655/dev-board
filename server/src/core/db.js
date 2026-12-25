@@ -260,6 +260,19 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sync_conflicts_entity ON sync_conflicts(entity, entity_key);
+-- 同步手动合并冲突：双方自上次同步后都改过的分歧行，供弹窗手动选版本
+CREATE TABLE IF NOT EXISTS sync_merge_conflict (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  table_name  TEXT NOT NULL,
+  row_id      TEXT NOT NULL,
+  local_json  TEXT NOT NULL DEFAULT '{}',
+  remote_json TEXT NOT NULL DEFAULT '{}',
+  resolution  TEXT NOT NULL DEFAULT '',
+  resolved_at TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_merge_conflict_project ON sync_merge_conflict(project_id, created_at DESC);
 -- 同步记录：每次同步（成功/失败）落一条，供前端分页查看与清除
 CREATE TABLE IF NOT EXISTS sync_log (
   id          TEXT PRIMARY KEY,
@@ -300,6 +313,7 @@ function ensureSchema(db) {
   ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
   ensureSyncStateTable(db);
+  ensureSyncMergeConflictTable(db);
 }
 export { ensureSchema };
 
@@ -505,6 +519,18 @@ function ensureSyncStateTable(db) {
   const cols = db.prepare('PRAGMA table_info(sync_state)').all().map((c) => c.name);
   if (!cols.includes('sync_interval_min')) {
     db.exec('ALTER TABLE sync_state ADD COLUMN sync_interval_min INTEGER');
+  }
+}
+
+// 同步手动合并冲突表：老库补表（新库已在 PROJECT_SCHEMA 中包含）
+function ensureSyncMergeConflictTable(db) {
+  const cols = db.prepare('PRAGMA table_info(sync_merge_conflict)').all().map((c) => c.name);
+  if (!cols.length) {
+    db.exec(`CREATE TABLE IF NOT EXISTS sync_merge_conflict (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, table_name TEXT NOT NULL, row_id TEXT NOT NULL,
+      local_json TEXT NOT NULL DEFAULT '{}', remote_json TEXT NOT NULL DEFAULT '{}',
+      resolution TEXT NOT NULL DEFAULT '', resolved_at TEXT, created_at TEXT NOT NULL
+    )`);
   }
 }
 
