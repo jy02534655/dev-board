@@ -1,6 +1,6 @@
 // tests/safe_url_unit.mjs — Markdown 消毒器 URL 协议白名单单测（P1-6）
 import assert from 'node:assert/strict';
-import { safeUrl } from '../web/src/components/file/utils.js';
+import { safeUrl } from '../web/src/components/file/safeUrl.js';
 
 let pass = 0, failed = 0;
 const t = (name, fn) => {
