@@ -24,7 +24,14 @@ router.get('/state', (req, res) => {
   const entry = getProjectDb(req.query.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
   const row = entry.db.prepare('SELECT provider, config, cursor, last_sync_at, last_status, last_error, updated_at FROM sync_state WHERE project_id = ?').get(entry.project.id);
-  res.json({ success: true, data: row || { provider: '', config: '{}', cursor: '', last_sync_at: null, last_status: '', last_error: '' } });
+  // token 脱敏后再返回前端（密钥只存本地 .dev-board/，不回显明文）
+  let config = row?.config || '{}';
+  try {
+    const cfg = JSON.parse(config);
+    if (cfg && typeof cfg === 'object' && cfg.token) cfg.token = '***';
+    config = JSON.stringify(cfg);
+  } catch { /* 坏 JSON 原样返回 */ }
+  res.json({ success: true, data: row ? { ...row, config } : { provider: '', config, cursor: '', last_sync_at: null, last_status: '', last_error: '' } });
 });
 
 // 保存同步配置（token 等密钥存本地 .dev-board/，该目录已 gitignored）

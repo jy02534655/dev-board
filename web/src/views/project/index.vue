@@ -9,6 +9,9 @@
         <el-button type="primary" size="small" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
+        <el-button size="small" :disabled="!currentProjectId" @click="openSync">
+          <el-icon><Share /></el-icon>{{ $t('sync.title') }}
+        </el-button>
       </div>
       <el-card shadow="never">
         <BrandEmpty v-if="list.length === 0 && !loading" :text="$t('project.empty')" :hint="$t('project.emptyHint')" />
@@ -102,6 +105,7 @@
     </div>
 
     <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
+    <SyncDialog ref="syncRef" />
   </div>
 </template>
 
@@ -110,13 +114,15 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Switch, FolderOpened, Folder, Calendar } from '@element-plus/icons-vue';
+import { Plus, Switch, FolderOpened, Folder, Calendar, Share } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import ProjectEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
+import SyncDialog from '@/components/sync/SyncDialog.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -129,12 +135,18 @@ const bugStatuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'tran
 const list = ref([]);
 const loading = ref(false);
 const dialogRef = ref(null);
+const syncRef = ref(null);
+
+const openSync = () => { syncRef.value?.showDialog(currentProjectId.value); };
 
 const fetchList = async () => {
   loading.value = true;
   try { list.value = await getAllProjects(); } finally { loading.value = false; }
   refreshProjects();
 };
+
+// 浮动刷新按钮（App.vue）：重拉项目列表
+registerPageRefresher(fetchList);
 
 const isCurrent = (p) => p.id === currentProjectId.value;
 

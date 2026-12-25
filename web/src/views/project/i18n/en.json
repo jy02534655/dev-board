@@ -18,6 +18,37 @@
       "switch": "Switch to this project",
       "switched": "Switched to project \"{name}\"",
       "statusHint": "Click a status to view its list"
+    },
+    "sync": {
+      "title": "Cloud Sync",
+      "provider": "Provider",
+      "http": "HTTP Gateway",
+      "turso": "Turso Replica",
+      "endpoint": "Gateway URL",
+      "endpointPlaceholder": "https://your-gateway/sync",
+      "token": "Access Token",
+      "tokenPlaceholder": "Optional, for gateway auth",
+      "tokenConfigured": "Configured (leave blank to keep)",
+      "tursoUrl": "Database URL",
+      "tursoUrlPlaceholder": "libsql://your-db.turso.io",
+      "help": "Onboarding",
+      "helpTurso": "Create a database in the Turso console, copy its Database URL (starts with libsql://) and Token (JWT) into the fields above; save, then click Sync now.",
+      "helpHttp": "Deploy a sync gateway speaking the push/pull protocol (Cloudflare D1 Worker / Fly.io / self-hosted VPS all work) and fill its URL; token optional.",
+      "capAuto": "auto replica",
+      "capManual": "manual",
+      "syncNow": "Sync now",
+      "syncDone": "Sync finished",
+      "state": "Sync state",
+      "notConfigured": "Not configured",
+      "never": "Never synced",
+      "lastSync": "Last sync",
+      "lastStatus": "Last result",
+      "tagOk": "OK",
+      "tagError": "Failed",
+      "tagConfigured": "Configured",
+      "resultOk": "Synced",
+      "resultText": "Pushed {pushed} rows / pulled {pulled} rows",
+      "selectProviderFirst": "Select a provider first"
     }
   }
 }
