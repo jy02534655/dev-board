@@ -9,7 +9,8 @@
     "categories": "Categories",
     "aiConfig": "AI Settings",
     "cloudSync": "Cloud Sync",
-    "requirements": "Requirements"
+    "requirements": "Requirements",
+    "constraints": "Constraints"
   },
   "common": {
     "add": "Add",

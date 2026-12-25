@@ -502,6 +502,23 @@ export function validateAcceptance(body, { partial = false } = {}) {
   return errors;
 }
 
+// 项目自定义约束（约束管理模块 REQ-CONSMGR-002）：content 必填字符串，长度上限与托管块标记防护
+export function validateCustomConstraints(body) {
+  const errors = [];
+  if (typeof body.content !== 'string') {
+    errors.push({ field: 'content', message: 'content 必须为字符串' });
+    return errors;
+  }
+  if (body.content.length > 100000) {
+    errors.push({ field: 'content', message: '自定义约束内容过长（> 100000 字符）' });
+  }
+  if (/dev-board:(custom-)?constraints:(start|end)/.test(body.content)) {
+    errors.push({ field: 'content', message: '自定义约束不能包含托管块起止标记（dev-board:constraints / dev-board:custom-constraints）' });
+  }
+  checkEncodingDamage(body, ['content'], errors);
+  return errors;
+}
+
 export function validateRequirement(body, { partial = false } = {}) {
   const errors = [...checkUnknown(body, REQUIREMENT_FIELDS)];
   errors.push(...checkShape(body, {

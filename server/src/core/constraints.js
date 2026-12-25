@@ -285,3 +285,61 @@ export function getConstraintsStatus({ projects = null } = {}) {
     },
   };
 }
+
+// ─── 项目自定义约束（独立托管块，需求 REQ-CONSMGR-002） ───
+// 自定义约束落在项目 AGENTS.md 的独立托管块（dev-board:custom-constraints:start/end），
+// 通用约束同步（writeConstraintsToAgents / syncConstraintsToRegisteredProjects）只替换通用块，
+// 永远不会读写本块；本项目同步场景下自定义块内容逐字节保留。
+
+export const CUSTOM_CONSTRAINTS_START = '<!-- dev-board:custom-constraints:start -->';
+export const CUSTOM_CONSTRAINTS_END = '<!-- dev-board:custom-constraints:end -->';
+const CUSTOM_BLOCK_RE = /<!-- dev-board:custom-constraints:start -->[\s\S]*?<!-- dev-board:custom-constraints:end -->/;
+const CUSTOM_HEADER_LINE = '> 本块由 dev-board「约束管理」维护：块外内容保留，请勿在块内写托管块起止标记。';
+const CUSTOM_MARKER_RE = /dev-board:(custom-)?constraints:(start|end)/;
+
+// 读取项目 AGENTS.md 中的自定义约束正文（不含标记与说明行）
+// status: ok（有块）/ no_block（有 AGENTS.md 但无块，首次保存后创建）/ no_file（无 AGENTS.md）
+export function readCustomConstraints(projectPath) {
+  if (!projectPath || typeof projectPath !== 'string') {
+    return { errors: [{ field: 'path', message: '项目路径必填' }] };
+  }
+  const agentsPath = path.join(projectPath, 'AGENTS.md');
+  if (!fs.existsSync(agentsPath)) return { data: { has_block: false, content: '', status: 'no_file' } };
+  const text = fs.readFileSync(agentsPath, 'utf-8');
+  const m = CUSTOM_BLOCK_RE.exec(text);
+  if (!m) return { data: { has_block: false, content: '', status: 'no_block' } };
+  const lines = m[0].split(/\r?\n/);
+  // 行 0 = start 标记，行 1 = 说明行；正文 = 其余直到 end 标记前（去掉末尾的 end 标记行与空行）
+  const bodyLines = lines.slice(2);
+  while (bodyLines.length && (bodyLines[bodyLines.length - 1] === '' || bodyLines[bodyLines.length - 1] === CUSTOM_CONSTRAINTS_END)) bodyLines.pop();
+  return { data: { has_block: true, content: bodyLines.join('\n'), status: 'ok' } };
+}
+
+// 写入项目自定义约束（幂等 upsert：无块追加，有块原位替换；AGENTS.md 不存在则创建）
+export function writeCustomConstraints(projectPath, content) {
+  if (!projectPath || typeof projectPath !== 'string') {
+    return { errors: [{ field: 'path', message: '项目路径必填' }] };
+  }
+  if (typeof content !== 'string') {
+    return { errors: [{ field: 'content', message: 'content 必须为字符串' }] };
+  }
+  if (content.length > 100000) {
+    return { errors: [{ field: 'content', message: '自定义约束内容过长（> 100000 字符）' }] };
+  }
+  // 禁止自定义内容携带任何托管块标记，防止嵌套破坏两个托管块的结构与同步
+  if (CUSTOM_MARKER_RE.test(content)) {
+    return { errors: [{ field: 'content', message: '自定义约束不能包含托管块起止标记（dev-board:constraints / dev-board:custom-constraints）' }] };
+  }
+  const agentsPath = path.join(projectPath, 'AGENTS.md');
+  const base = fs.existsSync(agentsPath) ? fs.readFileSync(agentsPath, 'utf-8') : '# AGENTS.md\n\n';
+  const body = content.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+  const block = `${CUSTOM_CONSTRAINTS_START}\n${CUSTOM_HEADER_LINE}\n${body ? `${body}\n` : ''}${CUSTOM_CONSTRAINTS_END}`;
+  let next;
+  if (CUSTOM_BLOCK_RE.test(base)) {
+    next = base.replace(CUSTOM_BLOCK_RE, block);
+  } else {
+    next = `${base.replace(/\n*$/, '\n\n')}${block}\n`;
+  }
+  fs.writeFileSync(agentsPath, next, 'utf-8');
+  return { data: { saved: true, path: agentsPath, has_block: true } };
+}

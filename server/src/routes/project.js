@@ -1,7 +1,8 @@
 // routes/project.js — 项目登记（注册库）；项目业务数据在各项目目录 .dev-board/ 下
 import { Router } from 'express';
 import * as m from '../core/managers.js';
-import { initProjectConstraints, syncConstraintsToRegisteredProjects, getConstraintsStatus } from '../core/constraints.js';
+import { initProjectConstraints, syncConstraintsToRegisteredProjects, getConstraintsStatus, readCustomConstraints, writeCustomConstraints } from '../core/constraints.js';
+import { validateCustomConstraints } from '../core/validation.js';
 
 const router = Router();
 
@@ -20,6 +21,26 @@ router.get('/constraints-status', (_req, res) => {
 router.get('/:id', (req, res) => {
   const r = m.getProject(req.params.id);
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// 项目自定义约束读取（独立托管块 dev-board:custom-constraints，不与通用块混同）
+router.get('/:id/custom-constraints', (req, res) => {
+  const p = m.getProject(req.params.id);
+  if (p.errors) return res.status(404).json({ success: false, errors: p.errors });
+  const r = readCustomConstraints(p.data.path);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// 项目自定义约束保存（写入独立托管块；经 validateCustomConstraints 校验）
+router.put('/:id/custom-constraints', (req, res) => {
+  const p = m.getProject(req.params.id);
+  if (p.errors) return res.status(404).json({ success: false, errors: p.errors });
+  const errs = validateCustomConstraints(req.body || {});
+  if (errs.length) return res.status(400).json({ success: false, errors: errs });
+  const r = writeCustomConstraints(p.data.path, req.body?.content);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 router.post('/', (req, res) => {

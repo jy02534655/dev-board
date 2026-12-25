@@ -9,7 +9,8 @@
     "categories": "分类管理",
     "aiConfig": "AI 设置",
     "cloudSync": "云端同步",
-    "requirements": "需求"
+    "requirements": "需求",
+    "constraints": "约束管理"
   },
   "common": {
     "add": "新增",

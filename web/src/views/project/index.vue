@@ -12,7 +12,7 @@
         <el-button size="small" :disabled="!currentProjectId" @click="openSync">
           <el-icon><Share /></el-icon>{{ $t('sync.title') }}
         </el-button>
-        <el-button size="small" @click="consRef?.showDialog()">
+        <el-button size="small" @click="router.push('/constraints')">
           <el-icon><Lock /></el-icon>{{ $t('constraints.title') }}
         </el-button>
       </div>
@@ -109,7 +109,6 @@
 
     <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
     <SyncDialog ref="syncRef" />
-    <ConstraintsDialog ref="consRef" />
   </div>
 </template>
 
@@ -127,7 +126,6 @@ import ProjectEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 import SyncDialog from '@/components/sync/SyncDialog.vue';
-import ConstraintsDialog from './ConstraintsDialog.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -141,7 +139,6 @@ const list = ref([]);
 const loading = ref(false);
 const dialogRef = ref(null);
 const syncRef = ref(null);
-const consRef = ref(null);
 
 const openSync = () => { syncRef.value?.showDialog(currentProjectId.value); };
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { initProjectConstraints, getConstraintsVersion, getConstraintsStatus, CONSTRAINTS_START, CONSTRAINTS_END } from '../server/src/core/constraints.js';
+import { initProjectConstraints, getConstraintsVersion, getConstraintsStatus, readCustomConstraints, writeCustomConstraints, writeConstraintsToAgents, CONSTRAINTS_START, CONSTRAINTS_END } from '../server/src/core/constraints.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-constraints-'));
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -89,6 +89,41 @@ try {
   ok('目录缺失识别 no_dir', row('p_nodir')?.status === 'no_dir');
   ok('待同步统计只计普通项目（=4）', st.data.outdated === 4, `outdated=${st.data.outdated}`);
   ok('latest 统计按状态计数含 test 项目（=2）', st.data.latest === 2, `latest=${st.data.latest}`);
+
+  // 6. 项目自定义约束（REQ-CONSMGR-002）：读写幂等、块外保留、同步不碰自定义块、标记注入拒绝
+  const ccDir = mk('custom', t3);
+  const w1 = writeCustomConstraints(ccDir, '- 本会话禁止同时启动两个 Godot 实例。');
+  ok('自定义约束首次写入创建块', w1.data?.saved === true, JSON.stringify(w1.errors || {}));
+  const ccRead = readCustomConstraints(ccDir);
+  ok('自定义约束读取往返一致', ccRead.data?.status === 'ok' && ccRead.data?.content === '- 本会话禁止同时启动两个 Godot 实例。');
+  const ccBeforeOutside = fs.readFileSync(path.join(ccDir, 'AGENTS.md'), 'utf-8');
+  writeCustomConstraints(ccDir, '- 更新后的自定义约束。');
+  const ccAfterOutside = fs.readFileSync(path.join(ccDir, 'AGENTS.md'), 'utf-8');
+  ok('自定义约束更新仍为单块', (ccAfterOutside.match(/custom-constraints:start/g) || []).length === 1);
+  const stripCustom = (t) => t.replace(/<!-- dev-board:custom-constraints:start -->[\s\S]*?<!-- dev-board:custom-constraints:end -->/g, '');
+  ok('保存自定义约束保留块外内容', stripCustom(ccBeforeOutside) === stripCustom(ccAfterOutside));
+  ok('更新后读取为新内容', readCustomConstraints(ccDir).data?.content === '- 更新后的自定义约束。');
+  // 关键保障：通用同步只替换通用块，自定义块逐字节不变
+  const staleCc = mk('stale-cc', t3.replace(`版本：${getConstraintsVersion()}`, '版本：deadbeef0000'));
+  writeCustomConstraints(staleCc, '同步前写入的自定义约束。');
+  const ccBefore = readCustomConstraints(staleCc).data?.content;
+  const upd = writeConstraintsToAgents(staleCc);
+  ok('通用同步更新落后托管块', upd?.written === true && upd?.version === getConstraintsVersion(), JSON.stringify(upd || {}));
+  ok('通用同步后自定义块逐字节不变', readCustomConstraints(staleCc).data?.content === ccBefore);
+  ok('通用同步后自定义块原文仍在文件中', fs.readFileSync(path.join(staleCc, 'AGENTS.md'), 'utf-8').includes('同步前写入的自定义约束。'));
+  // 项目注册初始化也不碰已有自定义块
+  const initCc = mk('init-cc', '');
+  writeCustomConstraints(initCc, 'init 前的自定义约束。');
+  initProjectConstraints(initCc);
+  ok('项目注册初始化保留自定义块', readCustomConstraints(initCc).data?.content === 'init 前的自定义约束。');
+  // 标记注入拒绝（防嵌套破坏两个托管块结构）
+  const bad1 = writeCustomConstraints(ccDir, '危险 <!-- dev-board:constraints:start -->');
+  const bad2 = writeCustomConstraints(ccDir, '自嵌套 <!-- dev-board:custom-constraints:end -->');
+  ok('含通用块标记的自定义内容被拒绝', Array.isArray(bad1.errors) && bad1.errors.length > 0);
+  ok('含自定义块标记的内容被拒绝', Array.isArray(bad2.errors) && bad2.errors.length > 0);
+  // 边界：无 AGENTS.md / 有文件无块
+  ok('无 AGENTS.md 读取返回 no_file', readCustomConstraints(nofileDir).data?.status === 'no_file');
+  ok('无托管块读取返回 no_block', readCustomConstraints(noblockDir).data?.status === 'no_block');
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fs.rmSync(fxRoot, { recursive: true, force: true }); } catch { /* ignore */ }
