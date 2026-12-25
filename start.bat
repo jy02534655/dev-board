@@ -17,11 +17,12 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem 数据层使用 node:sqlite，需要 Node.js 22.5+（主版本 22 或更高）
-for /f "delims=" %%v in ('node -p "process.versions.node.split('.')[0]"') do set "NODE_MAJOR=%%v"
-if %NODE_MAJOR% LSS 22 (
-  echo [错误] 当前 Node.js 主版本为 %NODE_MAJOR%，dev-board 需要 Node.js 22 或更高（数据层 node:sqlite）
-  echo        请运行: nvm use 22.23.1   （或安装 Node.js 22+）后重新执行 start.bat
+rem 数据层使用 node:sqlite，需要 Node.js 22.5+
+for /f "delims=" %%v in ('node -p "process.versions.node"') do set "NODE_VER=%%v"
+node -e "const [a,b]=process.versions.node.split('.').map(Number); process.exit(a > 22 || (a === 22 && b >= 5) ? 0 : 1)"
+if errorlevel 1 (
+  echo [错误] 当前 Node.js 版本为 %NODE_VER%，dev-board 需要 Node.js 22.5 或更高（数据层 node:sqlite）
+  echo        请安装 Node.js 22.5+ 后重新执行 start.bat
   pause
   exit /b 1
 )

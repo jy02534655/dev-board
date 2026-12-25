@@ -52,7 +52,7 @@ npm install
 npm start
 ```
 
-> **暴露面与令牌**：默认只监听本机、无需令牌。若把 `HOST` 设为非本机地址（如 `0.0.0.0`），必须同时设置 `DEVBOARD_TOKEN`，否则拒绝启动；此时所有写操作（POST/PUT/DELETE）需带 `Authorization: Bearer <DEVBOARD_TOKEN>`，只读 GET 与 `/api/health` 豁免。`GET /api/health` 会返回 `running` / `queued` 当前任务数。
+> **暴露面与令牌**：默认只监听本机、无需令牌。若把 `HOST` 设为非本机地址（如 `0.0.0.0`），必须同时设置 `DEVBOARD_TOKEN`，否则拒绝启动；启用令牌后除 `GET /api/health` 公开外，所有读写接口（含 GET）均需携带令牌（`Authorization: Bearer <token>` / `?token=` / Cookie）。`GET /api/health` 会返回 `running` / `queued` 当前任务数。
 
 前端（自动选可用端口，`/api` 代理到 5180）：
 
@@ -71,7 +71,7 @@ npm run dev
 3. **禁止**：并发跑门禁；运行期间清理日志/产物目录；多会话同时起引擎或两个 dev server；无提示 kill 别人的进程。被跳过或被排队的检查必须写明原因，**不得写成通过**。
 4. **需求→计划→测试记录闭环**：新计划必须关联需求；计划完成前必须有测试用例与至少 1 条通过的测试记录。原文见 `docs/项目硬约束.md` 第四节。
 
-新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一、二、三」三节复制到该项目 `AGENTS.md`。
+新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一 ~ 六」节（门禁互斥、调试排队、检查清单、需求→计划→测试记录闭环、问题/评审/修复必须录入 Bug 台账、约束规则变更同步）自动写入该项目 `AGENTS.md` 的托管块（`constraints.js` 的 `initProjectConstraints`，块外自定义内容保留）。
 
 ## 枚举与数据模型
 
@@ -109,21 +109,21 @@ npm run dev
 - `project_id`：按项目过滤；省略则跨全部项目
 - `q`：模糊查询（多关键词空格分隔 AND，跨列 OR，`%`/`_` 转义）
   - 计划搜索列：id / title / category / config
-  - Bug 搜索列：id / title / description / actual / expected / code_location / source / steps / type
+  - Bug 搜索列：id / title / description / actual / expected / code_location / source / steps / type / raw_md
   - 脚本搜索列：name / command / type / description（功能说明）
 - `category`：计划按 `category`、Bug 按 `type` 过滤；脚本按 `type` 过滤
 - 资料库筛选：文档 `category`、验收清单 `series`、需求台账 `kind`（requirement/pending/decision/anomaly）
 - `status`、`priority`（计划）、`severity` / `focus`（Bug）
 - `plan_id`（Bug）、`script_id` / `source_type` / `source_id`（关联）、`bug_id`（测试记录）；资料库三张表同样支持 `project_id`
-- `page` / `limit`：**不传则返回全部**（避免 AI/MCP 被静默截断），传了才分页
+- `page` / `limit`：**不传则返回全部**（避免 AI/MCP 被静默截断），传了才在 SQL 层分页；列表响应同时返回分页元数据 `page / page_size / total_pages / has_more / paginated`（保留 `data`/`list` 与 `total` 兼容旧调用方）
 
 ## AI 接入
 
 - **REST**：`/api/projects`、`/api/plans`、`/api/bugs`、`/api/scripts`、`/api/links`、`/api/test-runs`、`/api/attachments`、`/api/files`（项目内图片只读预览）、`/api/templates/:entity`、`/api/docs`、`/api/acceptance`、`/api/requirements`、`/api/library/sync`（资料库支持 GET 查询 + POST/PUT 增改）
-  - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`；状态计数 `GET /plans/status-counts`、`GET /bugs/status-counts`（返回 `{ total, counts }`，不含 status 过滤）
+  - 列表返回 `{ success, data: [...], total, page, page_size, total_pages, has_more, paginated }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`；状态计数 `GET /plans/status-counts`、`GET /bugs/status-counts`（返回 `{ total, counts }`，不含 status 过滤）
   - 校验失败返回 400 + `{ success: false, errors: [{field, message}] }`；未知字段、非法枚举一律拒绝
   - `/api` 下未匹配路由与未捕获异常均返回 JSON（不再有 HTML 500）
-- **MCP Server**：`npm run mcp`（stdio），45 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
+- **MCP Server**：`npm run mcp`（stdio），47 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
   - 模板：`get_template`
   - 项目：`list_projects` / `create_project`
   - Bug：`list_bugs` / `get_bug` / `create_bug` / `update_bug`
@@ -132,7 +132,7 @@ npm run dev
   - 关联：`list_links` / `link_script` / `unlink_script`
   - 记录与验证：`list_test_runs`（支持 `kind / plan_id` 过滤）/ `verify_bug`（人工验证：写 `kind='manual'` 记录并推进 Bug 状态）
   - 资料库（文档/验收清单/需求台账）：`list_docs` / `get_doc` / `get_doc_categories` / `create_doc` / `update_doc`、`list_acceptance`（支持 `coverage=covered|in_progress|failed|unlinked`，返回 `coverage_counts`）/ `get_acceptance` / `get_acceptance_series` / `get_acceptance_gaps` / `create_acceptance` / `update_acceptance`、`list_requirements` / `get_requirement` / `create_requirement` / `update_requirement` / `get_requirement_summary` / `batch_archive_requirements` / `cleanup_requirement_links`、`sync_library`（`list_requirements` 支持 `gap` / `derived` / `sort=closure`）
-  - 列表工具返回 `{ list, total }`；`q / category / status / severity / focus / priority / page / limit` 均可选
+  - 列表工具返回 `{ list, total, page, page_size, total_pages, has_more, paginated }`；`q / category / status / severity / focus / priority / page / limit` 均可选
 - **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run`（`kind='script'`，输出首行记录实际执行命令行）并回写关联及本次指定 Bug（open→in_progress，人工验证前不自动 closed）；服务重启时自动结算遗留 running 记录（含 `queued`）
   - **硬约束（门禁互斥 + 调试排队）**：同项目脚本串行（默认并发 1），同脚本已在运行/排队时直接返回 `status=skipped` 不再起进程；同项目有别的脚本在跑则返回 `status=queued` 进 FIFO 队列（`queue_position`），前一个结束后自动开始；同脚本确需排队等待时传 `mode='wait'`。排队超时（默认 1800s）记 `skipped`。可用 `DEVBOARD_RUN_CONCURRENCY` / `DEVBOARD_RUN_QUEUE_TIMEOUT` 调整。规则原文见 `docs/项目硬约束.md`
   - **运行时传参**：请求体 / `run_script` 支持可选 `params`（与脚本静态 `params` 浅合并，值传 `null` 删除该静态参数，**不修改脚本配置本身**，如只传 `--plan: DROP-003` 即可跑某计划）、`bug_id`（省略取首个已关联 Bug，显式传 `null` 不绑定）、`plan_id`（省略取 Bug 所属计划或首个已关联计划）
