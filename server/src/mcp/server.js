@@ -30,7 +30,15 @@ const fail = (message, errors) => ({
 
 const idSchema = z.string().min(1);
 const projectIdSchema = z.string().min(1).describe('项目 id（先调 list_projects 获取）');
-const listResult = (r) => ok({ list: r.list, total: r.total });
+const listResult = (r) => ok({
+  list: r.list,
+  total: r.total,
+  page: r.page,
+  page_size: r.page_size,
+  total_pages: r.total_pages,
+  has_more: r.has_more,
+  paginated: r.paginated,
+});
 
 // 列表通用可选参数
 const projectFilter = { project_id: z.string().optional().describe('按项目过滤（省略则返回全部项目）') };
@@ -52,7 +60,7 @@ server.tool(
 );
 
 // ─── 项目 ───
-server.tool('list_projects', '列出全部项目（含计划/Bug/脚本数量及按状态细分统计）', {}, async () => ok(m.listProjects()));
+server.tool('list_projects', '列出项目（含计划/Bug/脚本数量及按状态细分统计；可选 page/limit 分页，省略则返回全部）', { ...pageParams }, async (args) => listResult(m.listProjects({ page: args.page, limit: args.limit })));
 server.tool(
   'create_project',
   '登记项目。数据会存到 <path>/.dev-board/ 本地目录（不进 git）。client_request_id 为幂等键，重试时保持不变。注册后自动写入通用硬约束到项目 AGENTS.md + 创建需求台账/验收清单骨架。',
@@ -634,7 +642,16 @@ server.tool(
       projectId: args.project_id, q: args.q, series: args.series, coverage: args.coverage,
       page: args.page, limit: args.limit,
     });
-    return ok({ list: r.list, total: r.total, coverage_counts: r.coverage_counts || {} });
+    return ok({
+      list: r.list,
+      total: r.total,
+      page: r.page,
+      page_size: r.page_size,
+      total_pages: r.total_pages,
+      has_more: r.has_more,
+      paginated: r.paginated,
+      coverage_counts: r.coverage_counts || {},
+    });
   },
 );
 server.tool('get_acceptance_series', '查询验收清单编号系列清单及数量', { ...projectFilter }, async (args) => ok(m.getAcceptanceSeries(args.project_id).data));
@@ -701,6 +718,19 @@ server.tool('get_requirement', '按内部 key 读取单条需求台账条目（�
   const r = m.getRequirement(args.key, args.project_id);
   return r.errors ? fail('需求台账条目不存在', r.errors) : okData(r.data);
 });
+server.tool(
+  'get_change_log',
+  '查询需求/验收条目的变更留痕（字段级 diff，时间倒序）。需求或验收口径变更后，用它追溯改了什么、什么时候改的。entity=requirement/acceptance，entity_key 为条目内部 key。',
+  {
+    ...projectFilter,
+    entity: z.enum(['requirement', 'acceptance']).describe('实体类型'),
+    entity_key: z.string().min(1).describe('条目内部 key（get_requirement 返回的 key）'),
+  },
+  async (args) => {
+    const r = m.getChangeLogs({ projectId: args.project_id, entity: args.entity, entityKey: args.entity_key });
+    return r.errors ? fail('变更留痕查询失败', r.errors) : okData(r.data);
+  },
+);
 server.tool(
   'create_requirement',
   '新增需求台账条目。服务端自动写入 docs/需求台账.md 对应 kind 的表格并同步派生表（自动展开验收编号区间并建立互链）。录入前先调 get_template(entity="requirement") 看各 kind 的字段映射。',

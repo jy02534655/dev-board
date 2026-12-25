@@ -73,6 +73,16 @@
     "editTitle": "Edit requirement",
     "created": "Created",
     "updated": "Updated",
-    "copied": "Copied {id}"
+    "copied": "Copied {id}",
+    "changes": "Change log",
+    "noChanges": "No change records yet",
+    "changedAt": "Changed at",
+    "changeAction": {
+      "update": "Content changed",
+      "archive": "Archived",
+      "unarchive": "Unarchived",
+      "verify": "Manually verified",
+      "ai_opinion": "AI opinion updated"
+    }
   }
 }

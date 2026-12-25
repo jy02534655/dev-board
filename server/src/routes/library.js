@@ -27,7 +27,7 @@ docsRouter.get('/', (req, res) => {
     page: req.query.page,
     limit: req.query.limit,
   });
-  res.json({ success: true, data: r.list, total: r.total });
+  res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 docsRouter.get('/categories', (req, res) => {
   res.json({ success: true, data: m.getDocCategories(req.query.project_id).data });
@@ -51,7 +51,7 @@ acceptanceRouter.get('/', (req, res) => {
     page: req.query.page,
     limit: req.query.limit,
   });
-  res.json({ success: true, data: r.list, total: r.total, coverage_counts: r.coverage_counts || {} });
+  res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated, coverage_counts: r.coverage_counts || {} });
 });
 acceptanceRouter.get('/series', (req, res) => {
   res.json({ success: true, data: m.getAcceptanceSeries(req.query.project_id).data });
@@ -63,6 +63,12 @@ acceptanceRouter.get('/gaps', (req, res) => {
 acceptanceRouter.get('/:key', (req, res) => {
   const r = m.getAcceptance(req.params.key, req.query.project_id);
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 变更留痕：GET /api/acceptance/:key/changes
+acceptanceRouter.get('/:key/changes', (req, res) => {
+  const r = m.getChangeLogs({ projectId: req.query.project_id, entity: 'acceptance', entityKey: req.params.key });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 acceptanceRouter.post('/', handle((req) => lw.createAcceptance(req.body || {})));
@@ -82,7 +88,7 @@ requirementsRouter.get('/', (req, res) => {
     page: req.query.page,
     limit: req.query.limit,
   });
-  res.json({ success: true, data: r.list, total: r.total });
+  res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 // 统计（派生状态 / 缺口 / 失效引用数）：必须在 /:key 之前
 requirementsRouter.get('/summary', (req, res) => {
@@ -109,6 +115,12 @@ requirementsRouter.post('/cleanup-links', async (req, res) => {
 requirementsRouter.get('/:key', (req, res) => {
   const r = m.getRequirement(req.params.key, req.query.project_id);
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 变更留痕：GET /api/requirements/:key/changes
+requirementsRouter.get('/:key/changes', (req, res) => {
+  const r = m.getChangeLogs({ projectId: req.query.project_id, entity: 'requirement', entityKey: req.params.key });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
 requirementsRouter.post('/', handle((req) => lw.createRequirement(req.body || {})));

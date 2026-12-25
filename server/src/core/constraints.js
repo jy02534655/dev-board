@@ -1,6 +1,6 @@
 // core/constraints.js — 项目注册时自动写入硬约束到 AGENTS.md + 创建配套文档骨架
 //
-// 机制：docs/项目硬约束.md 的「一 ~ 六」节写入 AGENTS.md 的托管块（带版本 hash 与标记），
+// 机制：docs/项目硬约束.md 的「一 ~ 七」节写入 AGENTS.md 的托管块（带版本 hash 与标记），
 //   - 无托管块：追加托管块（不覆盖块外自定义内容）；已有旧版手写章节也保留，由托管块提供最新权威版本
 //   - 有托管块：版本变化时原地替换块内容，保持幂等
 //   - 同步入口：syncConstraintsToRegisteredProjects() 把最新托管块写回已登记项目（可指定项目 / dry-run）
@@ -21,7 +21,7 @@ export const CONSTRAINTS_START = '<!-- dev-board:constraints:start -->';
 export const CONSTRAINTS_END = '<!-- dev-board:constraints:end -->';
 const BLOCK_RE = /<!-- dev-board:constraints:start -->[\s\S]*?<!-- dev-board:constraints:end -->/;
 const SECTION_START = '## 一、门禁互斥';
-const SECTION_END = '## 七、各项目落地位置';
+const SECTION_END = '## 八、各项目落地位置';
 
 // 骨架模板
 const REQUIREMENT_LEDGER_TEMPLATE = `# 需求台账

@@ -97,12 +97,36 @@
         <div class="req-label">{{ $t('ai.opinion') }}</div>
         <div class="req-text">{{ req.ai_opinion }}</div>
       </div>
+
+      <div class="req-block">
+        <div class="req-label">{{ $t('requirement.changes') }}</div>
+        <div v-if="!changes.length" class="req-hint">{{ $t('requirement.noChanges') }}</div>
+        <el-collapse v-else>
+          <el-collapse-item v-for="c in changes" :key="c.id" :name="c.id">
+            <template #title>
+              <div class="change-head">
+                <el-tag size="small" type="info" effect="plain">{{ $t('requirement.changeAction.' + c.action) }}</el-tag>
+                <span class="change-time">{{ formatDateTime(c.created_at) }}</span>
+              </div>
+            </template>
+            <div v-if="c.changes?.length" class="change-list">
+              <div v-for="d in c.changes" :key="d.field" class="change-item">
+                <span class="change-field">{{ d.field }}</span>
+                <span class="change-old">{{ d.old || '—' }}</span>
+                <span class="change-arrow">→</span>
+                <span class="change-new">{{ d.new || '—' }}</span>
+              </div>
+            </div>
+          </el-collapse-item>
+        </el-collapse>
+      </div>
     </template>
 
     <template #footer>
       <div class="detail-actions">
         <el-button type="primary" @click="$emit('edit', req)">{{ $t('common.edit') }}</el-button>
-        <el-button @click="$emit('createPlan', req)">{{ $t('requirement.createPlan') }}</el-button>
+        <el-button @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
+        <el-button v-if="canCreatePlan" @click="$emit('createPlan', req)">{{ $t('requirement.createPlan') }}</el-button>
         <el-button v-if="req && req.kind === 'requirement'" :loading="archiving" @click="toggleArchive">
           {{ req.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}
         </el-button>
@@ -110,21 +134,35 @@
       </div>
     </template>
   </el-dialog>
+
+  <AiIntake ref="aiChatRef" entity="requirement" :project-id="req?.project_id || ''" :record-id="req?.key || ''" />
 </template>
 
 <script setup>
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
-import { getRequirement, archiveRequirement } from '@/api/requirement';
+import { getRequirement, getRequirementChanges, archiveRequirement } from '@/api/requirement';
 import CopyId from '@/components/CopyId.vue';
+import AiIntake from '@/components/AiIntake.vue';
+
+const aiChatRef = ref(null);
 
 const { t } = useI18n({ useScope: 'global' });
-const emit = defineEmits(['goPlan', 'goBug', 'openAcceptance', 'edit', 'createPlan', 'refresh']);
+const emit = defineEmits(['openPlan', 'openCase', 'openRun', 'goBug', 'openAcceptance', 'edit', 'createPlan', 'refresh']);
 
 const isShow = ref(false);
 const req = ref(null);
 const archiving = ref(false);
+const changes = ref([]);
+
+const loadChanges = async (key, projectId) => {
+  changes.value = [];
+  if (!key || !projectId) return;
+  try {
+    changes.value = await getRequirementChanges(key, projectId) || [];
+  } catch { /* 留痕加载失败不打扰 */ }
+};
 
 const derivedType = (s) => ({
   implemented: 'success',
@@ -146,6 +184,7 @@ const show = async (row) => {
     const full = await getRequirement(row.key, row.project_id);
     if (full) req.value = full;
   } catch { /* request 层已提示 */ }
+  loadChanges(row.key, row.project_id);
 };
 
 const hideDialog = () => { isShow.value = false; };
@@ -187,5 +226,20 @@ defineExpose({ show, hideDialog });
 .plan-id { font-size: 12px; color: var(--text-secondary); }
 .plan-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-stat { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
+.run-list { display: flex; flex-direction: column; gap: 4px; }
+.run-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
+.run-row:hover { background: var(--bg-secondary); }
+.run-kind { color: var(--text-secondary); }
+.run-plan { color: var(--text-tertiary); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-time { color: var(--text-tertiary); }
+.run-link { margin-left: auto; color: var(--el-color-primary); }
 .detail-actions { display: flex; gap: 8px; justify-content: center; }
+.change-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.change-time { color: var(--text-tertiary); }
+.change-list { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; }
+.change-item { display: flex; align-items: center; gap: 8px; font-size: 12px; flex-wrap: wrap; }
+.change-field { font-weight: 600; color: var(--text-primary); }
+.change-old { color: var(--text-tertiary); text-decoration: line-through; word-break: break-all; }
+.change-arrow { color: var(--text-tertiary); }
+.change-new { color: var(--text-primary); word-break: break-all; }
 </style>

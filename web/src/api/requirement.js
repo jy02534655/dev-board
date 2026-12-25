@@ -20,6 +20,10 @@ export function cleanupRequirementLinks(projectId) {
 export function getRequirement(key, projectId) {
   return ajaxBack(`/requirements/${encodeURIComponent(key)}`, { project_id: projectId });
 }
+// 变更留痕：GET /api/requirements/:key/changes
+export function getRequirementChanges(key, projectId) {
+  return ajaxBack(`/requirements/${encodeURIComponent(key)}/changes`, { project_id: projectId });
+}
 export function addRequirement(data) {
   return ajaxPostBack('/requirements', data);
 }

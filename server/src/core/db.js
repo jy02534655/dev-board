@@ -219,6 +219,19 @@ CREATE INDEX IF NOT EXISTS idx_acc_id ON acceptance(id);
 CREATE INDEX IF NOT EXISTS idx_req_id ON requirement(id);
 CREATE INDEX IF NOT EXISTS idx_req_project ON requirement(project_id);
 CREATE INDEX IF NOT EXISTS idx_req_kind ON requirement(kind);
+-- 需求/验收变更留痕：派生表会被同步重建，变更历史必须独立成表
+CREATE TABLE IF NOT EXISTS change_log (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  entity      TEXT NOT NULL,
+  entity_key  TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  action      TEXT NOT NULL,
+  changes     TEXT NOT NULL DEFAULT '[]',
+  operator    TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_changelog_entity ON change_log(entity, entity_key);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }

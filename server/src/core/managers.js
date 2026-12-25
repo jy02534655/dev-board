@@ -20,6 +20,7 @@ import {
   requirementClosure, REQ_DERIVED_LABELS,
 } from './closure.js';
 import { initProjectConstraints } from './constraints.js';
+import { recordChangeLog } from './libraryWrite.js';
 
 // ─── 通用辅助 ───
 function genId(prefix) {
@@ -2319,7 +2320,45 @@ export function getRequirement(key, projectId) {
     const a = pGet(entry, 'SELECT key, id, section, must, status FROM acceptance WHERE key = ? LIMIT 1', [akey]);
     return a || { key: akey, id: akey, section: '', must: '', status: '' };
   });
-  return { data: { ...req, ...closure, plans, bugs, acceptances } };
+  // 测试用例 / 测试记录按承接计划聚合，供需求详情与闭环明细弹窗直接展示（点击可看单条明细）
+  const reqPlanIds = (req.plan_ids || []).filter((pid) => planMap[pid]);
+  const testCases = [];
+  const testCaseNotes = [];
+  for (const pid of reqPlanIds) {
+    const p = planMap[pid];
+    const cfg = parseJson(p.config, {});
+    const list = Array.isArray(cfg.test_cases) ? cfg.test_cases : [];
+    list.forEach((tc, i) => testCases.push({ plan_id: pid, plan_title: p.title || '', index: i, case: tc }));
+    if (cfg.test_cases_note) testCaseNotes.push(String(cfg.test_cases_note));
+  }
+  const testRuns = reqPlanIds.length
+    ? pAll(entry,
+      `SELECT id, plan_id, bug_id, kind, status, exit_code, duration_ms, started_at, finished_at
+       FROM test_run WHERE plan_id IN (${reqPlanIds.map(() => '?').join(',')})
+       ORDER BY started_at DESC LIMIT 100`, reqPlanIds)
+      .map((r) => ({ ...r, plan_title: planMap[r.plan_id]?.title || '' }))
+    : [];
+  return {
+    data: {
+      ...req, ...closure, plans, bugs, acceptances,
+      test_cases: testCases,
+      test_cases_note: testCaseNotes.join('\n'),
+      test_runs: testRuns,
+    },
+  };
+}
+
+// 变更留痕查询：requirement / acceptance 的字段级变更历史（派生表重建后唯一追溯途径）
+export function getChangeLogs({ projectId, entity, entityKey } = {}) {
+  if (!projectId || !entity || !entityKey) return { errors: [{ field: 'params', message: 'project_id / entity / entity_key 必填' }] };
+  const entry = getProjectDb(projectId);
+  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
+  const rows = pAll(entry,
+    `SELECT id, entity, entity_key, entity_id, action, changes, operator, created_at
+     FROM change_log WHERE project_id = ? AND entity = ? AND entity_key = ?
+     ORDER BY created_at DESC, rowid DESC LIMIT 100`,
+    [projectId, entity, entityKey]);
+  return { data: rows.map((r) => ({ ...r, changes: parseJson(r.changes, []) })) };
 }
 
 // 需求归档 / 取消归档 / 人工核验 / 删除（常规运维操作）
@@ -2327,6 +2366,11 @@ export function setRequirementArchived(key, archived, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
   pRun(loc.entry, 'UPDATE requirement SET archived = ? WHERE key = ?', [archived ? 1 : 0, key]);
+  recordChangeLog(loc.entry, {
+    entity: 'requirement', entityKey: key, entityId: loc.row.id,
+    action: archived ? 'archive' : 'unarchive',
+    changes: [{ field: 'archived', old: String(!archived), new: String(archived) }],
+  });
   return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
 }
 // 批量归档 / 取消归档（逐条写库；不触发 Markdown 回写，归档是库内状态）
@@ -2345,6 +2389,10 @@ export function verifyRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
   pRun(loc.entry, 'UPDATE requirement SET verified_at = ? WHERE key = ?', [now(), key]);
+  recordChangeLog(loc.entry, {
+    entity: 'requirement', entityKey: key, entityId: loc.row.id,
+    action: 'verify', changes: [],
+  });
   return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
 }
 // AI 意见落库（详情页可回显）
@@ -2352,11 +2400,30 @@ export function setRequirementAiOpinion(key, opinion, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
   pRun(loc.entry, 'UPDATE requirement SET ai_opinion = ? WHERE key = ?', [String(opinion || ''), key]);
+  recordChangeLog(loc.entry, {
+    entity: 'requirement', entityKey: key, entityId: loc.row.id,
+    action: 'ai_opinion', changes: [],
+  });
   return { data: normalizeRequirement(pGet(loc.entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
 }
 export function deleteRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return { errors: loc.errors };
+  // 已承接计划 / 关联 Bug 的需求不能直接删除：删掉会让计划、测试记录与 Bug 失去上游关联，只能归档
+  const row = normalizeRequirement(loc.row);
+  const planIds = row.plan_ids || [];
+  const bugIds = row.bug_ids || [];
+  if (planIds.length || bugIds.length) {
+    const refs = [];
+    if (planIds.length) refs.push(`计划 ${planIds.join('、')}`);
+    if (bugIds.length) refs.push(`Bug ${bugIds.join('、')}`);
+    return {
+      errors: [{
+        field: 'requirement',
+        message: `该需求已关联${refs.join('；')}，直接删除会断开关联；请改用「归档」保留闭环记录`,
+      }],
+    };
+  }
   pRun(loc.entry, 'DELETE FROM requirement WHERE key = ?', [key]);
   return { data: { deleted: true } };
 }

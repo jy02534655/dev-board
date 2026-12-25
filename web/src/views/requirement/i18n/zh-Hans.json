@@ -73,6 +73,16 @@
     "editTitle": "编辑需求",
     "created": "创建",
     "updated": "更新",
-    "copied": "已复制 {id}"
+    "copied": "已复制 {id}",
+    "changes": "变更记录",
+    "noChanges": "暂无变更记录",
+    "changedAt": "变更时间",
+    "changeAction": {
+      "update": "内容变更",
+      "archive": "归档",
+      "unarchive": "取消归档",
+      "verify": "人工核验",
+      "ai_opinion": "AI 意见更新"
+    }
   }
 }
