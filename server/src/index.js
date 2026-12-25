@@ -17,6 +17,7 @@ import backupRoutes from './routes/backup.js';
 import syncRoutes from './routes/sync.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
+import { startSyncTick } from './core/sync.js';
 
 const app = express();
 const PORT = process.env.PORT || 5180;
@@ -132,6 +133,8 @@ startAutoBackup({
   intervalMs: Number(process.env.DEVBOARD_BACKUP_INTERVAL_MS) || undefined,
   keep: Number(process.env.DEVBOARD_BACKUP_KEEP) || undefined,
 });
+// 定时同步：每分钟检查已配置且间隔到期的项目（DEVBOARD_SYNC_TICK_MS=0 关闭）
+startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
 
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
 const server = app.listen(PORT, HOST, () => {

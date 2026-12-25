@@ -13,9 +13,9 @@ export function getSyncState(projectId) {
   return ajaxBack('/sync/state', { project_id: projectId });
 }
 
-/** 保存同步配置（token 留空表示不修改已保存的密钥） */
-export function saveSyncConfig(projectId, provider, config) {
-  return ajaxPutBack('/sync/config', { project_id: projectId, provider, config });
+/** 保存同步配置（token 留空表示不修改已保存的密钥；sync_interval_min 分钟，0/空 关闭） */
+export function saveSyncConfig(projectId, provider, config, syncIntervalMin) {
+  return ajaxPutBack('/sync/config', { project_id: projectId, provider, config, sync_interval_min: syncIntervalMin });
 }
 
 /** 一键同步 */

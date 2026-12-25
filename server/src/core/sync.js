@@ -33,17 +33,17 @@ function getState(entry) {
 function saveState(entry, patch) {
   const cur = getState(entry) || {
     project_id: entry.project.id, provider: '', config: '{}', cursor: '',
-    last_sync_at: null, last_status: '', last_error: '', updated_at: now(),
+    last_sync_at: null, last_status: '', last_error: '', sync_interval_min: null, updated_at: now(),
   };
   const next = { ...cur, ...patch, updated_at: now() };
   pRun(entry,
-    `INSERT INTO sync_state (project_id, provider, config, cursor, last_sync_at, last_status, last_error, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO sync_state (project_id, provider, config, cursor, last_sync_at, last_status, last_error, sync_interval_min, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id) DO UPDATE SET provider=excluded.provider, config=excluded.config,
        cursor=excluded.cursor, last_sync_at=excluded.last_sync_at, last_status=excluded.last_status,
-       last_error=excluded.last_error, updated_at=excluded.updated_at`,
+       last_error=excluded.last_error, sync_interval_min=excluded.sync_interval_min, updated_at=excluded.updated_at`,
     [next.project_id, next.provider, typeof next.config === 'string' ? next.config : JSON.stringify(next.config || {}),
-      next.cursor, next.last_sync_at, next.last_status, next.last_error, next.updated_at]);
+      next.cursor, next.last_sync_at, next.last_status, next.last_error, next.sync_interval_min ?? null, next.updated_at]);
   return next;
 }
 
@@ -155,6 +155,39 @@ export async function syncProject(entry, { providerName } = {}) {
   }
 }
 
+// 定时同步：间隔到期且已配置的项目自动同步（interval 存 sync_state.sync_interval_min）
+export function runScheduledSyncs() {
+  let synced = 0;
+  for (const entry of listProjectDbs()) {
+    try {
+      const st = getState(entry);
+      const interval = Number(st?.sync_interval_min);
+      if (!st?.provider || !Number.isFinite(interval) || interval <= 0) continue;
+      const last = st.last_sync_at ? Date.parse(st.last_sync_at) : 0;
+      if (last && Date.now() - last < interval * 60 * 1000) continue;
+      const out = syncProject(entry, {});
+      if (!out.errors) synced += 1;
+    } catch (err) {
+      console.error(`[sync] 定时同步项目「${entry.project.name}」失败:`, err.message);
+    }
+  }
+  return synced;
+}
+
+export function startSyncTick({ intervalMs = 60 * 1000 } = {}) {
+  if (!intervalMs || intervalMs <= 0) return null;
+  const timer = setInterval(() => {
+    try {
+      const n = runScheduledSyncs();
+      if (n) console.log(`[sync] 定时同步完成 ${n} 个项目`);
+    } catch (err) {
+      console.error('[sync] 定时同步轮询失败:', err.message);
+    }
+  }, intervalMs);
+  if (timer.unref) timer.unref();
+  return timer;
+}
+
 // ─── Provider：http（通用 HTTP 网关） ───
 // 协议：POST {endpoint} body {project_id, tables} → 远端存储；GET {endpoint}/pull?project_id=&cursor= → {tables, cursor}
 // Cloudflare D1 Worker / Fly.io / 自建 VPS 实现同样协议即可复用
@@ -224,5 +257,50 @@ registerProvider('turso', {
     if (!row.rows?.length) return { tables: {}, cursor: '', pulled: 0 };
     const payload = JSON.parse(row.rows[0][0]);
     return { tables: payload.tables || {}, cursor: '', pulled: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+  },
+});
+
+// ─── Provider：cloudflare（Cloudflare D1 REST API） ───
+// 协议：D1 REST API POST /sql 执行 SQL；数据以 JSON blob 存 sync_blob 表
+// 配置：accountId / databaseId / apiToken（D1 API Token，需 D1 权限）
+// 免费额度：5 GB 存储 / 500 万行读/天 / 10 万行写/天
+async function d1Query(endpoint, headers, sql, params = []) {
+  const body = params.length ? { sql, params } : { sql };
+  const res = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`Cloudflare D1 拒绝：${res.status} ${text.slice(0, 200)}`);
+  }
+  return await res.json();
+}
+
+registerProvider('cloudflare', {
+  capabilities: () => ({ auto: false, incremental: false, protocol: 'd1-rest' }),
+  async push(projectId, payload, config = {}) {
+    const { accountId, databaseId, apiToken } = config;
+    if (!accountId || !databaseId || !apiToken) {
+      throw new Error('cloudflare provider 需要配置 accountId / databaseId / apiToken');
+    }
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/sql`;
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
+    await d1Query(endpoint, headers, 'CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
+    await d1Query(endpoint, headers,
+      'INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at',
+      [projectId, JSON.stringify(payload), now()]);
+    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
+    return { pushed: count };
+  },
+  async pull(projectId, _cursor, config = {}) {
+    const { accountId, databaseId, apiToken } = config;
+    if (!accountId || !databaseId || !apiToken) {
+      throw new Error('cloudflare provider 需要配置 accountId / databaseId / apiToken');
+    }
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/sql`;
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
+    const result = await d1Query(endpoint, headers, 'SELECT payload FROM sync_blob WHERE project_id = ?', [projectId]);
+    if (!result?.results?.length) return { tables: {}, cursor: '', pulled: 0 };
+    const payload = JSON.parse(result.results[0].payload);
+    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
+    return { tables: payload.tables || {}, cursor: '', pulled: count };
   },
 });

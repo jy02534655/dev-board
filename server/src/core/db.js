@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS sync_state (
   last_sync_at TEXT,
   last_status  TEXT NOT NULL DEFAULT '',
   last_error   TEXT NOT NULL DEFAULT '',
+  sync_interval_min INTEGER,
   updated_at   TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sync_conflicts (
@@ -284,6 +285,7 @@ function ensureSchema(db) {
   ensureScriptScheduleTable(db);
   ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
+  ensureSyncStateTable(db);
 }
 export { ensureSchema };
 
@@ -482,6 +484,14 @@ CREATE INDEX IF NOT EXISTS idx_run_bug ON test_run(bug_id);
 CREATE INDEX IF NOT EXISTS idx_run_plan ON test_run(plan_id);
 CREATE INDEX IF NOT EXISTS idx_run_session ON test_run(session_id);
 `);
+}
+
+// 同步状态表：补 sync_interval_min 列（老库迁移）
+function ensureSyncStateTable(db) {
+  const cols = db.prepare('PRAGMA table_info(sync_state)').all().map((c) => c.name);
+  if (!cols.includes('sync_interval_min')) {
+    db.exec('ALTER TABLE sync_state ADD COLUMN sync_interval_min INTEGER');
+  }
 }
 
 // 打开（必要时创建）某项目的本地库

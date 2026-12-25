@@ -22,9 +22,27 @@
         <el-input v-model="form.config.token" :placeholder="tokenPlaceholder" show-password />
       </el-form-item>
 
+      <template v-if="form.provider === 'cloudflare'">
+        <el-form-item :label="$t('sync.accountId')">
+          <el-input v-model="form.config.accountId" :placeholder="$t('sync.accountIdPlaceholder')" />
+        </el-form-item>
+        <el-form-item :label="$t('sync.databaseId')">
+          <el-input v-model="form.config.databaseId" :placeholder="$t('sync.databaseIdPlaceholder')" />
+        </el-form-item>
+        <el-form-item :label="$t('sync.apiToken')">
+          <el-input v-model="form.config.apiToken" :placeholder="$t('sync.apiTokenPlaceholder')" show-password />
+        </el-form-item>
+      </template>
+
+      <el-form-item :label="$t('sync.syncInterval')">
+        <el-input-number v-model="form.syncIntervalMin" :min="0" :max="4320" :step="5" style="width:100%" />
+        <div class="sync-help">{{ $t('sync.syncIntervalHint') }}</div>
+      </el-form-item>
+
       <el-form-item :label="$t('sync.help')">
         <div class="sync-help">
           <p v-if="form.provider === 'turso'">{{ $t('sync.helpTurso') }}</p>
+          <p v-else-if="form.provider === 'cloudflare'">{{ $t('sync.helpCloudflare') }}</p>
           <p v-else-if="form.provider === 'http'">{{ $t('sync.helpHttp') }}</p>
         </div>
       </el-form-item>
@@ -36,6 +54,23 @@
         </el-button>
       </el-form-item>
     </el-form>
+
+    <el-divider content-position="left">{{ $t('sync.savedConfig') }}</el-divider>
+    <el-descriptions :column="1" border size="small" v-if="savedSummary">
+      <el-descriptions-item :label="$t('sync.provider')">
+        <el-tag v-if="savedSummary.provider" size="small" effect="plain">{{ savedSummary.provider }}</el-tag>
+        <span v-else class="muted">{{ $t('sync.notConfigured') }}</span>
+      </el-descriptions-item>
+      <el-descriptions-item :label="$t('sync.endpoint')">
+        <span v-if="savedSummary.endpoint || savedSummary.tursoUrl" class="mono">{{ savedSummary.endpoint || savedSummary.tursoUrl }}</span>
+        <span v-else-if="savedSummary.accountId" class="mono">{{ savedSummary.accountId }} / {{ savedSummary.databaseId }}</span>
+        <span v-else class="muted">—</span>
+      </el-descriptions-item>
+      <el-descriptions-item :label="$t('sync.token')">
+        <span v-if="savedSummary.token">{{ $t('sync.tokenConfigured') }}</span>
+        <span v-else class="muted">{{ $t('sync.tokenPlaceholder') }}</span>
+      </el-descriptions-item>
+    </el-descriptions>
 
     <el-divider content-position="left">{{ $t('sync.state') }}</el-divider>
     <el-descriptions :column="1" border size="small" v-loading="stateLoading">
@@ -75,10 +110,11 @@ const saving = ref(false);
 const syncing = ref(false);
 const stateLoading = ref(false);
 const state = ref({ provider: '', last_sync_at: null, last_status: '', last_error: '' });
+const savedSummary = ref(null);
 const lastResult = ref(null);
 const tokenConfigured = ref(false);
 
-const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: '' } });
+const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: '', accountId: '', databaseId: '', apiToken: '' }, syncIntervalMin: null });
 
 const providerLabel = (name) => {
   const cap = providers.value.find((p) => p.name === name)?.capabilities || {};
@@ -103,9 +139,19 @@ const loadState = async () => {
   try {
     const s = await getSyncState(projectId.value);
     state.value = s || {};
+    // 已保存配置回显（含脱敏 token 状态）
+    const cfg = typeof s?.config === 'string' ? (() => { try { return JSON.parse(s.config); } catch { return {}; } })() : (s?.config || {});
+    savedSummary.value = {
+      provider: s?.provider || '',
+      endpoint: cfg.endpoint || '',
+      tursoUrl: cfg.tursoUrl || '',
+      accountId: cfg.accountId || '',
+      databaseId: cfg.databaseId || '',
+      token: !!cfg.token || !!cfg.apiToken,
+    };
+    form.value.syncIntervalMin = s?.sync_interval_min ?? null;
     // 回填表单（token 已脱敏：留空表示不修改已保存密钥）
     if (s?.provider) form.value.provider = s.provider;
-    const cfg = typeof s?.config === 'string' ? (() => { try { return JSON.parse(s.config); } catch { return {}; } })() : (s?.config || {});
     if (form.value.provider === 'http') {
       form.value.config.endpoint = cfg.endpoint || '';
       tokenConfigured.value = !!cfg.token;
@@ -114,6 +160,11 @@ const loadState = async () => {
       form.value.config.tursoUrl = cfg.tursoUrl || '';
       tokenConfigured.value = !!cfg.token;
       form.value.config.token = '';
+    } else if (form.value.provider === 'cloudflare') {
+      form.value.config.accountId = cfg.accountId || '';
+      form.value.config.databaseId = cfg.databaseId || '';
+      tokenConfigured.value = !!cfg.apiToken;
+      form.value.config.apiToken = '';
     }
   } catch { /* 错误已由 request 层提示 */ } finally { stateLoading.value = false; }
 };
@@ -131,13 +182,17 @@ const onSave = async () => {
     if (form.value.provider === 'http') {
       config.endpoint = form.value.config.endpoint.trim();
       if (form.value.config.token) config.token = form.value.config.token;
+    } else if (form.value.provider === 'cloudflare') {
+      config.accountId = form.value.config.accountId.trim();
+      config.databaseId = form.value.config.databaseId.trim();
+      if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
     } else {
       config.tursoUrl = form.value.config.tursoUrl.trim();
       if (form.value.config.token) config.token = form.value.config.token;
     }
-    await saveSyncConfig(projectId.value, form.value.provider, config);
+    await saveSyncConfig(projectId.value, form.value.provider, config, form.value.syncIntervalMin || null);
     ElMessage.success(t('message.saveSuccess'));
-    tokenConfigured.value = Object.prototype.hasOwnProperty.call(config, 'token');
+    tokenConfigured.value = Object.prototype.hasOwnProperty.call(config, 'token') || Object.prototype.hasOwnProperty.call(config, 'apiToken');
     await loadState();
   } catch { /* 错误已由 request 层提示 */ } finally { saving.value = false; }
 };
@@ -165,4 +220,5 @@ defineExpose({
 .sync-help { font-size: 12px; line-height: 1.7; color: var(--text-secondary); white-space: pre-line; }
 .sync-error { margin-left: 8px; font-size: 12px; color: var(--el-color-danger); }
 .sync-result { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.muted { color: var(--text-tertiary); font-size: 12px; }
 </style>
