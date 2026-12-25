@@ -208,6 +208,20 @@ ok('P0-2：存量 transferred+NULL 部分更新不被冻结', !legacyUpd.errors 
 const legacyClear = m.updateBug(legacyBugId, { plan_id: null });
 ok('P0-2：存量 transferred+NULL 显式清空 plan_id 仍被拒', !!legacyClear.errors && legacyClear.errors[0]?.field === 'plan_id', JSON.stringify(legacyClear));
 
+// ── 8. doc.id 稳定（P1-2）：自定义 id 经全量同步 / 改 path 后保持 ──
+const customDocId = 'custom-doc-p12';
+const docCreate = await lw.createDoc({
+  project_id: pid, id: customDocId, title: 'P1-2 自定义文档', path: 'docs/custom-p12.md', content: 'v1',
+});
+ok('P1-2：自定义 id 文档创建成功', !docCreate.errors && docCreate.data?.id === customDocId, JSON.stringify(docCreate.errors || docCreate.data || {}));
+const sync1 = await lw.syncLibrary({ projectId: pid });
+const docAfterSync1 = m.getDoc(customDocId, pid);
+ok('P1-2：全量同步后自定义 doc id 保留', !sync1.errors && !docAfterSync1.errors && docAfterSync1.data?.path === 'docs/custom-p12.md', JSON.stringify({ sync: sync1.errors || sync1.data, doc: docAfterSync1.errors || docAfterSync1.data?.id }));
+const docMoved = await lw.updateDoc(customDocId, { project_id: pid, path: 'docs/custom-p12-moved.md', content: 'v2' });
+const sync2 = await lw.syncLibrary({ projectId: pid });
+const docAfterMove = m.getDoc(customDocId, pid);
+ok('P1-2：改 path 后全量同步仍保留原 doc id', !docMoved.errors && !sync2.errors && !docAfterMove.errors && docAfterMove.data?.path === 'docs/custom-p12-moved.md' && docAfterMove.data?.content.includes('v2'), JSON.stringify({ move: docMoved.errors || docMoved.data?.path, sync: sync2.errors || sync2.data, doc: docAfterMove.errors || docAfterMove.data?.path }));
+
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
 

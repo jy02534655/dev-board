@@ -389,6 +389,7 @@ def main():
     conn.execute("PRAGMA journal_mode = WAL")
 
     prev_docs: dict[str, str] = {}
+    prev_doc_ids: dict[str, str] = {}
     prev_crids: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
     prev_created: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
     # 这三列只存在库里、不来自 Markdown（人工归档 / 核验 / AI 意见），重建表时要原样带回来
@@ -400,6 +401,8 @@ def main():
             prev_created[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, created_at FROM {tbl}").fetchall()}
             if tbl == "doc":
                 prev_docs = {r[0]: (r[1] or "") for r in conn.execute("SELECT path, category FROM doc").fetchall()}
+                # 重建 doc 表时按 path 沿用旧行 id，保证自定义 id 及改 path 后 id 稳定
+                prev_doc_ids = {r[0]: r[1] for r in conn.execute("SELECT path, id FROM doc").fetchall()}
             if tbl == "requirement" and all(c in tcols for c in ("archived", "verified_at", "ai_opinion")):
                 prev_req_state = {
                     r[0]: {"archived": r[1], "verified_at": r[2], "ai_opinion": r[3]}
@@ -414,7 +417,7 @@ def main():
             conn.execute(f"DROP TABLE IF EXISTS {tbl}")
         for stmt in SCHEMA_STATEMENTS:
             conn.execute(stmt)
-        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created, prev_req_state)
+        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created, prev_req_state, prev_doc_ids)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -425,8 +428,9 @@ def main():
     conn.close()
 
 
-def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict, prev_req_state=None):
+def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict, prev_req_state=None, prev_doc_ids: dict[str, str] | None = None):
     prev_req_state = prev_req_state or {}
+    prev_doc_ids = prev_doc_ids or {}
     project_id = arg_project_id
     if not project_id:
         row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
@@ -451,7 +455,7 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
     for rel, p in doc_files:
         content = p.read_text(encoding="utf-8-sig", errors="replace")[:MAX_DOC_CHARS]
         st = p.stat()
-        did = "doc_" + hashlib.md5(rel.encode("utf-8")).hexdigest()[:12]
+        did = prev_doc_ids.get(rel) or ("doc_" + hashlib.md5(rel.encode("utf-8")).hexdigest()[:12])
         mtime = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat()
         cat = cat_of[rel]
         conn.execute(
