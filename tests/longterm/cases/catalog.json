@@ -1,0 +1,184 @@
+{
+  "version": 1,
+  "description": "长测用例目录（人工维护）。新增/调整模块用例改这里，并在 tests/longterm/impl/<模块>.mjs 实现同 id 的检查；运行器会校验每个 enabled 用例都有实现，缺实现直接判失败，不会静默跳过。",
+  "excluded": {
+    "sync": {
+      "name": "云端同步",
+      "route": "#/sync",
+      "reason": "按需求排除：同步模块涉及外部凭据、远端数据库与真实数据覆盖风险，长测不建功能用例、不触发同步请求；仅保留导航入口可见性检查。"
+    }
+  },
+  "modules": [
+    {
+      "id": "project",
+      "name": "项目",
+      "route": "#/projects",
+      "api": "/projects",
+      "api_scoped": false,
+      "layout": "project",
+      "card": ".proj-card",
+      "cases": [
+        { "id": "LT-PROJ-01", "name": "创建项目并初始化 .dev-board / AGENTS.md / 需求台账", "kind": "api" },
+        { "id": "LT-PROJ-02", "name": "重复路径与不存在目录被拒绝", "kind": "api" },
+        { "id": "LT-PROJ-03", "name": "更新项目名称并回读", "kind": "api" }
+      ]
+    },
+    {
+      "id": "requirement",
+      "name": "需求",
+      "route": "#/requirements",
+      "api": "/requirements",
+      "api_scoped": true,
+      "layout": "card-list",
+      "card": ".req-card",
+      "card_header_height_tolerance": 12,
+      "layout_note": "需求卡片头部含批量选择复选框，容器比其它列表高 12px（交互所需）；头部对齐、编号字体、标题两行截断、操作行仍需一致。",
+      "cases": [
+        { "id": "LT-REQ-01", "name": "需求录入、查询与需求台账回写", "kind": "api" },
+        { "id": "LT-REQ-02", "name": "需求筛选、汇总、更新与归档", "kind": "api" }
+      ]
+    },
+    {
+      "id": "plan",
+      "name": "计划",
+      "route": "#/plans",
+      "api": "/plans",
+      "api_scoped": true,
+      "layout": "card-list",
+      "card": ".plan-card",
+      "cases": [
+        { "id": "LT-PLAN-01", "name": "计划创建、关联需求与配置浅合并", "kind": "api" },
+        { "id": "LT-PLAN-02", "name": "计划筛选、分类清单与状态统计", "kind": "api" },
+        { "id": "LT-PLAN-03", "name": "完成门槛拦截、人工验证与完成放行", "kind": "api" }
+      ]
+    },
+    {
+      "id": "bug",
+      "name": "Bug",
+      "route": "#/bugs",
+      "api": "/bugs",
+      "api_scoped": true,
+      "layout": "card-list",
+      "card": ".bug-card",
+      "cases": [
+        { "id": "LT-BUG-01", "name": "Bug 创建、字段校验与转需求约束", "kind": "api" },
+        { "id": "LT-BUG-02", "name": "Bug 组合筛选、分类清单与删除", "kind": "api" }
+      ]
+    },
+    {
+      "id": "script",
+      "name": "测试脚本",
+      "route": "#/scripts",
+      "api": "/scripts",
+      "api_scoped": true,
+      "layout": "card-list",
+      "card": ".script-card",
+      "cases": [
+        { "id": "LT-SCR-01", "name": "脚本注册、关联幂等与执行回写", "kind": "api" },
+        { "id": "LT-SCR-02", "name": "脚本删除级联关联与测试记录", "kind": "api" }
+      ]
+    },
+    {
+      "id": "testrun",
+      "name": "测试记录",
+      "route": "#/test-runs",
+      "api": "/test-runs",
+      "api_scoped": true,
+      "layout": "table",
+      "card": ".table-panel",
+      "cases": [
+        { "id": "LT-RUN-01", "name": "测试记录列表、详情、日志与历史对比", "kind": "api" }
+      ]
+    },
+    {
+      "id": "library",
+      "name": "资料",
+      "route": "#/library",
+      "api": "/docs",
+      "api_scoped": true,
+      "layout": "card-list",
+      "card": ".lib-card",
+      "cases": [
+        { "id": "LT-LIB-01", "name": "文档写入 Markdown、检索与更新", "kind": "api" },
+        { "id": "LT-LIB-02", "name": "验收条目写入验收清单并可筛选", "kind": "api" }
+      ]
+    },
+    {
+      "id": "category",
+      "name": "分类管理",
+      "route": "#/categories",
+      "api": "/categories",
+      "api_scoped": true,
+      "layout": "custom",
+      "card": ".cat-card",
+      "cases": [
+        { "id": "LT-CAT-01", "name": "分类盘点、重命名与删除联动", "kind": "api" }
+      ]
+    },
+    {
+      "id": "ai-config",
+      "name": "AI 设置",
+      "route": "#/ai-config",
+      "api": "/ai/config",
+      "api_scoped": false,
+      "layout": "custom",
+      "card": ".model-card",
+      "cases": [
+        { "id": "LT-AI-01", "name": "AI 配置脱敏读取、校验拒绝与隔离配置保存/切换", "kind": "api" }
+      ]
+    },
+    {
+      "id": "constraints",
+      "name": "约束管理",
+      "route": "#/constraints",
+      "api": "/projects/constraints-status",
+      "api_scoped": false,
+      "layout": "custom",
+      "card": ".cons-grid",
+      "cases": [
+        { "id": "LT-CON-01", "name": "约束版本盘点、自定义约束读写与同步 dry-run", "kind": "api" }
+      ]
+    },
+    {
+      "id": "menu-manage",
+      "name": "菜单管理",
+      "route": "#/menu-manage",
+      "api": null,
+      "api_scoped": false,
+      "layout": "custom-menu",
+      "page_root": ".menumgr-page",
+      "card": ".menumgr-row",
+      "ui_only": true,
+      "layout_note": "独立设置页：仅校验页面渲染、导航排序交互与无横向溢出；留白/标题采用自定义布局，不参与列表页统一性对比。",
+      "cases": [
+        { "id": "LT-MENU-01", "name": "菜单顺序上移/下移/重置写入 localStorage 并恢复默认", "kind": "ui" }
+      ]
+    }
+  ],
+  "shared": {
+    "id": "shared-ui",
+    "name": "交互与布局一致性",
+    "cases": [
+      { "id": "LT-UI-NAV", "name": "左侧导航顺序、激活态与页面标题一致（同步仅校验入口）", "kind": "ui" },
+      { "id": "LT-UI-PAGE", "name": "各模块页面骨架、留白与标题排版一致", "kind": "ui" },
+      { "id": "LT-UI-CARD", "name": "列表卡片头部对齐、编号字体、标题截断、操作行与复制按钮一致", "kind": "ui" },
+      { "id": "LT-UI-DIALOG", "name": "新增/编辑弹窗结构与底部按钮顺序一致", "kind": "ui" },
+      { "id": "LT-UI-FILTER", "name": "筛选、状态 tab、资料 tab、测试记录抽屉、复制下拉等交互一致", "kind": "ui" },
+      { "id": "LT-UI-OVERFLOW", "name": "1280 / 1440 宽度下各模块无横向溢出", "kind": "ui" }
+    ]
+  },
+  "hygiene": {
+    "id": "cleanup",
+    "name": "测试数据清理",
+    "cases": [
+      { "id": "LT-CLEAN-01", "name": "删除全部测试实体、项目登记与临时目录，验证 0 残留", "kind": "hygiene" }
+    ]
+  },
+  "auto": {
+    "id": "auto",
+    "name": "提交驱动用例",
+    "cases": [
+      { "id": "LT-AUTO-01", "name": "按 git 提交记录自动增补模块 smoke 用例（去重、排除同步）", "kind": "auto" }
+    ]
+  }
+}

@@ -17,3 +17,7 @@ __pycache__/
 server/config/
 
 /tests/.tmp-test-data/
+# 长测运行状态/报告/临时项目（可重复生成，不入库）
+/tests/longterm/.state/
+/tests/longterm/.tmp/
+/tests/longterm/reports/

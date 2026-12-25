@@ -257,7 +257,7 @@ const onRemove = (row) => {
 .filter-bar__select { width: 170px; }
 .filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
-.script-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .script-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .script-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

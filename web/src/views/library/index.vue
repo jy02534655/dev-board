@@ -449,7 +449,7 @@ watch(currentProjectId, (pid) => {
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .lib-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
-.lib-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lib-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .lib-card__top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .lib-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .lib-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; flex: none; }

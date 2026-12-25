@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node src/index.js",
     "mcp": "node src/mcp/server.js",
-    "test": "node ../tests/run_all.mjs"
+    "test": "node ../tests/run_all.mjs",
+    "test:longterm": "node ../tests/longterm/run.mjs"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
