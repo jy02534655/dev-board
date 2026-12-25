@@ -2,9 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { initProjectConstraints, getConstraintsVersion, CONSTRAINTS_START, CONSTRAINTS_END } from '../server/src/core/constraints.js';
+import { fileURLToPath } from 'node:url';
+import { initProjectConstraints, getConstraintsVersion, getConstraintsStatus, CONSTRAINTS_START, CONSTRAINTS_END } from '../server/src/core/constraints.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-constraints-'));
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const fxRoot = path.join(repoRoot, 'tests', '.tmp-consmgr'); // 仓库内目录：不被 os.tmpdir 排除规则判为 test 项目
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${name}`); }
@@ -53,8 +56,42 @@ try {
   ok('新项目需求台账骨架章节对齐默认落点「补充需求」', /^## 补充需求\s*$/m.test(ledgerTpl) && !/^## 需求\s*$/m.test(ledgerTpl));
   const accTpl = fs.readFileSync(path.join(fresh, 'docs', '验收清单.md'), 'utf-8');
   ok('新项目验收清单骨架章节存在', /^## 1\. 基础验收\s*$/m.test(accTpl));
+
+  // 5. 约束状态盘点（注入项目列表，不读注册库）：self/test/latest/outdated/no_block/no_file/no_dir 识别
+  const mk = (name, agents) => {
+    const dir = path.join(fxRoot, name);
+    fs.mkdirSync(dir, { recursive: true });
+    if (agents !== undefined) fs.writeFileSync(path.join(dir, 'AGENTS.md'), agents, 'utf-8');
+    return dir;
+  };
+  const freshDir = mk('fresh', t3);
+  const staleDir = mk('stale', t3.replace(`版本：${getConstraintsVersion()}`, '版本：deadbeef0000'));
+  const noblockDir = mk('noblock', '# 自定义约定\n\n没有托管块。\n');
+  const nofileDir = mk('nofile');
+  const st = getConstraintsStatus({ projects: [
+    { id: 'p_self', name: 'dev-board 自身', path: repoRoot },
+    { id: 'p_tmp', name: '临时目录项目', path: tmp },
+    { id: 'p_latest', name: '最新项目', path: freshDir },
+    { id: 'p_stale', name: '落后项目', path: staleDir },
+    { id: 'p_noblock', name: '缺块项目', path: noblockDir },
+    { id: 'p_nofile', name: '无文件项目', path: nofileDir },
+    { id: 'p_nodir', name: '目录缺失项目', path: path.join(fxRoot, 'no-such-dir') },
+  ] });
+  ok('状态盘点返回成功且版本一致', !st.errors && st.data?.version === getConstraintsVersion(), JSON.stringify(st.errors || {}));
+  ok('节标题含「一、」与「八、代码提交」', Array.isArray(st.data?.section_titles) && (st.data.section_titles[0] || '').startsWith('一、') && st.data.section_titles.some((s) => s.startsWith('八、')));
+  const row = (id) => st.data.projects.find((p) => p.project_id === id);
+  ok('约束源项目标记 kind=self 且状态 no_block', row('p_self')?.kind === 'self' && row('p_self')?.status === 'no_block');
+  ok('临时目录项目标记 kind=test', row('p_tmp')?.kind === 'test');
+  ok('最新项目识别 latest', row('p_latest')?.status === 'latest' && row('p_latest')?.up_to_date === true);
+  ok('落后项目识别 outdated', row('p_stale')?.status === 'outdated' && row('p_stale')?.block_version === 'deadbeef0000');
+  ok('缺托管块识别 no_block', row('p_noblock')?.status === 'no_block');
+  ok('无 AGENTS.md 识别 no_file', row('p_nofile')?.status === 'no_file');
+  ok('目录缺失识别 no_dir', row('p_nodir')?.status === 'no_dir');
+  ok('待同步统计只计普通项目（=4）', st.data.outdated === 4, `outdated=${st.data.outdated}`);
+  ok('latest 统计按状态计数含 test 项目（=2）', st.data.latest === 2, `latest=${st.data.latest}`);
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { fs.rmSync(fxRoot, { recursive: true, force: true }); } catch { /* ignore */ }
 }
 
 console.log(`\n结果: ${pass} 通过, ${fail} 失败`);

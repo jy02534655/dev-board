@@ -12,6 +12,9 @@
         <el-button size="small" :disabled="!currentProjectId" @click="openSync">
           <el-icon><Share /></el-icon>{{ $t('sync.title') }}
         </el-button>
+        <el-button size="small" @click="consRef?.showDialog()">
+          <el-icon><Lock /></el-icon>{{ $t('constraints.title') }}
+        </el-button>
       </div>
       <el-card shadow="never">
         <BrandEmpty v-if="list.length === 0 && !loading" :text="$t('project.empty')" :hint="$t('project.emptyHint')" />
@@ -106,6 +109,7 @@
 
     <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
     <SyncDialog ref="syncRef" />
+    <ConstraintsDialog ref="consRef" />
   </div>
 </template>
 
@@ -114,7 +118,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Switch, FolderOpened, Folder, Calendar, Share } from '@element-plus/icons-vue';
+import { Plus, Switch, FolderOpened, Folder, Calendar, Share, Lock } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -123,6 +127,7 @@ import ProjectEdit from './edit.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 import SyncDialog from '@/components/sync/SyncDialog.vue';
+import ConstraintsDialog from './ConstraintsDialog.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -136,6 +141,7 @@ const list = ref([]);
 const loading = ref(false);
 const dialogRef = ref(null);
 const syncRef = ref(null);
+const consRef = ref(null);
 
 const openSync = () => { syncRef.value?.showDialog(currentProjectId.value); };
 

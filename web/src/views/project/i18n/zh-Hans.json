@@ -19,5 +19,27 @@
       "switched": "已切换到项目「{name}」",
       "statusHint": "点击状态可查看对应列表"
     }
+  },
+  "constraints": {
+    "title": "约束管理",
+    "authorityVersion": "权威版本",
+    "sectionsLabel": "通用约束（一~八节）：",
+    "blockVersion": "托管块版本",
+    "kindSelf": "约束源",
+    "statusSource": "约束源（手工维护）",
+    "statusLatest": "已是最新",
+    "statusOutdated": "版本落后",
+    "statusNoBlock": "缺托管块",
+    "statusNoFile": "无 AGENTS.md",
+    "statusNoDir": "目录缺失",
+    "countLatest": "{n} 个项目已是最新",
+    "countOutdated": "{n} 个待同步",
+    "syncAll": "全部同步",
+    "syncOne": "同步",
+    "dryRun": "预览",
+    "hint": "同步把 dev-board docs/项目硬约束.md 的「一~八」节写入各项目 AGENTS.md 托管块，块外自定义内容保留；「预览」执行 dry-run 不落盘。",
+    "syncDone": "已同步 {n}/{total} 个项目",
+    "dryRunDone": "预览完成，未写入任何文件",
+    "dryRunResult": "预览结果：{action}（未写入）"
   }
 }

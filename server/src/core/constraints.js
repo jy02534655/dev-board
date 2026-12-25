@@ -219,3 +219,69 @@ export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun 
     },
   };
 }
+
+// ─── 约束托管块状态盘点（约束管理模块，需求 REQ-CONSMGR-001） ───
+
+// 解析单个项目 AGENTS.md 的托管块状态
+// status: latest（版本一致）/ outdated（版本落后）/ no_block（无托管块或块内无版本行）/ no_file（无 AGENTS.md）
+function readProjectBlockStatus(absPath, version) {
+  const item = { has_block: false, block_version: null, status: 'no_file' };
+  const agentsPath = path.join(absPath, 'AGENTS.md');
+  if (!fs.existsSync(agentsPath)) return item;
+  const m = BLOCK_RE.exec(fs.readFileSync(agentsPath, 'utf-8'));
+  if (!m) return { ...item, status: 'no_block' };
+  const vm = /版本：([0-9a-f]{12})/.exec(m[0]);
+  if (!vm) return { ...item, status: 'no_block' };
+  return { has_block: true, block_version: vm[1], status: vm[1] === version ? 'latest' : 'outdated' };
+}
+
+// 约束状态总览：权威版本 + 节标题 + 各项目托管块状态（只读，不写盘）
+// projects 可注入（冒烟测试隔离用）；缺省读注册库，跳过 dev-board 自身与系统临时目录项目（与同步口径一致）
+export function getConstraintsStatus({ projects = null } = {}) {
+  const version = getConstraintsVersion();
+  const sections = extractConstraintSections();
+  if (!version || !sections) return { errors: [{ field: 'constraints', message: '模板文件不存在或格式异常' }] };
+  const sectionTitles = sections.split(/\r?\n/).filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+  const tmpRoot = path.resolve(os.tmpdir()).toLowerCase();
+
+  let list = projects;
+  if (!list) {
+    try {
+      list = regAll('SELECT id, name, path FROM project ORDER BY created_at').filter((p) => {
+        const abs = p.path ? path.resolve(p.path).toLowerCase() : '';
+        return abs !== SELF_PROJECT_ROOT.toLowerCase() && !abs.startsWith(tmpRoot + path.sep);
+      });
+    } catch (e) {
+      return { errors: [{ field: 'registry', message: e?.message || '读取项目注册表失败' }] };
+    }
+  }
+
+  const results = list.map((p) => {
+    const abs = p.path ? path.resolve(p.path) : '';
+    const isSelf = !!abs && abs.toLowerCase() === SELF_PROJECT_ROOT.toLowerCase();
+    const isTmp = !!abs && abs.toLowerCase().startsWith(tmpRoot + path.sep);
+    const item = {
+      project_id: p.id, name: p.name, path: p.path || '',
+      kind: isSelf ? 'self' : (isTmp ? 'test' : 'normal'),
+      has_block: false, block_version: null, status: 'no_dir', up_to_date: false,
+    };
+    if (!abs || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return item;
+    const st = readProjectBlockStatus(abs, version);
+    item.has_block = st.has_block;
+    item.block_version = st.block_version;
+    item.status = st.status;
+    item.up_to_date = st.status === 'latest';
+    return item;
+  });
+
+  return {
+    data: {
+      version,
+      section_titles: sectionTitles,
+      total: results.length,
+      latest: results.filter((r) => r.status === 'latest').length,
+      outdated: results.filter((r) => r.kind === 'normal' && r.status !== 'latest').length,
+      projects: results,
+    },
+  };
+}

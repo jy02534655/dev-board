@@ -122,3 +122,4 @@ cd server && npm test              # 自动起临时端口 5199 + 临时数据�
 - `docs/项目硬约束.md` 是通用约束唯一权威；只要本文件或 `docs/项目硬约束.md` 中的通用约束发生变化，就必须评估已登记项目是否受影响。
 - 对适用的已关联项目执行约束同步：REST `POST /api/projects/sync-constraints`（body `{ project_ids?, dry_run? }`）、MCP `sync_project_constraints`，或直接调用 `syncConstraintsToRegisteredProjects()`；同步后核对各项目 `AGENTS.md` 托管块版本号一致。
 - 同步只替换托管块，不覆盖项目自定义章节；若项目有与通用规则冲突的自定义内容，必须在交付说明中列出并给出处理结论。
+- 约束托管块状态盘点：`GET /api/projects/constraints-status`（只读；权威版本 + 各项目托管块状态，项目页「约束管理」入口）。

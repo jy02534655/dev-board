@@ -1,7 +1,7 @@
 // routes/project.js — 项目登记（注册库）；项目业务数据在各项目目录 .dev-board/ 下
 import { Router } from 'express';
 import * as m from '../core/managers.js';
-import { initProjectConstraints, syncConstraintsToRegisteredProjects } from '../core/constraints.js';
+import { initProjectConstraints, syncConstraintsToRegisteredProjects, getConstraintsStatus } from '../core/constraints.js';
 
 const router = Router();
 
@@ -9,6 +9,14 @@ router.get('/', (req, res) => {
   const r = m.listProjects({ page: req.query.page, limit: req.query.limit });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
+// 约束托管块状态盘点：权威版本 + 各项目 AGENTS.md 托管块版本对照（只读，不写盘；约束管理模块用）
+// 注意：必须注册在 GET /:id 之前，否则单段路径会被 /:id 吞掉
+router.get('/constraints-status', (_req, res) => {
+  const r = getConstraintsStatus();
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
 router.get('/:id', (req, res) => {
   const r = m.getProject(req.params.id);
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });

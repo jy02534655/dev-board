@@ -19,5 +19,27 @@
       "switched": "Switched to project \"{name}\"",
       "statusHint": "Click a status to view its list"
     }
+  },
+  "constraints": {
+    "title": "Constraints",
+    "authorityVersion": "Authority version",
+    "sectionsLabel": "Common sections (1-8):",
+    "blockVersion": "Block version",
+    "kindSelf": "source",
+    "statusSource": "Source (manual)",
+    "statusLatest": "Up to date",
+    "statusOutdated": "Outdated",
+    "statusNoBlock": "No block",
+    "statusNoFile": "No AGENTS.md",
+    "statusNoDir": "Dir missing",
+    "countLatest": "{n} project(s) up to date",
+    "countOutdated": "{n} pending",
+    "syncAll": "Sync all",
+    "syncOne": "Sync",
+    "dryRun": "Dry run",
+    "hint": "Sync writes sections 1-8 of dev-board docs/项目硬约束.md into each project's AGENTS.md managed block; custom content outside the block is preserved. \"Dry run\" previews without writing.",
+    "syncDone": "Synced {n}/{total} project(s)",
+    "dryRunDone": "Dry run finished, nothing written",
+    "dryRunResult": "Preview result: {action} (nothing written)"
   }
 }
