@@ -38,6 +38,9 @@ if (!serverUp) { console.error('服务启动失败'); server.kill(); process.exi
 console.log('服务就绪');
 
 try {
+  // 编码守卫单测（不依赖服务，直连校验层）
+  await runStep('编码守卫单测', process.execPath, ['tests/encoding_guard_unit.mjs']);
+
   // 2. REST 全量回归
   await runStep('REST 全量回归', 'python', ['tests/rest_regress.py'], { DEVBOARD_BASE: BASE, DEVBOARD_TMP: TMP });
 

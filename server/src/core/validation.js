@@ -103,6 +103,32 @@ function checkStringArray(value, field, errors) {
   }
 }
 
+// 编码损坏检测：写入方若把中文按 ASCII / 单字节编码输出（Python encode('ascii','replace')、
+// 非 UTF-8 控制台、PowerShell 5.1 Invoke-RestMethod 默认不按 UTF-8 发 body），
+// 不可编码的字符会被逐个替换成 '?'。这种损坏不可逆（问号不携带原字符），必须在入库前拦住。
+// 判定：文本不短、问号占比高、且整段一个汉字都没有；正常中文/中英混排不会命中。
+const CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+export function looksEncodingDamaged(value) {
+  if (typeof value !== 'string') return false;
+  const text = value.trim();
+  if (text.length < 6) return false;
+  if (CJK_CHAR_RE.test(text)) return false;
+  // 中文被逐个替换时会出现长串连续问号（如 "??NPC??????"）；正常英文文本极少有连续 3 个问号
+  if (/\?{3,}/.test(text)) return true;
+  const marks = (text.match(/\?/g) || []).length;
+  return marks >= 4 && marks / text.length >= 0.5;
+}
+function checkEncodingDamage(body, fields, errors) {
+  for (const field of fields) {
+    if (looksEncodingDamaged(body[field])) {
+      errors.push({
+        field,
+        message: `${field} 疑似编码损坏：中文被替换成了 "?"。写入方没有按 UTF-8 提交（常见于非 UTF-8 控制台、PowerShell 5.1 不带 charset=utf-8），请改用 UTF-8 后重试`,
+      });
+    }
+  }
+}
+
 function checkPlanConfig(config, errors) {
   if (config === undefined || config === null) return;
   if (!isObject(config)) return; // 类型错误由 checkShape 报
@@ -160,6 +186,7 @@ export function validatePlan(body, { partial = false } = {}) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
   checkPlanConfig(body.config, errors);
+  checkEncodingDamage(body, ['title'], errors);
   return errors;
 }
 
@@ -187,6 +214,7 @@ export function validateBug(body, { partial = false } = {}) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
   checkStringArray(body.related_bugs, 'related_bugs', errors);
+  checkEncodingDamage(body, ['title', 'description', 'steps', 'actual', 'expected', 'source', 'env', 'raw_md'], errors);
   if (body.focus !== undefined && body.focus !== null && ![true, false, 0, 1].includes(body.focus)) {
     errors.push({ field: 'focus', message: 'focus 必须为布尔值' });
   }
@@ -375,6 +403,7 @@ export function validateRequirement(body, { partial = false } = {}) {
   if (!partial && typeof body.id === 'string' && /[\r\n|]/.test(body.id)) {
     errors.push({ field: 'id', message: '编号 id 不能包含换行或竖线' });
   }
+  checkEncodingDamage(body, ['title', 'basis', 'related', 'category'], errors);
   return errors;
 }
 
