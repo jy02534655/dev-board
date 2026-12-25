@@ -20,7 +20,8 @@ const pickFreePort = async (start) => {
   }
   throw new Error('找不到空闲测试端口');
 };
-const PORT = Number(process.env.DEVBOARD_AUTH_TEST_PORT) || await pickFreePort(5198);
+const startPort = Number(process.env.DEVBOARD_AUTH_TEST_PORT) || 5198;
+const PORT = await pickFreePort(startPort);
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const TOKEN = 'auth-smoke-token-123456';
 let pass = 0, fail = 0;
@@ -36,7 +37,7 @@ const server = spawn(process.execPath, ['src/index.js'], {
 });
 let up = false;
 for (let i = 0; i < 60; i++) {
-  if (server.exit !== null) { console.error('令牌模式服务启动失败：子进程已退出（常见原因：端口被占用导致 EADDRINUSE）'); process.exit(1); }
+  if (server.exitCode !== null) { console.error('令牌模式服务启动失败：子进程已退出（常见原因：端口被占用导致 EADDRINUSE）'); process.exit(1); }
   try {
     const r = await fetch(`${BASE}/health`);
     if (r.ok) { up = true; break; }
