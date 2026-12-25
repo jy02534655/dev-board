@@ -348,7 +348,7 @@ const onDelete = () => {
       await removePlan(plan.value.id, plan.value.project_id);
       ElMessage.success(t('message.deleteSuccess'));
       hideDialog();
-      emit('closed');
+      emit('deleted');
     }).catch(() => {});
 };
 

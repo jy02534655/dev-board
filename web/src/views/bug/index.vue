@@ -168,7 +168,7 @@
     </div>
 
     <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
-    <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" />
+    <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" @deleted="onDeleted" />
     <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" @extracted="onAiExtracted" />
 
     <el-image-viewer
@@ -329,7 +329,8 @@ const onAiExtracted = async ({ data }) => {
 const onCheck = async (row) => {
   await checkBug(row.id, row.project_id);
   ElMessage.success(t('bug.checked'));
-  search();
+  dataStore.refresh({ state: 1 });
+  loadStatusCounts();
 };
 
 const onArchive = async (row) => {
@@ -340,6 +341,11 @@ const onArchive = async (row) => {
 
 const onDataChanged = () => {
   dataStore.refresh({ state: 1 });
+  loadStatusCounts();
+};
+
+const onDeleted = () => {
+  dataStore.refresh({ state: 2 });
   loadStatusCounts();
 };
 

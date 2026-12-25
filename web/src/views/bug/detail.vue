@@ -442,7 +442,7 @@ const onDelete = () => {
       await removeBug(bug.value.id, bug.value.project_id);
       ElMessage.success(t('message.deleteSuccess'));
       hideDialog();
-      emit('updated', bug.value);
+      emit('deleted');
     }).catch(() => {});
 };
 

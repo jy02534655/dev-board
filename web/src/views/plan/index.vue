@@ -133,7 +133,7 @@
     </div>
 
     <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
-    <PlanDetail ref="detailRef" @closed="clearFocusQuery" @edit="onEditFromDetail" />
+    <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="onDataChanged" @deleted="onDeleted" />
     <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" @extracted="onAiExtracted" />
   </div>
 </template>
@@ -317,8 +317,15 @@ const clearFocusQuery = () => {
   }
 };
 
+const onDetailClosed = () => { highlightId.value = ''; };
+
 const onDataChanged = () => {
   dataStore.refresh({ state: 1 });
+  loadStatusCounts();
+};
+
+const onDeleted = () => {
+  dataStore.refresh({ state: 2 });
   loadStatusCounts();
 };
 

@@ -263,7 +263,9 @@ const aiIntakeRef = ref(null);
 const openDetail = (row) => detailRef.value?.show(row);
 const openAdd = () => editRef.value?.show('requirement', null);
 const openEdit = (row) => { detailRef.value?.hideDialog(); editRef.value?.show('requirement', row); };
-const onEdited = () => { search(); };
+const onEdited = () => { refreshAfterAction(); };
+
+const refreshAfterAction = () => { dataStore.refresh({ state: 1 }); loadSummary(); };
 
 const createPlan = (r) => {
   detailRef.value?.hideDialog();
@@ -275,11 +277,12 @@ const goBug = (id) => router.push({ name: 'bugs', query: { q: id } });
 const openAcceptance = (key) => router.push({ name: 'library', query: { tab: 'acceptance', q: key } });
 
 const onRemove = (r) => {
-  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + r.title + '"?', t('common.confirm'), { type: 'warning' })
+  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + r.title + '?"', t('common.confirm'), { type: 'warning' })
     .then(async () => {
       await removeRequirement(r.key, currentProjectId.value);
       ElMessage.success(t('message.deleteSuccess'));
-      search();
+      dataStore.refresh({ state: 2 });
+      loadSummary();
     }).catch(() => {});
 };
 
