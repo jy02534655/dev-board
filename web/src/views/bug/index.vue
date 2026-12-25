@@ -55,6 +55,10 @@
           >
             <div class="bug-card__header">
               <span class="bug-card__id mono">{{ row.id }}</span>
+              <CopyActions :id="row.id" type="bug" />
+            </div>
+            <div class="bug-card__title-row">
+              <span class="bug-card__title" :title="row.title">{{ row.title }}</span>
               <div class="bug-card__badges">
                 <el-tag v-if="row.focus" size="small" type="danger" effect="dark">{{ $t('bug.focusBadge') }}</el-tag>
                 <el-tag v-if="row.type" size="small" type="info" effect="plain">{{ row.type }}</el-tag>
@@ -68,10 +72,6 @@
                   effect="dark"
                 >{{ $t('bug.checkVerified') }}</el-tag>
               </div>
-            </div>
-            <div class="bug-card__title-row">
-              <span class="bug-card__title" :title="row.title">{{ row.title }}</span>
-              <CopyId :text="row.id" />
             </div>
 
             <div v-if="snippetOf(row)" class="bug-card__desc">{{ snippetOf(row) }}</div>
@@ -194,6 +194,8 @@ import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, MagicStick } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
+import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, editBug, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -202,7 +204,7 @@ import BugDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import CopyId from '@/components/CopyId.vue';
+import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -214,18 +216,34 @@ const severities = ['critical', 'high', 'normal', 'low'];
 const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
 const tabNames = ['all', ...statuses, 'archived'];
 
+// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+const queryDefaults = { q: '', category: '', severity: '', focusOnly: 'false', showArchived: 'false', status: 'all' };
+const qf = filtersFromQuery(route, queryDefaults);
+
 const categories = ref([]);
-const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
+const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
 const statusCounts = reactive({ total: 0, counts: {}, archived: 0 });
 const filters = reactive({
-  q: route.query.q ? String(route.query.q) : '',
-  category: '',
+  q: qf.q,
+  category: qf.category,
   status: activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value,
   archived: activeTab.value === 'archived',
-  showArchived: false,
-  severity: '',
-  focusOnly: false,
+  showArchived: qf.showArchived === 'true',
+  severity: qf.severity,
+  focusOnly: qf.focusOnly === 'true',
 });
+
+// 把当前筛选写回地址栏（router.replace，不产生历史记录；goToPlan 等跳转参数原样保留）
+const syncQuery = () => {
+  syncFiltersToQuery(router, route, {
+    q: filters.q,
+    category: filters.category,
+    severity: filters.severity,
+    focusOnly: filters.focusOnly,
+    showArchived: filters.showArchived,
+    status: activeTab.value,
+  }, queryDefaults);
+};
 
 // 每次加载都自动带上当前项目 id（刷新/分页/重新查询都不会丢项目过滤）
 const dataStore = compositionTableData({
@@ -286,14 +304,13 @@ const tabLabel = (name) => {
 const onTabChange = (name) => {
   filters.archived = name === 'archived';
   filters.status = name === 'all' || name === 'archived' ? '' : name;
-  if (route.query.status) router.replace({ name: 'bugs', query: { ...route.query, status: undefined } });
   search();
 };
 
 const search = () => {
   if (!currentProjectId.value) return;
-  dataStore.loadByParams(buildParams());
-  loadStatusCounts();
+  syncQuery();
+  return Promise.all([dataStore.loadByParams(buildParams()), loadStatusCounts()]);
 };
 const resetFilters = () => {
   filters.q = ''; filters.category = ''; filters.severity = ''; filters.focusOnly = false;
@@ -303,6 +320,9 @@ const resetFilters = () => {
   filters.showArchived = false;
   search();
 };
+
+// 浮动刷新按钮（App.vue）：重查列表 + 状态计数
+registerPageRefresher(search);
 
 const loadCategories = async (pid) => {
   if (!pid) { categories.value = []; return; }
@@ -316,14 +336,15 @@ watch(currentProjectId, (id) => {
 }, { immediate: true });
 
 watch(() => route.query.q, (q) => {
-  if (q === undefined) return;
+  // 自己写入地址栏触发的变化不再回查，避免重复加载
+  if (q === undefined || String(q || '') === String(filters.q || '')) return;
   filters.q = String(q || '');
   search();
 });
 
 // 从项目卡牌状态统计跳转过来：直接定位对应状态 tab
 watch(() => route.query.status, (s) => {
-  if (!s || !tabNames.includes(String(s))) return;
+  if (!s || String(s) === activeTab.value || !tabNames.includes(String(s))) return;
   activeTab.value = String(s);
   filters.archived = String(s) === 'archived';
   filters.status = String(s) === 'all' || String(s) === 'archived' ? '' : String(s);
@@ -500,7 +521,9 @@ const formatDateTime = (iso) => {
 .bug-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .bug-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .bug-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
-.bug-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
+.bug-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.bug-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.bug-card__title-row .bug-card__badges { flex-wrap: nowrap; }
 .bug-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

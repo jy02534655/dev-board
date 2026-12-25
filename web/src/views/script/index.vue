@@ -72,7 +72,8 @@
         <div v-else class="card-grid">
           <el-card v-for="row in dataStore.data" :key="row.id" shadow="hover" class="script-card">
             <div class="script-card__header">
-              <span class="script-card__id mono">{{ row.id }}<CopyId :text="row.id" /></span>
+              <span class="script-card__id mono">{{ row.id }}</span>
+              <CopyActions :id="row.id" type="script" />
               <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
             </div>
             <div class="script-card__title" :title="row.name">{{ row.name }}</div>
@@ -126,10 +127,13 @@
 
 <script setup>
 import { ref, reactive, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
+import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getScriptList, removeScript } from '@/api/script';
 import { getApprovals, decideApproval } from '@/api/approval';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
@@ -138,14 +142,22 @@ import ScriptEdit from './edit.vue';
 import ScriptLink from './link.vue';
 import ScriptRun from './run.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import CopyId from '@/components/CopyId.vue';
+import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const dialogCtrl = compositionDialogContainer();
 const { currentProjectId } = useProjectStore();
+const route = useRoute();
+const router = useRouter();
 
 const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
-const filters = reactive({ q: '', type: '', regex: '' });
+// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+const queryDefaults = { q: '', type: '', regex: '' };
+const qf = filtersFromQuery(route, queryDefaults);
+const filters = reactive({ q: qf.q, type: qf.type, regex: qf.regex });
+
+// 把当前筛选写回地址栏（router.replace，不产生历史记录）
+const syncQuery = () => syncFiltersToQuery(router, route, filters, queryDefaults);
 
 const dataStore = compositionTableData({
   requestFun: getScriptList,
@@ -165,8 +177,15 @@ const buildParams = () => ({
   include_latest_run: true,
 });
 
-const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
+const search = () => {
+  if (!currentProjectId.value) return;
+  syncQuery();
+  return dataStore.loadByParams(buildParams());
+};
 const resetFilters = () => { filters.q = ''; filters.type = ''; filters.regex = ''; search(); };
+
+// 浮动刷新按钮（App.vue）：重查列表 + 待审操作
+registerPageRefresher(async () => { await Promise.all([search(), loadApprovals()]); });
 
 const dialogRef = ref(null);
 const linkRef = ref(null);
@@ -236,7 +255,8 @@ const onRemove = (row) => {
 .filter-bar__select { width: 170px; }
 .filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
-.script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.script-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.script-card__header > .el-tag { margin-left: auto; }
 .script-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .script-card__desc {

@@ -37,6 +37,65 @@
     "copyPath": "复制路径",
     "copied": "已复制",
     "copyFailed": "复制失败，请手动选择",
+    "copyActions": {
+      "menu": "更多复制",
+      "requirement": {
+        "toPlanLabel": "转成计划",
+        "toPlan": "帮我把需求 {id} 转成计划",
+        "adjustLabel": "调整需求内容",
+        "adjust": "帮我调整需求 {id} 的内容，调整为：",
+        "archiveLabel": "归档这个需求",
+        "archive": "帮我归档需求 {id}",
+        "reviewLabel": "评审这个需求",
+        "review": "帮我评审需求 {id}，给出评审意见和风险点",
+        "linkDocLabel": "关联资料",
+        "linkDoc": "帮我为需求 {id} 关联资料，资料如下："
+      },
+      "plan": {
+        "toTasksLabel": "拆解成任务开始开发",
+        "toTasks": "帮我把计划 {id} 拆解成任务开始开发",
+        "adjustLabel": "调整计划内容",
+        "adjust": "帮我调整计划 {id} 的内容，调整为：",
+        "genScriptLabel": "生成测试脚本",
+        "genScript": "帮我为计划 {id} 生成测试脚本",
+        "pauseLabel": "暂停这个计划",
+        "pause": "帮我暂停计划 {id} 的开发",
+        "archiveLabel": "归档这个计划",
+        "archive": "帮我归档计划 {id}"
+      },
+      "bug": {
+        "fixLabel": "修复这个 Bug",
+        "fix": "帮我修复这个 Bug：{id}",
+        "reproLabel": "复现并排查原因",
+        "repro": "帮我复现并排查 Bug {id} 的原因",
+        "verifyLabel": "回归验证是否修复",
+        "verify": "帮我回归验证 Bug {id} 是否已修复",
+        "adjustLabel": "调整 Bug 描述",
+        "adjust": "帮我调整 Bug {id} 的描述，调整为：",
+        "archiveLabel": "归档这个 Bug",
+        "archive": "帮我归档 Bug {id}"
+      },
+      "doc": {
+        "summarizeLabel": "总结这份资料",
+        "summarize": "帮我总结这份资料 {id} 的要点",
+        "toRequirementLabel": "提炼成需求",
+        "toRequirement": "帮我把资料 {id} 的内容提炼成需求",
+        "toPlanLabel": "补充到计划",
+        "toPlan": "把资料 {id} 的关键信息补充到计划：",
+        "archiveLabel": "归档这份资料",
+        "archive": "帮我归档资料 {id}"
+      },
+      "script": {
+        "runLabel": "运行这个脚本",
+        "run": "帮我运行测试脚本 {id}",
+        "analyzeFailLabel": "分析失败原因",
+        "analyzeFail": "帮我分析测试脚本 {id} 最近一次运行失败的原因",
+        "adjustLabel": "调整脚本内容",
+        "adjust": "帮我调整测试脚本 {id} 的内容，调整为：",
+        "archiveLabel": "归档这个脚本",
+        "archive": "帮我归档测试脚本 {id}"
+      }
+    },
     "token": "访问令牌",
     "tokenTitle": "访问令牌",
     "tokenPrompt": "请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。"

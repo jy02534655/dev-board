@@ -56,6 +56,10 @@
           >
             <div class="plan-card__header">
               <span class="plan-card__id mono">{{ row.id }}</span>
+              <CopyActions :id="row.id" type="plan" />
+            </div>
+            <div class="plan-card__title-row">
+              <span class="plan-card__title" :title="row.title">{{ row.title }}</span>
               <div class="plan-card__badges">
                 <el-tag v-if="row.priority" size="small" :type="priorityType(row.priority)" effect="dark">{{ row.priority }}</el-tag>
                 <el-tag size="small" :type="planStatusType(row.status)" effect="plain">{{ $t('plan.status.' + row.status) }}</el-tag>
@@ -72,10 +76,6 @@
                   class="plan-card__transferred"
                 >{{ $t('plan.card.fromBug') }}{{ transferredBugCount(row) > 1 ? 'ￗ' + transferredBugCount(row) : '' }}</el-tag>
               </div>
-            </div>
-            <div class="plan-card__title-row">
-              <span class="plan-card__title" :title="row.title">{{ row.title }}</span>
-              <CopyId :text="row.id" />
             </div>
 
             <div v-if="summaryOf(row)" class="plan-card__summary">{{ summaryOf(row) }}</div>
@@ -167,6 +167,8 @@ import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
+import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan, editPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -175,7 +177,7 @@ import PlanDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import CopyId from '@/components/CopyId.vue';
+import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -188,16 +190,31 @@ const tabNames = ['all', ...statuses];
 const priorities = ['P0', 'P1', 'P2', 'P3'];
 const gapOptions = ['no_requirement', 'no_test_case', 'no_test_record', 'no_pass'];
 
+// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+const queryDefaults = { q: '', category: '', priority: '', gap: '', status: 'all' };
+const qf = filtersFromQuery(route, queryDefaults);
+
 const categories = ref([]);
-const activeTab = ref(tabNames.includes(String(route.query.status || '')) ? String(route.query.status) : 'all');
+const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
 const statusCounts = reactive({ total: 0, counts: {} });
 const filters = reactive({
-  q: '',
-  category: '',
+  q: qf.q,
+  category: qf.category,
   status: activeTab.value === 'all' ? '' : activeTab.value,
-  priority: '',
-  gap: '',
+  priority: qf.priority,
+  gap: qf.gap,
 });
+
+// 把当前筛选写回地址栏（router.replace，不产生历史记录；focusPlan 等跳转参数原样保留）
+const syncQuery = () => {
+  syncFiltersToQuery(router, route, {
+    q: filters.q,
+    category: filters.category,
+    priority: filters.priority,
+    gap: filters.gap,
+    status: activeTab.value,
+  }, queryDefaults);
+};
 
 // 每次加载自动带上当前项目 id（分页/刷新/查询都不会丢项目过滤）
 const dataStore = compositionTableData({
@@ -240,14 +257,13 @@ const tabLabel = (name) => {
 
 const onTabChange = (name) => {
   filters.status = name === 'all' ? '' : name;
-  if (route.query.status) router.replace({ name: 'plans', query: {} });
   search();
 };
 
 const search = () => {
   if (!currentProjectId.value) return;
-  dataStore.loadByParams(buildParams());
-  loadStatusCounts();
+  syncQuery();
+  return Promise.all([dataStore.loadByParams(buildParams()), loadStatusCounts()]);
 };
 const resetFilters = () => {
   filters.q = ''; filters.category = ''; filters.priority = ''; filters.gap = '';
@@ -255,6 +271,9 @@ const resetFilters = () => {
   filters.status = '';
   search();
 };
+
+// 浮动刷新按钮（App.vue）：重查列表 + 状态计数
+registerPageRefresher(search);
 
 const loadCategories = async (pid) => {
   if (!pid) { categories.value = []; return; }
@@ -267,9 +286,9 @@ watch(currentProjectId, (id) => {
   search();
 }, { immediate: true });
 
-// 从项目卡牌状态统计跳转过来：直接定位对应状态 tab
+// 从项目卡牌状态统计跳转过来：直接定位对应状态 tab（自己写入地址栏触发的变化不回查）
 watch(() => route.query.status, (s) => {
-  if (!s || !statuses.includes(String(s))) return;
+  if (!s || String(s) === activeTab.value || !statuses.includes(String(s))) return;
   activeTab.value = String(s);
   filters.status = String(s);
   search();
@@ -472,7 +491,7 @@ const formatDateTime = (iso) => {
 .plan-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .plan-card__transferred { cursor: default; }
 .plan-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
-.plan-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
+.plan-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .plan-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__reqs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }

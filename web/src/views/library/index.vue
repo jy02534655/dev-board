@@ -47,6 +47,8 @@
                 @click="openDoc(d)"
               >
                 <div class="lib-card__header">
+                  <span class="lib-card__id mono">{{ d.id }}</span>
+                  <CopyActions :id="d.id" type="doc" />
                   <el-tag size="small" type="primary" effect="plain">{{ d.category }}</el-tag>
                   <span class="lib-card__size">{{ formatSize(d.size) }}</span>
                 </div>
@@ -116,7 +118,8 @@
                 @click="detailRef.show('acceptance', a)"
               >
                 <div class="lib-card__top">
-                  <span class="lib-card__id mono">{{ a.id }}<CopyId :text="a.id" /></span>
+                  <span class="lib-card__id mono">{{ a.id }}</span>
+                  <CopyActions :id="a.id" type="doc" />
                   <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
                   <span class="lib-card__section">{{ a.section }}</span>
                   <el-tag size="small" :type="coverageType(a.coverage)" effect="dark">{{ $t('lib.coverage.' + a.coverage) }}</el-tag>
@@ -158,11 +161,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, watch } from 'vue';
+import { ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Search, MagicStick } from '@element-plus/icons-vue';
 import { useProjectStore } from '@/composition/projectStore';
+import { syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
@@ -173,7 +178,7 @@ import LibraryDetail from './detail.vue';
 import LibraryEdit from './edit.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import CopyId from '@/components/CopyId.vue';
+import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -192,6 +197,31 @@ const accState = reactive({ list: [], total: null, loading: false, page: 1, limi
 const coverageKeys = ['covered', 'in_progress', 'failed', 'unlinked'];
 const coverageType = (c) => ({ covered: 'success', in_progress: 'warning', failed: 'danger', unlinked: 'info' }[c] || 'info');
 const reqState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', kind: '' });
+
+// 从 URL 恢复当前 tab 的筛选（刷新 / 分享链接后不丢）；放在 currentProjectId 的 immediate watch 之前，避免首屏重复加载
+const restoreQueryFilters = () => {
+  const st = { docs: docState, acceptance: accState }[tab.value] || docState;
+  if (route.query.q !== undefined) st.q = String(route.query.q || '');
+  if (tab.value === 'docs' && route.query.category !== undefined) st.category = String(route.query.category || '');
+  if (tab.value === 'acceptance') {
+    if (route.query.series !== undefined) st.series = String(route.query.series || '');
+    if (route.query.coverage !== undefined) st.coverage = String(route.query.coverage || '');
+  }
+};
+restoreQueryFilters();
+
+// 把当前 tab 的筛选写回地址栏（router.replace，不产生历史记录；goPlan/goBug 等跳转参数由对应页面自己管理）
+const queryDefaults = { tab: 'docs', q: '', category: '', series: '', coverage: '' };
+const syncQuery = () => {
+  const st = { docs: docState, acceptance: accState }[tab.value] || docState;
+  syncFiltersToQuery(router, route, {
+    tab: tab.value,
+    q: st.q,
+    category: tab.value === 'docs' ? st.category : '',
+    series: tab.value === 'acceptance' ? st.series : '',
+    coverage: tab.value === 'acceptance' ? st.coverage : '',
+  }, queryDefaults);
+};
 
 const detailRef = ref(null);
 const editRef = ref(null);
@@ -237,7 +267,7 @@ const loadDocMeta = async () => {
   if (!currentProjectId.value) return;
   try { categories.value = (await getDocCategories(currentProjectId.value)) || []; } catch { categories.value = []; }
 };
-const searchDocs = () => { docState.page = 1; loadDocs(); };
+const searchDocs = () => { docState.page = 1; loadDocs(); syncQuery(); };
 const resetDocs = () => { docState.q = ''; docState.category = ''; searchDocs(); };
 const onDocSize = (size) => { docState.limit = size; docState.page = 1; loadDocs(); };
 
@@ -262,7 +292,7 @@ const loadAccMeta = async () => {
   if (!currentProjectId.value) return;
   try { series.value = (await getAcceptanceSeries(currentProjectId.value)) || []; } catch { series.value = []; }
 };
-const searchAcc = () => { accState.page = 1; loadAcc(); };
+const searchAcc = () => { accState.page = 1; loadAcc(); syncQuery(); };
 const resetAcc = () => { accState.q = ''; accState.series = ''; accState.coverage = ''; searchAcc(); };
 const filterCoverage = (c) => { accState.coverage = accState.coverage === c ? '' : c; searchAcc(); };
 const onAccSize = (size) => { accState.limit = size; accState.page = 1; loadAcc(); };
@@ -288,7 +318,12 @@ const onReqSize = (size) => { reqState.limit = size; reqState.page = 1; loadReq(
 
 const loaders = { docs: loadDocs, acceptance: loadAcc };
 
-const onTabChange = (name) => { loaders[name]?.(); };
+// 浮动刷新按钮（App.vue）：重查当前 tab 数据 + 两个 tab 的元信息
+registerPageRefresher(async () => {
+  await Promise.all([loaders[tab.value]?.(), loadDocMeta(), loadAccMeta()]);
+});
+
+const onTabChange = (name) => { syncQuery(); loaders[name]?.(); };
 
 const statusTagType = (r) => {
   if (r.kind === 'pending') return r.title.includes('已定') || (r.impl_status || '').includes('已定') ? 'success' : 'warning';
@@ -373,15 +408,24 @@ const openAcceptanceKey = async (key) => {
 const goPlan = (planId) => { detailRef.value?.hideDialog(); router.push({ name: 'plans', query: { focusPlan: planId } }); };
 const goBug = (bugId) => { detailRef.value?.hideDialog(); router.push({ name: 'bugs', query: { q: bugId } }); };
 
-// 支持从其他页面带 ?tab=acceptance&q=A1 跳入
+// 支持从其他页面带 ?tab=acceptance&q=A1 跳入（syncQuery 写回触发的变化不重复加载）
 watch(() => route.query, (q) => {
   if (!q) return;
   if (q.tab && tabs.includes(q.tab)) {
-    tab.value = q.tab;
     const st = { docs: docState, acceptance: accState }[q.tab];
+    const changed = q.tab !== tab.value
+      || (q.q !== undefined && String(q.q || '') !== String(st.q || ''))
+      || (q.tab === 'docs' && q.category !== undefined && String(q.category || '') !== String(st.category || ''))
+      || (q.tab === 'acceptance' && ((q.series !== undefined && String(q.series || '') !== String(st.series || ''))
+        || (q.coverage !== undefined && String(q.coverage || '') !== String(st.coverage || ''))));
+    tab.value = q.tab;
     if (q.q !== undefined) st.q = String(q.q || '');
-    st.page = 1;
-    loaders[q.tab]?.();
+    if (q.tab === 'docs' && q.category !== undefined) st.category = String(q.category || '');
+    if (q.tab === 'acceptance') {
+      if (q.series !== undefined) st.series = String(q.series || '');
+      if (q.coverage !== undefined) st.coverage = String(q.coverage || '');
+    }
+    if (changed) { st.page = 1; loaders[q.tab]?.(); }
   }
 });
 
@@ -391,20 +435,15 @@ watch(currentProjectId, (pid) => {
   loadAccMeta();
   loaders[tab.value]?.();
 }, { immediate: true });
-
-onMounted(() => {
-  if (route.query.q !== undefined) {
-    const st = { docs: docState, acceptance: accState }[tab.value];
-    st.q = String(route.query.q || '');
-    loaders[tab.value]?.();
-  }
-});
 </script>
 
 <style scoped>
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .lib-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; }
+.lib-card__header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lib-card__header .lib-card__size { margin-left: auto; }
+.lib-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .lib-card__time { font-size: 12px; color: var(--text-tertiary); }
 .lib-card__actions { display: flex; gap: 4px; }
 .filter-bar {

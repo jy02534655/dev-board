@@ -37,6 +37,65 @@
     "copyPath": "Copy path",
     "copied": "Copied",
     "copyFailed": "Copy failed, please copy manually",
+    "copyActions": {
+      "menu": "More copy actions",
+      "requirement": {
+        "toPlanLabel": "To plan",
+        "toPlan": "Help me turn requirement {id} into a plan",
+        "adjustLabel": "Adjust content",
+        "adjust": "Help me adjust requirement {id}. Changes:",
+        "archiveLabel": "Archive",
+        "archive": "Help me archive requirement {id}",
+        "reviewLabel": "Review",
+        "review": "Help me review requirement {id}, give feedback and risks",
+        "linkDocLabel": "Attach docs",
+        "linkDoc": "Help me attach documents to requirement {id}:"
+      },
+      "plan": {
+        "toTasksLabel": "Split into tasks & start",
+        "toTasks": "Help me split plan {id} into tasks and start development",
+        "adjustLabel": "Adjust content",
+        "adjust": "Help me adjust plan {id}. Changes:",
+        "genScriptLabel": "Generate test script",
+        "genScript": "Help me generate a test script for plan {id}",
+        "pauseLabel": "Pause",
+        "pause": "Help me pause the development of plan {id}",
+        "archiveLabel": "Archive",
+        "archive": "Help me archive plan {id}"
+      },
+      "bug": {
+        "fixLabel": "Fix this bug",
+        "fix": "Help me fix this bug: {id}",
+        "reproLabel": "Reproduce & diagnose",
+        "repro": "Help me reproduce and diagnose the cause of bug {id}",
+        "verifyLabel": "Verify the fix",
+        "verify": "Help me run a regression check on bug {id} to confirm the fix",
+        "adjustLabel": "Adjust description",
+        "adjust": "Help me adjust the description of bug {id}. Changes:",
+        "archiveLabel": "Archive",
+        "archive": "Help me archive bug {id}"
+      },
+      "doc": {
+        "summarizeLabel": "Summarize",
+        "summarize": "Help me summarize the key points of document {id}",
+        "toRequirementLabel": "Extract to requirement",
+        "toRequirement": "Help me extract the content of document {id} into requirements",
+        "toPlanLabel": "Add to plan",
+        "toPlan": "Add the key information of document {id} to plan:",
+        "archiveLabel": "Archive",
+        "archive": "Help me archive document {id}"
+      },
+      "script": {
+        "runLabel": "Run this script",
+        "run": "Help me run test script {id}",
+        "analyzeFailLabel": "Analyze failure",
+        "analyzeFail": "Help me analyze why test script {id} failed in its latest run",
+        "adjustLabel": "Adjust content",
+        "adjust": "Help me adjust test script {id}. Changes:",
+        "archiveLabel": "Archive",
+        "archive": "Help me archive test script {id}"
+      }
+    },
     "token": "Access token",
     "tokenTitle": "Access token",
     "tokenPrompt": "Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser."

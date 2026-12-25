@@ -93,8 +93,11 @@
                   @change="toggleSelect(r.key)"
                 />
                 <span class="req-card__id mono">{{ r.id }}</span>
-                <CopyId :text="r.id" />
+                <CopyActions :id="r.id" type="requirement" />
               </div>
+            </div>
+            <div class="req-card__title-row">
+              <div class="req-card__title" :title="r.title">{{ r.title }}</div>
               <div class="req-card__badges">
                 <el-tag v-if="r.kind !== 'requirement'" size="small" type="info" effect="plain">{{ $t('requirement.kind.' + r.kind) }}</el-tag>
                 <el-tag v-if="r.status" size="small" effect="plain">{{ r.status }}</el-tag>
@@ -107,7 +110,6 @@
                 <span v-if="r.category" class="req-card__cat">{{ r.category }}</span>
               </div>
             </div>
-            <div class="req-card__title" :title="r.title">{{ r.title }}</div>
 
             <div v-if="r.kind === 'requirement'" class="req-card__meta">
               <span class="req-card__meta-link" @click.stop="openClosure(r, 'plans')">
@@ -199,6 +201,8 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, MagicStick, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
+import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import {
   getRequirementList, getRequirementSummary, batchArchiveRequirements,
   cleanupRequirementLinks, addRequirement, editRequirement, removeRequirement, archiveRequirement,
@@ -215,7 +219,7 @@ import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import CopyId from '@/components/CopyId.vue';
+import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -228,7 +232,21 @@ const gapKeys = ['no_plan', 'no_test_case', 'no_test_record', 'no_pass', 'no_acc
 // 顶部缺口 chip 只放「状态看不出来」的缺口：未承接 / 测试未通过已由左侧状态格表达，避免重复
 const gapChips = ['no_test_case', 'no_test_record', 'no_acceptance', 'done_without_pass'];
 
-const filters = reactive({ q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: true });
+// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+const queryDefaults = { q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: 'true' };
+const qf = filtersFromQuery(route, queryDefaults);
+const filters = reactive({ q: qf.q, kind: qf.kind, derived: qf.derived, gap: qf.gap, sortClosure: qf.sortClosure !== 'false' });
+
+// 把当前筛选写回地址栏（router.replace，不产生历史记录）
+const syncQuery = () => {
+  syncFiltersToQuery(router, route, {
+    q: filters.q,
+    kind: filters.kind,
+    derived: filters.derived,
+    gap: filters.gap,
+    sortClosure: filters.sortClosure,
+  }, queryDefaults);
+};
 const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
 const selected = ref([]);
 const batchBusy = ref(false);
@@ -269,8 +287,8 @@ const loadSummary = async () => {
 
 const search = () => {
   if (!currentProjectId.value) return;
-  dataStore.loadByParams({ q: filters.q.trim() || undefined });
-  loadSummary();
+  syncQuery();
+  return Promise.all([dataStore.loadByParams({ q: filters.q.trim() || undefined }), loadSummary()]);
 };
 
 const onKindChange = () => {
@@ -465,14 +483,17 @@ watch(currentProjectId, (pid) => {
   search();
 }, { immediate: true });
 
-// 从计划详情跳转过来：按 ?q=需求编号 过滤
+// 从计划详情跳转过来：按 ?q=需求编号 过滤（自己写入地址栏触发的变化不回查）
 const applyQuery = () => {
-  if (route.query.q === undefined) return;
+  if (route.query.q === undefined || String(route.query.q || '') === String(filters.q || '')) return;
   filters.q = String(route.query.q || '');
   search();
 };
 watch(() => route.query.q, applyQuery);
 onMounted(applyQuery);
+
+// 浮动刷新按钮（App.vue）：重查列表 + 闭环统计
+registerPageRefresher(search);
 </script>
 
 <style scoped>
@@ -495,7 +516,9 @@ onMounted(applyQuery);
 .req-card__lead { display: flex; align-items: center; gap: 2px; flex: none; }
 .req-card__id { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 .req-card__cat { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
-.req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.req-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.req-card__title-row .req-card__title { flex: 1; }
 .req-card__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
 .req-card__meta-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
