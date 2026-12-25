@@ -34,6 +34,19 @@
         </el-form-item>
       </template>
 
+      <template v-if="form.provider === 'supabase'">
+        <el-form-item :label="$t('sync.supabaseUrl')">
+          <el-input v-model="form.config.supabaseUrl" :placeholder="$t('sync.supabaseUrlPlaceholder')" />
+        </el-form-item>
+        <el-form-item :label="$t('sync.anonKey')">
+          <el-input v-model="form.config.anonKey" :placeholder="$t('sync.anonKeyPlaceholder')" show-password />
+        </el-form-item>
+        <el-form-item :label="$t('sync.createTableSql')">
+          <el-input :model-value="createTableSql" type="textarea" :rows="8" readonly class="sync-sql" />
+          <el-button size="small" @click="copyCreateTableSql">{{ $t('sync.copySql') }}</el-button>
+        </el-form-item>
+      </template>
+
       <el-form-item :label="$t('sync.syncInterval')">
         <el-input-number v-model="form.syncIntervalMin" :min="0" :max="4320" :step="5" style="width:100%" />
         <div class="sync-help">{{ $t('sync.syncIntervalHint') }}</div>
@@ -43,6 +56,7 @@
         <div class="sync-help">
           <p v-if="form.provider === 'turso'">{{ $t('sync.helpTurso') }}</p>
           <p v-else-if="form.provider === 'cloudflare'">{{ $t('sync.helpCloudflare') }}</p>
+          <p v-else-if="form.provider === 'supabase'">{{ $t('sync.helpSupabase') }}</p>
           <p v-else-if="form.provider === 'http'">{{ $t('sync.helpHttp') }}<br><span class="sync-warn">{{ $t('sync.untestedWarn') }}</span></p>
         </div>
       </el-form-item>
@@ -83,7 +97,21 @@ const savedSummary = ref(null);
 const lastResult = ref(null);
 const tokenConfigured = ref(false);
 
-const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: '', accountId: '', databaseId: '', apiToken: '' }, syncIntervalMin: null });
+const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: '', accountId: '', databaseId: '', apiToken: '', supabaseUrl: '', anonKey: '' }, syncIntervalMin: null });
+
+const createTableSql = `create table if not exists sync_blob (
+  project_id text primary key,
+  payload text not null,
+  updated_at text not null
+);
+alter table sync_blob enable row level security;
+create policy "anon read" on sync_blob for select using (true);
+create policy "anon write" on sync_blob for insert with check (true);
+create policy "anon update" on sync_blob for update using (true);
+create policy "anon delete" on sync_blob for delete using (true);`;
+const copyCreateTableSql = async () => {
+  try { await navigator.clipboard.writeText(createTableSql); ElMessage.success(t('sync.sqlCopied')); } catch { ElMessage.error(t('sync.sqlCopyFailed')); }
+};
 
 const providerLabel = (name) => {
   const cap = providers.value.find((p) => p.name === name)?.capabilities || {};
@@ -117,7 +145,8 @@ const loadState = async () => {
       tursoUrl: cfg.tursoUrl || '',
       accountId: cfg.accountId || '',
       databaseId: cfg.databaseId || '',
-      token: !!cfg.token || !!cfg.apiToken,
+      supabaseUrl: cfg.supabaseUrl || '',
+      token: !!cfg.token || !!cfg.apiToken || !!cfg.anonKey,
     };
     form.value.syncIntervalMin = s?.sync_interval_min ?? null;
     // 回填表单（token 已脱敏：留空表示不修改已保存密钥）
@@ -135,6 +164,10 @@ const loadState = async () => {
       form.value.config.databaseId = cfg.databaseId || '';
       tokenConfigured.value = !!cfg.apiToken;
       form.value.config.apiToken = '';
+    } else if (form.value.provider === 'supabase') {
+      form.value.config.supabaseUrl = cfg.supabaseUrl || '';
+      tokenConfigured.value = !!cfg.anonKey;
+      form.value.config.anonKey = '';
     }
   } catch { /* 错误已由 request 层提示 */ } finally { stateLoading.value = false; }
 };
@@ -168,6 +201,9 @@ const onSave = async () => {
       config.accountId = form.value.config.accountId.trim();
       config.databaseId = form.value.config.databaseId.trim();
       if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
+    } else if (form.value.provider === 'supabase') {
+      config.supabaseUrl = form.value.config.supabaseUrl.trim();
+      if (form.value.config.anonKey) config.anonKey = form.value.config.anonKey;
     } else {
       config.tursoUrl = form.value.config.tursoUrl.trim();
       if (form.value.config.token) config.token = form.value.config.token;
@@ -203,6 +239,7 @@ defineExpose({
 <style scoped>
 .sync-form { margin-bottom: 4px; }
 .sync-help { font-size: 12px; line-height: 1.7; color: var(--text-secondary); white-space: pre-line; }
+.sync-sql { margin-bottom: 8px; }
 .sync-error { margin-left: 8px; font-size: 12px; color: var(--el-color-danger); }
 .sync-result { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .muted { color: var(--text-tertiary); font-size: 12px; }

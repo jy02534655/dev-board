@@ -31,6 +31,7 @@ router.get('/state', (req, res) => {
     if (cfg && typeof cfg === 'object') {
       if (cfg.token) cfg.token = '***';
       if (cfg.apiToken) cfg.apiToken = '***';
+      if (cfg.anonKey) cfg.anonKey = '***';
     }
     config = JSON.stringify(cfg);
   } catch { /* 坏 JSON 原样返回 */ }
@@ -55,6 +56,7 @@ router.put('/config', (req, res) => {
   // 新 config 未显式传入 token/apiToken 时，保留旧值（前端脱敏后留空 = 不修改）
   if (!('token' in config) && oldConfig.token) mergedConfig.token = oldConfig.token;
   if (!('apiToken' in config) && oldConfig.apiToken) mergedConfig.apiToken = oldConfig.apiToken;
+  if (!('anonKey' in config) && oldConfig.anonKey) mergedConfig.anonKey = oldConfig.anonKey;
   const rawInterval = req.body?.sync_interval_min;
   let syncIntervalMin = null;
   if (rawInterval !== undefined && rawInterval !== null && rawInterval !== '') {

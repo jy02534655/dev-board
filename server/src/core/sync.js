@@ -336,3 +336,66 @@ registerProvider('cloudflare', {
     return { tables: payload.tables || {}, cursor: '', pulled: count };
   },
 });
+
+// ─── Provider：supabase（Supabase PostgREST） ───
+// 协议：PostgREST REST API（原生 fetch，零新增依赖）；数据以 JSON blob 存 sync_blob 表
+// 配置：supabaseUrl（如 https://xxxxx.supabase.co）/ anonKey（anon public key，RLS 需开放 sync_blob 读写）
+// 免费额度：500 MB 数据库 / 出口流量免费
+function supabaseFriendlyError(err, config) {
+  const msg = String(err?.message || err);
+  if (/401|api key/i.test(msg)) {
+    return 'Supabase 鉴权失败（401）：anonKey 无效或未启用，请在 Supabase 控制台 Settings → API 复制正确的 anon key';
+  }
+  if (/404|not found|does not exist/i.test(msg)) {
+    return 'Supabase 未找到 sync_blob 表：请先在 Supabase SQL Editor 执行建表 SQL（同步设置里的「建表 SQL」可复制）';
+  }
+  if (!String(config.supabaseUrl || '').trim()) return 'Supabase 未配置 Project URL';
+  return `Supabase 同步失败：${msg.slice(0, 200)}`;
+}
+registerProvider('supabase', {
+  capabilities: () => ({ auto: false, incremental: false, protocol: 'postgrest-snapshot' }),
+  async push(projectId, payload, config = {}) {
+    const { supabaseUrl, anonKey } = config;
+    if (!supabaseUrl || !anonKey) {
+      throw new Error('supabase provider 需要配置 supabaseUrl 与 anonKey');
+    }
+    const base = String(supabaseUrl).replace(/\/+$/, '');
+    const url = `${base}/rest/v1/sync_blob`;
+    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${anonKey}`,
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify([{ project_id: projectId, payload: JSON.stringify(payload), updated_at: now() }]),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Supabase 拒绝 push：${res.status} ${text.slice(0, 200)}`);
+    }
+    return { pushed: count };
+  },
+  async pull(projectId, _cursor, config = {}) {
+    const { supabaseUrl, anonKey } = config;
+    if (!supabaseUrl || !anonKey) {
+      throw new Error('supabase provider 需要配置 supabaseUrl 与 anonKey');
+    }
+    const base = String(supabaseUrl).replace(/\/+$/, '');
+    const url = `${base}/rest/v1/sync_blob?project_id=eq.${encodeURIComponent(projectId)}&select=payload`;
+    const res = await fetch(url, {
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Supabase 拒绝 pull：${res.status} ${text.slice(0, 200)}`);
+    }
+    const rows = await res.json().catch(() => []);
+    if (!Array.isArray(rows) || !rows.length) return { tables: {}, cursor: '', pulled: 0 };
+    const payload = JSON.parse(rows[0].payload);
+    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
+    return { tables: payload.tables || {}, cursor: '', pulled: count };
+  },
+});

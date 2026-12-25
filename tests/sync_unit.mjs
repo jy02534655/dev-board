@@ -93,6 +93,9 @@ const logRows = db.prepare('SELECT * FROM sync_log ORDER BY started_at DESC').al
 check('同步后写 sync_log 记录', logRows.length >= 3 && logRows[0].status === 'ok' && logRows[0].pushed != null,
   `rows=${logRows.length} first=${JSON.stringify(logRows[0] || {})}`);
 
+// 7. supabase provider 已注册
+check('supabase provider 已注册', sync.listProviders().includes('supabase'), JSON.stringify(sync.listProviders()));
+
 db.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
