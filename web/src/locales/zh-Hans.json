@@ -7,6 +7,7 @@
     "testRuns": "测试记录",
     "library": "资料",
     "aiConfig": "AI 设置",
+    "cloudSync": "云端同步",
     "requirements": "需求"
   },
   "common": {
@@ -19,6 +20,7 @@
     "search": "搜索",
     "reset": "重置",
     "refresh": "刷新",
+    "refreshPage": "刷新当页数据",
     "actions": "操作",
     "id": "编号",
     "name": "名称",

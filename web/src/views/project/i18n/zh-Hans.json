@@ -18,37 +18,6 @@
       "switch": "切换到该项目",
       "switched": "已切换到项目「{name}」",
       "statusHint": "点击状态可查看对应列表"
-    },
-    "sync": {
-      "title": "云端同步",
-      "provider": "接入模式",
-      "http": "HTTP 网关",
-      "turso": "Turso 副本",
-      "endpoint": "网关地址",
-      "endpointPlaceholder": "https://your-gateway/sync",
-      "token": "访问令牌",
-      "tokenPlaceholder": "可选，网关鉴权用",
-      "tokenConfigured": "已配置（留空则不修改）",
-      "tursoUrl": "Database URL",
-      "tursoUrlPlaceholder": "libsql://your-db.turso.io",
-      "help": "接入指引",
-      "helpTurso": "在 Turso 控制台创建数据库，复制「Database URL」（libsql:// 开头）与「Token」（JWT 鉴权令牌）填入上方；保存后点「立即同步」即可。",
-      "helpHttp": "部署实现了 push/pull 协议的同步网关（Cloudflare D1 Worker / Fly.io / 自建 VPS 均可），填入其地址；token 可选。",
-      "capAuto": "自动副本",
-      "capManual": "手动触发",
-      "syncNow": "立即同步",
-      "syncDone": "同步完成",
-      "state": "同步状态",
-      "notConfigured": "未配置",
-      "never": "从未同步",
-      "lastSync": "上次同步",
-      "lastStatus": "最近结果",
-      "tagOk": "成功",
-      "tagError": "失败",
-      "tagConfigured": "已配置",
-      "resultOk": "同步成功",
-      "resultText": "推送 {pushed} 行 / 拉回 {pulled} 行",
-      "selectProviderFirst": "请先选择接入模式"
     }
   }
 }

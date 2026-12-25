@@ -7,6 +7,7 @@
     "testRuns": "Test Runs",
     "library": "Library",
     "aiConfig": "AI Settings",
+    "cloudSync": "Cloud Sync",
     "requirements": "Requirements"
   },
   "common": {
@@ -19,6 +20,7 @@
     "search": "Search",
     "reset": "Reset",
     "refresh": "Refresh",
+    "refreshPage": "Refresh this page",
     "actions": "Actions",
     "id": "ID",
     "name": "Name",

@@ -10,6 +10,7 @@ const routes = [
   { path: '/test-runs', name: 'test-runs', component: () => import('@/views/testrun/index.vue'), meta: { title: '测试记录' } },
   { path: '/library', name: 'library', component: () => import('@/views/library/index.vue'), meta: { title: '资料' } },
   { path: '/ai-config', name: 'ai-config', component: () => import('@/views/ai/index.vue'), meta: { title: 'AI 设置' } },
+  { path: '/sync', name: 'sync', component: () => import('@/views/sync/index.vue'), meta: { title: '云端同步' } },
 ];
 
 const router = createRouter({

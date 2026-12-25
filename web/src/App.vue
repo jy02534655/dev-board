@@ -70,7 +70,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key, Share } from '@element-plus/icons-vue';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
@@ -140,6 +140,7 @@ const navItems = [
   { route: 'scripts', icon: Cpu, i18nKey: 'nav.scripts' },
   { route: 'test-runs', icon: VideoPlay, i18nKey: 'nav.testRuns' },
   { route: 'library', icon: Reading, i18nKey: 'nav.library' },
+  { route: 'sync', icon: Share, i18nKey: 'nav.cloudSync' },
   { route: 'ai-config', icon: Setting, i18nKey: 'nav.aiConfig' },
 ];
 
