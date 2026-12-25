@@ -48,7 +48,7 @@
 
 ### 2.5 需求 → 计划 → 测试记录闭环（强制）
 
-- **需求先行**：新计划必须关联至少 1 条需求（`requirement_ids`，来自需求台账）；未关联需求的新计划会被 `createPlan` 拒绝。需求先登记在 `docs/需求台账.md`（走 REST/MCP 写回），不要先建计划再补需求。
+- **需求先行**：任何功能改动都算需求——包括 UI 修复、按钮/loading 体验优化、错误提示改进、菜单调整，一律先登记需求（`docs/需求台账.md` 或 REST 录入）再写代码，不得以「改动太小」为由跳过。新计划必须关联至少 1 条需求（`requirement_ids`）；未关联需求的新计划会被 `createPlan` 拒绝。需求先登记在 `docs/需求台账.md`（走 REST/MCP 写回），不要先建计划再补需求。
 - **计划承接**：创建/调整计划后，需求台账「关联 bug/计划」列必须出现该计划编号；通过 REST/MCP 创建计划时服务端自动写回，手工改库不算。
 - **完成门槛**：计划 `status=done` 前必须有非空 `config.test_cases`、至少 1 条关联需求、至少 1 条 `test_run`（`plan_id` 指向该计划，`status=passed`，脚本执行或人工验证均可）。门槛未过返回 400，不得绕过接口直接改库。
 - **测试记录**：跑脚本走 `run_script` / `POST /api/test-runs/run/:scriptId`；没有脚本可跑的计划用 `POST /api/plans/:id/verify` 或 MCP `record_plan_verification` 记录人工验证。`skipped` / `queued` 如实保留，不得改成 `passed`。
