@@ -8,6 +8,7 @@ import { z } from 'zod';
 import * as m from '../core/managers.js';
 import * as lw from '../core/libraryWrite.js';
 import { getTemplate } from '../core/schemas.js';
+import { initProjectConstraints } from '../core/constraints.js';
 
 const server = new McpServer({
   name: 'dev-board',
@@ -53,7 +54,7 @@ server.tool(
 server.tool('list_projects', '列出全部项目（含计划/Bug/脚本数量及按状态细分统计）', {}, async () => ok(m.listProjects()));
 server.tool(
   'create_project',
-  '登记项目。数据会存到 <path>/.dev-board/ 本地目录（不进 git）。client_request_id 为幂等键，重试时保持不变。',
+  '登记项目。数据会存到 <path>/.dev-board/ 本地目录（不进 git）。client_request_id 为幂等键，重试时保持不变。注册后自动写入通用硬约束到项目 AGENTS.md + 创建需求台账/验收清单骨架。',
   {
     name: z.string().min(1).max(128),
     path: z.string().min(1).max(512),
@@ -62,6 +63,20 @@ server.tool(
   async (args) => {
     const r = m.createProject(args);
     if (r.errors) return fail('项目创建被拒绝', r.errors);
+    return ok({ ...r.data, constraints: r.constraints || null });
+  },
+);
+server.tool(
+  'init_project_constraints',
+  '为已注册项目补写通用硬约束到 AGENTS.md + 创建需求台账/验收清单骨架（已存在则跳过）。在项目 AGENTS.md 缺约束章节或 docs 缺骨架时使用。',
+  {
+    project_id: z.string().min(1).describe('项目 id（先调 list_projects 获取）'),
+  },
+  async (args) => {
+    const project = m.getProject(args.project_id);
+    if (project.errors) return fail('项目不存在', project.errors);
+    const r = initProjectConstraints(project.data.path);
+    if (r.errors) return fail('约束初始化失败', r.errors);
     return ok(r.data);
   },
 );

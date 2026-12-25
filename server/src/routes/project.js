@@ -1,6 +1,7 @@
 // routes/project.js — 项目登记（注册库）；项目业务数据在各项目目录 .dev-board/ 下
 import { Router } from 'express';
 import * as m from '../core/managers.js';
+import { initProjectConstraints } from '../core/constraints.js';
 
 const router = Router();
 
@@ -25,6 +26,14 @@ router.put('/:id', (req, res) => {
 });
 router.delete('/:id', (req, res) => {
   const r = m.deleteProject(req.params.id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 手动触发约束初始化（项目已注册但 AGENTS.md 缺约束章节时使用）
+router.post('/:id/init-constraints', (req, res) => {
+  const project = m.getProject(req.params.id);
+  if (project.errors) return res.status(404).json({ success: false, errors: project.errors });
+  const r = initProjectConstraints(project.data.path);
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

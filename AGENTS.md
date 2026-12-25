@@ -67,3 +67,30 @@ node .temp/lib_regress.mjs         # 资料库写入回归（隔离临时项目�
 
 - 回归脚本默认连 `http://127.0.0.1:5180`；没有服务时用临时端口自建实例验证，不要打断用户的服务。
 - 真实库（`E:\游戏\我的传奇\.dev-board\dev-board.db`）零写入是回归的硬要求。
+
+---
+
+## 6. 项目注册时自动写入约束（强制）
+
+### 6.1 自动链路
+
+新项目通过 dev-board 注册（`create_project` / `POST /api/projects`）时，**自动**执行：
+
+1. 把 `docs/项目硬约束.md` 的「一、门禁互斥」「二、调试排队」「三、检查清单」「四、需求→计划→测试记录闭环」四节写入项目 `AGENTS.md`（已有则跳过，不覆盖已有内容）；
+2. 创建项目 `docs/需求台账.md` 骨架（如不存在）；
+3. 创建项目 `docs/验收清单.md` 骨架（如不存在）。
+
+实现：`core/constraints.js` 的 `initProjectConstraints()`，由 `createProject()` 在注册后自动调用。
+
+### 6.2 手动触发
+
+已注册但 AGENTS.md 缺约束章节的项目，可手动补写：
+
+- REST：`POST /api/projects/:id/init-constraints`
+- MCP：`init_project_constraints` 工具（传 `project_id`）
+
+### 6.3 AI 操作约定
+
+- AI 新建项目后无需手工复制约束章节；注册接口已自动写入。
+- 如项目 AGENTS.md 已有约束章节（非 dev-board 写入），跳过不覆盖。
+- 资料库三表（doc/acceptance/requirement）的源 Markdown 是本体，骨架创建后仍需走 REST/MCP 接口写入内容。

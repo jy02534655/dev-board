@@ -13,6 +13,7 @@ import {
   validateScriptRunOptions, validateManualVerification,
   ATTACHMENT_OWNER_TYPES,
 } from './validation.js';
+import { initProjectConstraints } from './constraints.js';
 
 // ─── 通用辅助 ───
 function genId(prefix) {
@@ -168,7 +169,9 @@ export function createProject(body) {
   );
   const project = regGet('SELECT * FROM project WHERE id = ?', [id]);
   getProjectDb(id); // 立即在项目目录下创建 .dev-board/
-  return { data: withCounts(project) };
+  // 自动写入通用硬约束到项目 AGENTS.md + 创建需求台账/验收清单骨架
+  const constraintResult = initProjectConstraints(projectPath);
+  return { data: withCounts(project), constraints: constraintResult };
 }
 export function updateProject(id, body) {
   const errors = validateProject(body, { partial: true });
