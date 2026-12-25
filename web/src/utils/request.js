@@ -8,6 +8,22 @@ import { ElMessage } from 'element-plus';
 import { t } from '@/i18n';
 
 const BASE = '/api';
+export const TOKEN_KEY = 'devboard-token';
+export function getAuthToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+}
+export function setAuthToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* ignore */ }
+}
+/** 给 EventSource / window.open 的 URL 附带访问令牌（服务端校验后会下发 Cookie） */
+export function withAuthToken(url) {
+  const token = getAuthToken();
+  if (!token) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+}
 
 function buildQuery(params) {
   if (!params || !Object.keys(params).length) return '';
@@ -19,8 +35,10 @@ function buildQuery(params) {
   return s ? `?${s}` : '';
 }
 
-async function doRequest({ url, method, params, body }) {
+async function doRequest({ url, method, params, body, timeout = 60000 }) {
   const opts = { method, headers: {} };
+  const token = getAuthToken();
+  if (token) opts.headers.Authorization = `Bearer ${token}`;
   const fullUrl = BASE + url + buildQuery(params);
   if (body !== undefined) {
     if (body instanceof FormData) {
@@ -32,8 +50,12 @@ async function doRequest({ url, method, params, body }) {
   }
   let res;
   try {
-    res = await fetch(fullUrl, opts);
+    res = await fetch(fullUrl, { ...opts, signal: AbortSignal.timeout(timeout) });
   } catch (e) {
+    if (e.name === 'TimeoutError' || e.name === 'AbortError') {
+      ElMessage({ type: 'error', message: t('message.timeout') });
+      return Promise.reject({ message: t('message.timeout'), cause: e });
+    }
     ElMessage({ type: 'error', message: t('message.networkError') });
     return Promise.reject({ message: t('message.networkError'), cause: e });
   }

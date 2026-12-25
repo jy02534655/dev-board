@@ -37,3 +37,16 @@ export function editPlan(data) {
 export function removePlan(id, projectId) {
   return ajaxDeleteBack(`/plans/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
 }
+
+/** 设置计划关联的需求（整体替换；服务端回写需求台账） */
+export function setPlanRequirements(id, requirementIds, projectId) {
+  return ajaxPutBack(`/plans/${encodeURIComponent(id)}/requirements`, {
+    project_id: projectId,
+    requirement_ids: requirementIds || [],
+  });
+}
+
+/** 记录计划级人工验证（写 kind=manual 的测试记录） */
+export function verifyPlan(id, data) {
+  return ajaxPostBack(`/plans/${encodeURIComponent(id)}/verify`, data);
+}

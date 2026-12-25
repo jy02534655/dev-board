@@ -15,7 +15,7 @@
         <div v-else class="card-grid">
           <el-card v-for="p in list" :key="p.id" shadow="hover" class="proj-card" :class="{ 'proj-card--current': isCurrent(p) }">
             <div class="proj-card__inner">
-              <!-- 头部：项目标识 + 精简操作 -->
+              <!-- 头部：项目标识 -->
               <div class="proj-head">
                 <div class="proj-head__title">
                   <span class="proj-icon"><el-icon><FolderOpened /></el-icon></span>
@@ -26,21 +26,6 @@
                       <span class="current-dot" />{{ $t('project.card.current') }}
                     </el-tag>
                   </div>
-                </div>
-                <div class="proj-head__actions">
-                  <el-button size="small" type="success" plain @click="onSwitch(p)">
-                    <el-icon><Switch /></el-icon>{{ $t('project.card.switch') }}
-                  </el-button>
-                  <el-tooltip :content="$t('common.edit')" placement="top">
-                    <el-button size="small" text class="icon-btn" @click="dialogCtrl.showEditDialog(p)">
-                      <el-icon><Edit /></el-icon>
-                    </el-button>
-                  </el-tooltip>
-                  <el-tooltip :content="$t('common.delete')" placement="top">
-                    <el-button size="small" text class="icon-btn icon-btn--danger" @click="onRemove(p)">
-                      <el-icon><Delete /></el-icon>
-                    </el-button>
-                  </el-tooltip>
                 </div>
               </div>
 
@@ -95,8 +80,19 @@
                         {{ $t('bug.status.' + s) }} <b>{{ p.bugStatusCounts[s] }}</b>
                       </span>
                     </template>
-                    <span v-if="!hasStatus(p.bugStatusCounts, bugStatuses)" class="breakdown-empty">—</span>
-                  </div>
+                  <span v-if="!hasStatus(p.bugStatusCounts, bugStatuses)" class="breakdown-empty">—</span>
+                </div>
+              </div>
+              </div>
+
+              <!-- 底部操作组：与其他列表页卡片统一（时间/状态在头部，操作组右对齐） -->
+              <div class="proj-card__footer">
+                <div class="proj-card__actions">
+                  <el-button size="small" link type="success" @click="onSwitch(p)">
+                    <el-icon><Switch /></el-icon>{{ $t('project.card.switch') }}
+                  </el-button>
+                  <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(p)">{{ $t('common.edit') }}</el-button>
+                  <el-button size="small" link type="danger" @click="onRemove(p)">{{ $t('common.delete') }}</el-button>
                 </div>
               </div>
             </div>
@@ -114,7 +110,7 @@ import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Edit, Delete, Switch, FolderOpened, Folder, Calendar } from '@element-plus/icons-vue';
+import { Plus, Switch, FolderOpened, Folder, Calendar } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -198,7 +194,7 @@ onMounted(fetchList);
 .proj-card__inner { padding: 18px 20px 16px; }
 
 /* 头部 */
-.proj-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.proj-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .proj-head__title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .proj-icon {
   display: inline-flex; align-items: center; justify-content: center;
@@ -206,16 +202,12 @@ onMounted(fetchList);
   color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .proj-head__text { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.proj-alias {
-  font-size: 16px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.01em;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 .current-tag { display: inline-flex; align-items: center; gap: 4px; }
 .current-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.proj-head__actions { display: flex; align-items: center; gap: 4px; flex: none; }
-.proj-head__actions .el-button + .el-button { margin-left: 0; }
-.icon-btn { padding: 6px; font-size: 14px; color: var(--text-secondary); }
-.icon-btn--danger { color: var(--danger); }
+
+/* 底部操作组 */
+.proj-card__footer { display: flex; align-items: center; justify-content: flex-end; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.proj-card__actions { display: flex; gap: 4px; }
 
 /* 元信息条 */
 .proj-meta {
@@ -278,6 +270,6 @@ onMounted(fetchList);
 /* 窄屏适配 */
 @media (max-width: 480px) {
   .proj-head { flex-wrap: wrap; }
-  .proj-head__actions { width: 100%; justify-content: flex-end; }
+  .proj-card__footer { flex-wrap: wrap; }
 }
 </style>

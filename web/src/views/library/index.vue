@@ -54,7 +54,10 @@
                 <div class="lib-card__path mono">{{ d.path }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(d.created_at, d.mtime || d.updated_at) }}</div>
-                  <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
+                  <div class="lib-card__actions">
+                    <el-button size="small" link type="primary" @click.stop="openDoc(d)">{{ $t('lib.detail') }}</el-button>
+                    <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
+                  </div>
                 </div>
               </el-card>
             </div>
@@ -89,8 +92,17 @@
             <el-select v-model="accState.series" clearable filterable class="filter-bar__select" :placeholder="$t('lib.filter.allSeries')" @change="searchAcc">
               <el-option v-for="s in series" :key="s.series" :label="`${s.series}（${s.count}）`" :value="s.series" />
             </el-select>
+            <el-select v-model="accState.coverage" clearable class="filter-bar__select" :placeholder="$t('lib.filter.allCoverage')" @change="searchAcc">
+              <el-option v-for="c in coverageKeys" :key="c" :label="$t('lib.coverage.' + c)" :value="c" />
+            </el-select>
             <el-button type="primary" @click="searchAcc">{{ $t('common.search') }}</el-button>
             <el-button @click="resetAcc">{{ $t('common.reset') }}</el-button>
+          </div>
+
+          <div class="coverage-strip">
+            <span v-for="c in coverageKeys" :key="c" class="coverage-chip" :class="{ active: accState.coverage === c }" @click="filterCoverage(c)">
+              {{ $t('lib.coverage.' + c) }}<b>{{ accState.counts[c] || 0 }}</b>
+            </span>
           </div>
 
           <div v-loading="accState.loading">
@@ -107,13 +119,17 @@
                   <span class="lib-card__id mono">{{ a.id }}<CopyId :text="a.id" /></span>
                   <el-tag size="small" type="info" effect="plain">{{ a.series }}</el-tag>
                   <span class="lib-card__section">{{ a.section }}</span>
+                  <el-tag size="small" :type="coverageType(a.coverage)" effect="dark">{{ $t('lib.coverage.' + a.coverage) }}</el-tag>
                   <el-tag v-if="a.test_file" size="small" type="success" effect="plain">{{ $t('lib.hasTest') }}</el-tag>
                 </div>
                 <div class="lib-card__must">{{ a.must || a.forbid }}</div>
                 <div v-if="a.forbid && a.must" class="lib-card__sub">{{ $t('lib.forbid') }}：{{ a.forbid }}</div>
                 <div class="lib-card__footer">
                   <div class="lib-card__time">{{ timeText(a.created_at, a.updated_at) }}</div>
-                  <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
+                  <div class="lib-card__actions">
+                    <el-button size="small" link type="primary" @click.stop="detailRef.show('acceptance', a)">{{ $t('lib.detail') }}</el-button>
+                    <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
+                  </div>
                 </div>
               </el-card>
             </div>
@@ -172,7 +188,9 @@ const categories = ref([]);
 const series = ref([]);
 
 const docState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', category: '' });
-const accState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', series: '' });
+const accState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', series: '', coverage: '', counts: {} });
+const coverageKeys = ['covered', 'in_progress', 'failed', 'unlinked'];
+const coverageType = (c) => ({ covered: 'success', in_progress: 'warning', failed: 'danger', unlinked: 'info' }[c] || 'info');
 const reqState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', kind: '' });
 
 const detailRef = ref(null);
@@ -231,11 +249,13 @@ const loadAcc = async () => {
       project_id: currentProjectId.value,
       q: accState.q.trim() || undefined,
       series: accState.series || undefined,
+      coverage: accState.coverage || undefined,
       page: accState.page,
       limit: accState.limit,
     });
     accState.list = res?.data || [];
     accState.total = res?.total ?? 0;
+    accState.counts = res?.coverage_counts || {};
   } finally { accState.loading = false; }
 };
 const loadAccMeta = async () => {
@@ -243,7 +263,8 @@ const loadAccMeta = async () => {
   try { series.value = (await getAcceptanceSeries(currentProjectId.value)) || []; } catch { series.value = []; }
 };
 const searchAcc = () => { accState.page = 1; loadAcc(); };
-const resetAcc = () => { accState.q = ''; accState.series = ''; searchAcc(); };
+const resetAcc = () => { accState.q = ''; accState.series = ''; accState.coverage = ''; searchAcc(); };
+const filterCoverage = (c) => { accState.coverage = accState.coverage === c ? '' : c; searchAcc(); };
 const onAccSize = (size) => { accState.limit = size; accState.page = 1; loadAcc(); };
 
 const loadReq = async () => {
@@ -385,6 +406,9 @@ onMounted(() => {
 <style scoped>
 .lib-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 .lib-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.lib-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.lib-card__time { font-size: 12px; color: var(--text-tertiary); }
+.lib-card__actions { display: flex; gap: 4px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;
@@ -393,6 +417,14 @@ onMounted(() => {
 .filter-bar__search { width: 360px; }
 .filter-bar__select { width: 190px; }
 .filter-bar__select--sm { width: 150px; }
+.coverage-strip { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.coverage-chip {
+  font-size: 12px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-card, #fff); color: var(--text-secondary);
+}
+.coverage-chip b { margin-left: 4px; color: var(--text-primary); }
+.coverage-chip:hover { border-color: var(--el-color-primary); }
+.coverage-chip.active { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9, #ecf5ff); }
 .lib-list { display: flex; flex-direction: column; gap: 8px; }
 .lib-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

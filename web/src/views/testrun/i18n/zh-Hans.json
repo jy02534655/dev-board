@@ -17,9 +17,19 @@
       "passed": "通过",
       "failed": "失败",
       "skipped": "已跳过",
-      "error": "错误"
+      "error": "错误",
+      "retrying": "重试中"
+    },
+    "trigger": {
+      "manual": "手动",
+      "ui": "界面",
+      "ai": "AI",
+      "schedule": "调度",
+      "webhook": "入站触发",
+      "replay": "重放"
     },
     "exitCode": "退出码",
+    "statusLabel": "状态",
     "started": "开始时间",
     "finished": "结束时间",
     "output": "输出",
@@ -27,6 +37,25 @@
     "filterOutputPlaceholder": "按关键字过滤输出行（多个词用空格分隔）",
     "snapshotLabel": "脚本快照（本次执行所基于的脚本定义）",
     "snapshotType": "类型",
-    "snapshotTimeout": "超时"
+    "snapshotTimeout": "超时",
+    "duration": "耗时",
+    "attempt": "尝试",
+    "truncated": "已截断",
+    "copySummary": "复制摘要",
+    "copied": "摘要已复制",
+    "copyManual": "请手动复制",
+    "compareBtn": "对比上次",
+    "compareResult": "对比结果",
+    "compare": {
+      "base": "基线",
+      "target": "本次",
+      "durationDelta": "耗时差",
+      "exitChanged": "退出码变化",
+      "envDiff": "环境差异",
+      "firstDivergence": "首处分歧"
+    },
+    "replay": "重放",
+    "replayStarted": "重放已排队",
+    "fullLog": "完整日志"
   }
 }

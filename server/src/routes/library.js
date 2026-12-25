@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import * as m from '../core/managers.js';
 import * as lw from '../core/libraryWrite.js';
+import { cleanupStaleLinks } from '../core/closure.js';
 
 const send = (res, r) => {
   if (r.errors) return res.status(r.notFound ? 404 : 400).json({ success: false, errors: r.errors });
@@ -46,13 +47,18 @@ acceptanceRouter.get('/', (req, res) => {
     projectId: req.query.project_id,
     q: req.query.q,
     series: req.query.series,
+    coverage: req.query.coverage,
     page: req.query.page,
     limit: req.query.limit,
   });
-  res.json({ success: true, data: r.list, total: r.total });
+  res.json({ success: true, data: r.list, total: r.total, coverage_counts: r.coverage_counts || {} });
 });
 acceptanceRouter.get('/series', (req, res) => {
   res.json({ success: true, data: m.getAcceptanceSeries(req.query.project_id).data });
+});
+// 验收编号缺口：需求写了编号但验收清单没有（必须在 /:key 之前）
+acceptanceRouter.get('/gaps', (req, res) => {
+  res.json({ success: true, data: m.getAcceptanceGaps({ projectId: req.query.project_id }).data });
 });
 acceptanceRouter.get('/:key', (req, res) => {
   const r = m.getAcceptance(req.params.key, req.query.project_id);
@@ -70,10 +76,35 @@ requirementsRouter.get('/', (req, res) => {
     q: req.query.q,
     kind: req.query.kind,
     status: req.query.status,
+    gap: req.query.gap,
+    derived: req.query.derived,
+    sort: req.query.sort,
     page: req.query.page,
     limit: req.query.limit,
   });
   res.json({ success: true, data: r.list, total: r.total });
+});
+// 统计（派生状态 / 缺口 / 失效引用数）：必须在 /:key 之前
+requirementsRouter.get('/summary', (req, res) => {
+  const r = m.getRequirementSummary({ projectId: req.query.project_id });
+  res.json({ success: true, data: r.data });
+});
+// 批量归档 / 取消归档：POST /api/requirements/batch-archive { project_id, keys: [], archived }
+requirementsRouter.post('/batch-archive', (req, res) => {
+  const body = req.body || {};
+  const r = m.batchArchiveRequirements({
+    projectId: body.project_id || req.query.project_id,
+    keys: Array.isArray(body.keys) ? body.keys : [],
+    archived: body.archived !== false,
+  });
+  res.json({ success: true, data: r.data });
+});
+// 清理需求台账里指向已不存在计划/Bug 的编号：POST /api/requirements/cleanup-links
+requirementsRouter.post('/cleanup-links', async (req, res) => {
+  const projectId = req.body?.project_id || req.query.project_id;
+  const r = await cleanupStaleLinks({ projectId });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
 });
 requirementsRouter.get('/:key', (req, res) => {
   const r = m.getRequirement(req.params.key, req.query.project_id);

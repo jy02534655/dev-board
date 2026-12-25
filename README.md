@@ -1,6 +1,6 @@
 # dev-board
 
-计划 / Bug / 测试脚本的可视化管理工具。本工具**只注册和调用**测试脚本，不负责编写脚本。
+需求 / 计划 / Bug / 测试脚本 / 资料的可视化管理工具。本工具**只注册和调用**测试脚本，不负责编写脚本。
 
 - 前端：Vue 3 + Element Plus + Vue I18n（卡片式列表 + 模糊/分类/状态筛选）
 - 后端：Express + SQLite（Node 内置 `node:sqlite`），**每个项目一个本地库**
@@ -33,7 +33,7 @@ dev-board/
 │   └── data/            # registry.db（仅项目登记表）
 ├── tools/               # migrate_legend_docs.py 等迁移工具
 ├── web/                 # 前端（Vue 3 + Element Plus）
-└── .temp/               # 回归脚本与临时文件（不进 git）
+└── tests/               # 回归脚本（run_all.mjs 统一入口；临时测试数据在 tests/.tmp-test-data/）
 ```
 
 ## 启动
@@ -67,6 +67,7 @@ npm run dev
 1. **门禁互斥**：跑门禁前先查是否已有门禁在跑，有就等待或跳过。经 dev-board 触发时服务端已内置——同一脚本返回 `skipped`，同项目其它脚本在跑返回 `queued` 排队；直接跑命令要先查锁/进程（`我的传奇` 为 `reports/latest/.gate.lock`，超过 6 小时视为残留）。
 2. **调试排队**：同一时间同一项目只允许一个会话启动程序类操作（Godot 编辑器/游戏实例、`npm start` / `npm run dev`、构建/导出、soak/E2E、UI 基线）；已在运行就复用，被占用就排队或跳过，需要独占时用 `.dev-board/locks/<用途>.lock`（用完即删）。
 3. **禁止**：并发跑门禁；运行期间清理日志/产物目录；多会话同时起引擎或两个 dev server；无提示 kill 别人的进程。被跳过或被排队的检查必须写明原因，**不得写成通过**。
+4. **需求→计划→测试记录闭环**：新计划必须关联需求；计划完成前必须有测试用例与至少 1 条通过的测试记录。原文见 `docs/项目硬约束.md` 第四节。
 
 新项目登记进 dev-board 时，把 `docs/项目硬约束.md` 的「一、二、三」三节复制到该项目 `AGENTS.md`。
 
@@ -81,6 +82,23 @@ npm run dev
 - 测试记录 `test_run`：`kind = script（脚本执行，默认） | manual（人工验证）`；`script_id` 可空（人工验证时为 NULL）；`bug_id`、`plan_id` 记录关联对象（关联计划删除时自动置空 `plan_id`）。老库启动/开库时自动补 `kind` 列并补齐 `test_run` 索引
 
 完整表结构与 AI 直连 SQLite 的读写示例见 `E:\游戏\我的传奇\docs\DATA_SPEC.md`。
+
+## 需求闭环口径
+
+- **需求派生状态**：由关联计划状态 + 测试记录计算，不读手写 `impl_status`。
+  - 无计划 → 未承接；计划全 planning → 已排期；有 in_progress → 进行中；部分 done、部分未开始 → 部分完成；
+  - 计划全 done：最近一次测试失败 → 测试未通过（历史通过不算数，暴露回归）；有 passed → 已实现；有记录但无 passed → 测试未通过；无记录 → 待测试；计划全 archived → 已归档。
+  - 人工归档（`archived=1`）优先于以上规则，固定显示「已归档」；归档计划不参与状态判断。
+  - 台账里残留但库中已不存在的计划编号（计划被删）不计入承接计划，按「未承接」处理。
+- **闭环缺口**：`no_plan`（无承接计划）、`no_test_case`（计划缺测试用例）、`no_test_record`（无测试记录）、`no_pass`（记录未通过）、`no_acceptance`（无验收编号）、`done_without_pass`（计划完成但未通过测试）；计划侧另有 `no_requirement`（未关联需求）与 `last_run_failed`（已完成但最新测试未通过）。
+- **计划完成门槛**（`updatePlan` 转 `done` 时强制）：至少 1 条关联需求、`config.test_cases` 非空、至少 1 条 `test_run`（`plan_id` 指向该计划、`status=passed`，脚本或人工验证均可）。新计划创建时必须带 `requirement_ids`，且不能直接建为 `done`。
+- **查询**：`GET /api/requirements?gap=...&derived=...&sort=closure`、`GET /api/plans?gap=...`；人工验证 `POST /api/plans/:id/verify`（`kind=manual`），互链 `PUT /api/plans/:id/requirements`。
+- **统计与批量**：`GET /api/requirements/summary` 返回派生状态/缺口计数与 `stale_link_count`（服务端聚合，前端不再拉全量）；`POST /api/requirements/batch-archive`（`{keys, archived}`，逐条返回 `updated/failed`）；`POST /api/requirements/cleanup-links` 清理台账里指向已删计划/Bug 的编号并回写。
+- **验收覆盖**：`GET /api/acceptance?coverage=covered|in_progress|failed|unlinked`，按「验收 → 需求 → 计划 → 测试记录」派生覆盖状态并返回 `coverage_counts`；验收编号支持 `A22`、`ELEM-1`、`A-CL-01` 这类带连字符写法。
+- **完成后失败**：计划 `done` 且最新一次 `test_run` 为 `failed` 时，计划卡片显示「完成但最新测试未通过」、详情给提示并可一键重开为进行中（不自动改状态）。
+- **验收编号缺口**：`GET /api/acceptance/gaps`（MCP `get_acceptance_gaps`）列出「需求写了验收编号、但验收清单里没有」的条目，区间写法按展开后的逐个编号判定、斜杠写法逐个判定；`python tools/acceptance_gap_report.py` 可生成 `reports/验收编号缺口.md`，同步后进资料库「测试报告」分类。
+- **一致性**：删除计划时服务端会把需求台账「关联 bug/计划」列里的该计划编号一并清掉（`DELETE /api/plans/:id` 返回 `unlink.removed`）；`tools/sync_legend_library.py` 重建派生表时会保留 `archived / verified_at / ai_opinion` 这三列，不会被 Markdown 同步冲掉。
+- 需求台账仍是唯一权威：计划↔需求互链写入 `docs/需求台账.md` 的「关联 bug/计划」列，再由 `tools/sync_legend_library.py` 刷新派生表；不要直接改 `.dev-board` 库。
 
 ## 查询与分页
 
@@ -103,15 +121,15 @@ npm run dev
   - 列表返回 `{ success, data: [...], total }`；单条 `GET /:id`；分类清单 `GET /plans/categories`、`GET /bugs/categories`、`GET /docs/categories`、`GET /acceptance/series`；状态计数 `GET /plans/status-counts`、`GET /bugs/status-counts`（返回 `{ total, counts }`，不含 status 过滤）
   - 校验失败返回 400 + `{ success: false, errors: [{field, message}] }`；未知字段、非法枚举一律拒绝
   - `/api` 下未匹配路由与未捕获异常均返回 JSON（不再有 HTML 500）
-- **MCP Server**：`npm run mcp`（stdio），35 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
+- **MCP Server**：`npm run mcp`（stdio），45 个工具，与 REST 共用 `core/managers.js` 校验与 `core/libraryWrite.js` 资料写入层：
   - 模板：`get_template`
   - 项目：`list_projects` / `create_project`
   - Bug：`list_bugs` / `get_bug` / `create_bug` / `update_bug`
-  - 计划：`list_plans` / `get_plan` / `create_plan` / `update_plan`
+  - 计划：`list_plans` / `get_plan` / `create_plan` / `update_plan` / `record_plan_verification`（创建计划必须带 `requirement_ids`；`list_plans` 支持 `gap=no_requirement|no_test_case|no_test_record|no_pass|last_run_failed`）
   - 脚本：`list_scripts` / `register_script` / `update_script` / `run_script`
   - 关联：`list_links` / `link_script` / `unlink_script`
   - 记录与验证：`list_test_runs`（支持 `kind / plan_id` 过滤）/ `verify_bug`（人工验证：写 `kind='manual'` 记录并推进 Bug 状态）
-  - 资料库（文档/验收清单/需求台账）：`list_docs` / `get_doc` / `get_doc_categories` / `create_doc` / `update_doc`、`list_acceptance` / `get_acceptance` / `get_acceptance_series` / `create_acceptance` / `update_acceptance`、`list_requirements` / `get_requirement` / `create_requirement` / `update_requirement`、`sync_library`
+  - 资料库（文档/验收清单/需求台账）：`list_docs` / `get_doc` / `get_doc_categories` / `create_doc` / `update_doc`、`list_acceptance`（支持 `coverage=covered|in_progress|failed|unlinked`，返回 `coverage_counts`）/ `get_acceptance` / `get_acceptance_series` / `get_acceptance_gaps` / `create_acceptance` / `update_acceptance`、`list_requirements` / `get_requirement` / `create_requirement` / `update_requirement` / `get_requirement_summary` / `batch_archive_requirements` / `cleanup_requirement_links`、`sync_library`（`list_requirements` 支持 `gap` / `derived` / `sort=closure`）
   - 列表工具返回 `{ list, total }`；`q / category / status / severity / focus / priority / page / limit` 均可选
 - **执行**：`run_script` / `POST /api/test-runs/run/:scriptId` 异步 spawn（限定项目目录、禁 shell、`.cmd` 走 `cmd.exe /d /c`、超时杀进程树、输出 200KB 字节截断），结果落 `test_run`（`kind='script'`，输出首行记录实际执行命令行）并回写关联及本次指定 Bug（open→in_progress，人工验证前不自动 closed）；服务重启时自动结算遗留 running 记录（含 `queued`）
   - **硬约束（门禁互斥 + 调试排队）**：同项目脚本串行（默认并发 1），同脚本已在运行/排队时直接返回 `status=skipped` 不再起进程；同项目有别的脚本在跑则返回 `status=queued` 进 FIFO 队列（`queue_position`），前一个结束后自动开始；同脚本确需排队等待时传 `mode='wait'`。排队超时（默认 1800s）记 `skipped`。可用 `DEVBOARD_RUN_CONCURRENCY` / `DEVBOARD_RUN_QUEUE_TIMEOUT` 调整。规则原文见 `docs/项目硬约束.md`
@@ -122,17 +140,19 @@ npm run dev
 ## 前端
 
 - 项目：卡片网格 + 计划/Bug/脚本数量统计（来自 `GET /api/projects` 的 `planCount/bugCount/scriptCount`），并按状态细分展示 `planStatusCounts/bugStatusCounts` 彩标，点击状态彩标可切换项目并直达对应状态 tab；卡片上「切换到该项目」一键切换当前项目并跳到计划页，当前项目带「当前项目」标签
+- 需求（侧边栏「需求」，路由 `/requirements`，排在计划之前）：独立需求台账入口；顶部按派生状态（未承接 / 已排期 / 进行中 / 部分完成 / 待测试 / 测试未通过 / 已实现 / 已归档）和闭环缺口统计，列表展示承接计划数、测试用例数、测试记录 passed/total、验收数；支持按类型、缺口筛选与「按缺口优先」排序；卡片可勾选后**批量归档 / 取消归档**，存在失效关联时可一键**清理失效关联**；详情展示派生状态、承接计划（含用例/测试记录）、验收条目、关联 Bug 与缺口，可直接「制定计划」跳转计划页并预选该需求，也可**归档 / 取消归档**
 - 计划：卡片式 + 状态标签页（全部 / 规划中 / 进行中 / 已完成 / 已归档，标签带数量，来自 `GET /api/plans/status-counts`）+ 筛选（模糊搜索 / 分类 / 优先级）；卡片展示编号、优先级、分类、状态、概述、进度记录/测试用例/配置/原始文档/关联 Bug 数量；详情弹窗分标签页：**进度记录**、**测试用例（点击用例标签查看详情：表格列或小节正文）**、**配置（configs.md 原文渲染）**、**原始文档（plan.md / requirements.md / research.md 等 Markdown 预览）**、**关联 Bug（可点击跳转）**、动态字段
 - 计划列表接口返回精简 config（只含 summary/acceptance/linked_bugs/fields + 各类计数），打开详情时再取完整数据（`GET /plans/:id`）
+- 计划卡片额外展示**来源需求数**（未关联时红标「未关联需求」）与**测试记录 passed/total**（无记录时提示「无测试记录」）；筛选栏可按闭环缺口（未关联需求 / 缺测试用例 / 缺测试记录 / 测试未通过 / 完成但最新测试未通过）过滤；详情顶部「闭环状态」显示需求来源、用例数、测试记录与缺口，并提供「记录验证」「标记完成」，测试记录行可点击直达执行输出
 - 计划详情保留 `checklist_raw` / `testcases_raw`（checklists.md、testcases.md 原文，上限 60000 字符）：进度记录与测试用例标签页底部可展开「完整原文」；checklists.md 支持日期行 / 普通表格 / `- [x]` 复选清单三种格式
 - Bug：卡片式 + 状态标签页（全部 / 待处理 / 处理中 / 已修复 / 已验证 / 已关闭 / 转需求 / 不修 / 重复，标签带数量，来自 `GET /api/bugs/status-counts`）+ 筛选（模糊搜索 / 分类 / 严重度 / 仅看重点关注），重点关注卡片有红色强调与标签；详情展示描述/复现/实际/预期/代码位置/修复信息/关联 Bug/关联计划/附件预览与上传；详情内「验证记录」支持一键**记录人工验证**（通过关闭/已验证、未通过打回待处理/处理中 + 验证说明 + 可选截图附件上传），保存后即时刷新 Bug 状态与验证历史；**卡片列表带复现缩略图**：自动收集该 Bug 的图片附件与正文里引用的截图（`[说明](../assets/x.png)` 或 `![](x.png)`），最多显示 3 张，点击打开大图预览，非图片附件点击直接下载
 - 分页：卡片视图默认每页 24 条，可选 `12 / 24 / 36 / 48 / 60 / 96`（均为 12 的倍数，适配 2~4 列网格不空行），选择结果按视图记在 localStorage；表格视图（测试记录）仍为 `10 / 20 / 40 / 60 / 80 / 100`
 - 脚本：卡片式 + 筛选（模糊搜索 / 类型），卡片展示编号、类型、名称、**功能详细说明（`description`）**、命令、参数、超时；支持注册、编辑（含功能说明多行文本框）、关联（弹窗内添加/删除关联，显示目标标题与脚本名）、一键执行（点击弹出**执行确认框**：实时预览命令行、临时改参数不污染脚本配置、指定本次关联 Bug/计划、一键把计划编号填入 `--plan`）。老库 `script` 表会自动 `ALTER TABLE` 补 `description` 列
 - 测试记录：脚本名（人工验证记录显示「人工验证」标签）/关联 Bug/关联计划/状态/退出码/时间/输出，支持按状态与类型（脚本执行/人工验证）筛选，运行中自动轮询；状态含 `queued`（排队中）与 `skipped`（被门禁互斥跳过，输出里写明原因）；输出弹窗支持关键字行过滤
-- 资料（侧边栏「资料」，路由 `/library`）：三个标签页
+- 资料（侧边栏「资料」，路由 `/library`）：两个标签页（需求台账已独立为「需求」页）
   - **文档库**：同步项目级文档（PRD、验收清单原文、数值表、界面交互规格、各类规范、decisions、reviews、assets_catalog、计划 README、盘点/交接文档、reports 下的 md 报告等）到项目库 `doc` 表；支持模糊搜索（标题/路径/正文）、分类筛选、分页与全文 Markdown 预览
-  - **验收清单**：解析 `docs/验收清单.md` 各章节的编号表为结构化条目（必须项/禁止项/验收方式/状态），并合并 §12 测试文件映射；支持关键词与系列（A/B/I/U…）筛选；详情可点击关联计划/Bug 跳转。源文档存在跨章重号（如 §11.8 卡牌 A1–A12 与 §1 基础交互 A1–A21），用内部主键 `key` 区分（界面显示原 `id`）
-  - **需求台账**：解析 `docs/需求台账.md` 主表（需求）+ 待拍板清单 + 产品裁决 + 异常条目；展开验收编号区间（如 `P1–P8`）并与计划/Bug 互链；详情中验收编号可点击查看对应验收条目
+  - **验收清单**：解析 `docs/验收清单.md` 各章节的编号表为结构化条目（必须项/禁止项/验收方式/状态），并合并 §12 测试文件映射；支持关键词、系列（A/B/I/U…）与**覆盖状态**（已覆盖 / 进行中 / 测试未通过 / 未关联需求）筛选，顶部显示覆盖计数；覆盖状态按「验收 → 需求（台账验收编号列）→ 计划 → 测试记录」派生；详情可点击关联计划/Bug 跳转。源文档存在跨章重号（如 §11.8 卡牌 A1–A12 与 §1 基础交互 A1–A21），用内部主键 `key` 区分（界面显示原 `id`）
+- 需求台账解析仍在 `docs/需求台账.md` 侧完成（主表 + 待拍板 + 裁决 + 异常），只是展示入口移到「需求」页；验收编号区间展开与计划/Bug 互链不变
 - 编辑弹窗保存成功后自动关闭并刷新列表；编辑时携带 `id` 正确更新
 
 ## 数据迁移与治理
@@ -161,14 +181,12 @@ python tools/sync_legend_library.py
 ## 验证
 
 ```powershell
-cd server && npm start                 # 先启动服务
-cd web && npm run build                # 前端构建
-python .temp/rest_regress.py           # REST 全链路回归（临时项目，跑完即删）
-python .temp/run_gate_smoke.py         # 门禁互斥/调试排队回归：同脚本跳过、同项目排队（需 PORT=5183 临时实例，跑完即删）
-node .temp/raw_md_smoke.mjs            # Bug 原文列 raw_md 冒烟（临时项目，跑完即删）
-node .temp/lib_regress.mjs             # 资料库写入回写源文件与同步回归（隔离临时项目）
-node .temp/mcp_smoke.mjs               # MCP 冒烟
+cd web && npm run build                # 前端构建（需 Node 22+；依赖位数为 x64 时请使用 64 位 Node）
+cd server && npm test                  # 自动起临时端口 5199 服务 + 临时数据，依次跑：
+                                       # 编码守卫单测 / REST 全链路 / 门禁互斥排队 / 执行闭环增强
+                                       # 修复项回归 / 令牌鉴权冒烟 / MCP 冒烟（可选 UI 冒烟）
 ```
 
-> `.temp/` 下的脚本不进 git，可按需保留作回归用例。
-> 同一项目只用一个 dev-board 实例执行脚本：跨实例只做同脚本去重，不同脚本的排队是进程内的（`.temp/run_gate_smoke.py` 默认连 5183 的临时实例）。
+> 回归脚本已入库在 `tests/`（`tests/run_all.mjs` 为统一入口），不再依赖 `.temp/`。
+> 回归默认使用临时端口与 `tests/.tmp-test-data/` 临时项目，不触碰运行中的 5180/5175 与真实项目库；
+> 同一项目只用一个 dev-board 实例执行脚本：跨实例只做同脚本去重，不同脚本的排队是进程内的。

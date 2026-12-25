@@ -58,6 +58,7 @@
                 <el-tag v-if="row.focus" size="small" type="danger" effect="dark">{{ $t('bug.focusBadge') }}</el-tag>
                 <el-tag v-if="row.type" size="small" type="info" effect="plain">{{ row.type }}</el-tag>
                 <el-tag size="small" :class="'tag-' + row.severity" effect="plain">{{ $t('bug.severity.' + row.severity) }}</el-tag>
+                <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
               </div>
             </div>
             <div class="bug-card__title-row">
@@ -92,7 +93,6 @@
             </div>
 
             <div class="bug-card__tags">
-              <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
               <el-tag
                 v-if="row.status === 'transferred'"
                 size="small"
@@ -438,9 +438,9 @@ const formatDateTime = (iso) => {
   padding: 14px 16px; margin-bottom: 14px;
   background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
 }
-.filter-bar__search { width: 340px; }
-.filter-bar__select { width: 170px; }
-.filter-bar__select--sm { width: 140px; }
+.filter-bar__search { width: 360px; }
+.filter-bar__select { width: 190px; }
+.filter-bar__select--sm { width: 150px; }
 .bug-card { transition: box-shadow 0.15s, border-color 0.15s; }
 .bug-card:hover { box-shadow: var(--shadow-md); }
 .bug-card--focus { border-left: 3px solid var(--danger); }

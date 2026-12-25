@@ -12,6 +12,7 @@
       <div class="detail-actions">
         <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
         <el-button v-if="type === 'requirement' && req" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
+        <el-button v-if="type === 'requirement' && req" @click="updateRef?.show()">{{ $t('ai.updateTitle') }}</el-button>
         <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -84,7 +85,6 @@
         <el-tag size="small" type="primary" effect="plain">{{ $t('lib.kind.' + req.kind) }}</el-tag>
         <el-tag v-if="req.status" size="small" type="info" effect="plain">{{ req.status }}</el-tag>
         <el-tag v-if="req.verified_at" size="small" type="success" effect="dark">{{ $t('lib.reqVerified') }}</el-tag>
-        <el-tag v-if="req.archived" size="small" type="warning" effect="plain">{{ $t('lib.reqArchive') }}</el-tag>
       </div>
       <div class="req-title">{{ req.title }}</div>
       <div class="acc-sub">{{ req.category }}</div>
@@ -132,15 +132,19 @@
   </el-dialog>
 
     <AiOpinion ref="opinionRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" />
+    <AiUpdate ref="updateRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" @updated="onReqAiUpdated" />
 </template>
 
 <script setup>
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { ElMessage } from 'element-plus';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
 import AiOpinion from '@/components/AiOpinion.vue';
 import CopyId from '@/components/CopyId.vue';
+import AiUpdate from '@/components/AiUpdate.vue';
+import { updateRequirement } from '@/api/library';
 
 const { t } = useI18n({ useScope: 'global' });
 defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq']);
@@ -150,6 +154,7 @@ const doc = ref(null);
 const acc = ref(null);
 const req = ref(null);
 const opinionRef = ref(null);
+const updateRef = ref(null);
 const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
 
 const dialogTitle = computed(() => {
@@ -181,6 +186,23 @@ const show = (tp, data) => {
 };
 
 const onClose = () => { doc.value = null; acc.value = null; req.value = null; };
+
+const onReqAiUpdated = async ({ data }) => {
+  if (!req.value) return;
+  try {
+    const res = await updateRequirement(req.value.key, {
+      project_id: req.value.project_id,
+      title: data.title || undefined,
+      category: data.category || undefined,
+      basis: data.basis || undefined,
+      impl_status: data.impl_status || undefined,
+      related: data.related || undefined,
+    });
+    if (res?.data) req.value = res.data;
+    ElMessage.success(t('message.saveSuccess'));
+    emit('editReq', req.value);
+  } catch { /* 错误已由 request 层提示 */ }
+};
 
 defineExpose({ show, hideDialog });
 </script>

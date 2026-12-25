@@ -22,13 +22,13 @@ export const RUN_MODES = ['skip', 'wait'];
 // 每个实体允许的字段（含 meta 字段）；未列出的字段会被拒绝，和 JSON Schema 的 additionalProperties:false 对齐
 const META_FIELDS = ['id', 'client_request_id'];
 const PROJECT_FIELDS = ['name', 'path', ...META_FIELDS];
-const PLAN_FIELDS = ['project_id', 'title', 'category', 'priority', 'status', 'config', ...META_FIELDS];
+const PLAN_FIELDS = ['project_id', 'title', 'category', 'priority', 'status', 'requirement_ids', 'config', ...META_FIELDS];
 const BUG_FIELDS = [
   'project_id', 'plan_id', 'title', 'type', 'description', 'steps', 'actual', 'expected',
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
   'focus', 'focus_reason', 'raw_md', ...META_FIELDS,
 ];
-const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', ...META_FIELDS];
+const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', 'schedule', 'retry_policy', 'notify', 'params_schema', 'profiles', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
 const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...META_FIELDS];
 const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', ...META_FIELDS];
@@ -180,12 +180,14 @@ export function validatePlan(body, { partial = false } = {}) {
     category: { type: 'string', maxLength: 64 },
     priority: { type: 'string', enum: ['', ...PLAN_PRIORITIES] },
     status: { type: 'string', enum: PLAN_STATUSES },
+    requirement_ids: { type: 'array' },
     config: { type: 'object' },
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
   checkPlanConfig(body.config, errors);
+  checkStringArray(body.requirement_ids, 'requirement_ids', errors);
   checkEncodingDamage(body, ['title'], errors);
   return errors;
 }
@@ -228,6 +230,34 @@ export function validateBug(body, { partial = false } = {}) {
   return errors;
 }
 
+// 5 字段 cron 校验（供 validateScript 与 managers 调度解析共用）
+function cronFieldValid(field, min, max) {
+  if (!isString(field) || !field.trim()) return false;
+  for (const part of field.split(',')) {
+    if (!/^(\*|\d+|\d+-\d+)(\/\d+)?$/.test(part)) return false;
+    const [rangePart, stepPart] = part.split('/');
+    if (stepPart !== undefined) {
+      const step = Number(stepPart);
+      if (!Number.isInteger(step) || step < 1 || step > max - min + 1) return false;
+    }
+    if (rangePart === '*') continue;
+    if (rangePart.includes('-')) {
+      const [a, b] = rangePart.split('-').map(Number);
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a < min || b > max || a > b) return false;
+    } else {
+      const n = Number(rangePart);
+      if (!Number.isInteger(n) || n < min || n > max) return false;
+    }
+  }
+  return true;
+}
+export function isValidCronExpr(expr) {
+  const fields = String(expr || '').trim().split(/\s+/);
+  if (fields.length !== 5) return false;
+  const ranges = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]];
+  return fields.every((f, i) => cronFieldValid(f, ranges[i][0], ranges[i][1]));
+}
+
 export function validateScript(body, { partial = false } = {}) {
   const errors = [...checkUnknown(body, SCRIPT_FIELDS)];
   errors.push(...checkShape(body, {
@@ -264,6 +294,80 @@ export function validateScript(body, { partial = false } = {}) {
       }
     });
   }
+  if (body.schedule !== undefined && body.schedule !== null) {
+    let sched = body.schedule;
+    let ok = true;
+    if (isString(sched)) {
+      if (sched.trim()) {
+        try { sched = JSON.parse(sched); } catch { ok = false; errors.push({ field: 'schedule', message: 'schedule 不是合法的 JSON 配置' }); }
+      } else sched = null;
+    }
+    if (ok && sched !== null && sched !== undefined) {
+      if (!isObject(sched)) errors.push({ field: 'schedule', message: 'schedule 必须为 JSON 对象' });
+      else if (sched.kind === 'every') {
+        if (!Number.isInteger(sched.minutes) || sched.minutes < 1 || sched.minutes > 1440) errors.push({ field: 'schedule.minutes', message: 'every 调度的 minutes 必须为 1-1440 的整数' });
+      } else if (sched.kind === 'daily') {
+        if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(String(sched.at || ''))) errors.push({ field: 'schedule.at', message: 'daily 调度的 at 必须为 HH:mm（00:00-23:59）' });
+      } else if (sched.kind === 'cron') {
+        if (!isValidCronExpr(sched.expr)) errors.push({ field: 'schedule.expr', message: 'cron 表达式需为 5 字段：分 时 日 月 周（支持 * n a-b /step）' });
+      } else {
+        errors.push({ field: 'schedule.kind', message: 'schedule.kind 只支持 every / daily / cron' });
+      }
+    }
+  }
+  if (body.retry_policy !== undefined && body.retry_policy !== null && !isObject(body.retry_policy)) {
+    errors.push({ field: 'retry_policy', message: 'retry_policy 必须为对象' });
+  } else if (isObject(body.retry_policy)) {
+    const rp = body.retry_policy;
+    for (const k of Object.keys(rp)) if (!['max_attempts', 'backoff_ms', 'retry_on'].includes(k)) errors.push({ field: `retry_policy.${k}`, message: 'retry_policy 只支持 max_attempts / backoff_ms / retry_on' });
+    if (rp.max_attempts !== undefined && (!Number.isInteger(rp.max_attempts) || rp.max_attempts < 1 || rp.max_attempts > 5)) {
+      errors.push({ field: 'retry_policy.max_attempts', message: 'max_attempts 必须为 1-5 的整数' });
+    }
+    if (rp.backoff_ms !== undefined && (!Number.isInteger(rp.backoff_ms) || rp.backoff_ms < 0 || rp.backoff_ms > 600000)) {
+      errors.push({ field: 'retry_policy.backoff_ms', message: 'backoff_ms 必须为 0-600000 的整数' });
+    }
+    if (rp.retry_on !== undefined) {
+      if (!Array.isArray(rp.retry_on) || rp.retry_on.some((n) => !Number.isInteger(n))) errors.push({ field: 'retry_policy.retry_on', message: 'retry_on 必须为退出码整数数组' });
+    }
+  }
+  if (body.notify !== undefined && body.notify !== null) {
+    if (!isObject(body.notify)) {
+      errors.push({ field: 'notify', message: 'notify 必须为对象' });
+    } else {
+      const n = body.notify;
+      for (const k of Object.keys(n)) if (!['enabled', 'url', 'on', 'headers'].includes(k)) errors.push({ field: `notify.${k}`, message: 'notify 只支持 enabled / url / on / headers' });
+      if (n.enabled !== undefined && typeof n.enabled !== 'boolean') errors.push({ field: 'notify.enabled', message: 'enabled 必须为布尔值' });
+      if (n.enabled === true && !/^https?:\/\/[^\s]+$/i.test(String(n.url || ''))) errors.push({ field: 'notify.url', message: 'notify.url 只允许合法的 http/https 地址' });
+      if (n.on !== undefined && !['failure', 'always', 'change'].includes(n.on)) errors.push({ field: 'notify.on', message: 'notify.on 只支持 failure / always / change' });
+      if (n.headers !== undefined) {
+        if (!isObject(n.headers)) errors.push({ field: 'notify.headers', message: 'notify.headers 必须为对象' });
+        else for (const [k, v] of Object.entries(n.headers)) {
+          if (!/^[A-Za-z0-9-]+$/.test(k) || !['string', 'number', 'boolean'].includes(typeof v)) errors.push({ field: `notify.headers.${k}`, message: '请求头名只允许字母/数字/短横线，值只允许字符串/数字/布尔' });
+        }
+      }
+    }
+  }
+  if (body.params_schema !== undefined && body.params_schema !== null) {
+    if (!Array.isArray(body.params_schema)) errors.push({ field: 'params_schema', message: 'params_schema 必须为数组' });
+    else body.params_schema.forEach((p, i) => {
+      if (!isObject(p) || !isString(p.name) || !/^[A-Za-z0-9_.-]+$/.test(p.name)) errors.push({ field: `params_schema[${i}].name`, message: '参数定义需包含合法 name' });
+      else if (p.type !== undefined && !['string', 'number', 'boolean', 'enum'].includes(p.type)) errors.push({ field: `params_schema[${i}].type`, message: 'type 只支持 string / number / boolean / enum' });
+    });
+  }
+  if (body.profiles !== undefined && body.profiles !== null) {
+    if (!Array.isArray(body.profiles)) errors.push({ field: 'profiles', message: 'profiles 必须为数组' });
+    else body.profiles.forEach((p, i) => {
+      if (!isObject(p)) { errors.push({ field: `profiles[${i}]`, message: 'profile 必须为对象' }); return; }
+      if (p.params !== undefined) {
+        if (!isObject(p.params)) errors.push({ field: `profiles[${i}].params`, message: 'profile.params 必须为对象' });
+        else {
+          const tmp = [];
+          checkRunParamValues(p.params, tmp);
+          for (const e of tmp) errors.push({ field: `profiles[${i}].${e.field}`, message: e.message });
+        }
+      }
+    });
+  }
   return errors;
 }
 
@@ -282,7 +386,8 @@ export function validateLink(body, { partial = false } = {}) {
   return errors;
 }
 
-const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode', 'confirm', 'confirm_note'];
+const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode', 'confirm', 'confirm_note', 'trigger_source', 'trigger_actor', 'profile', 'idempotency_key'];
+const RUN_TRIGGER_SOURCES = ['manual', 'mcp', 'api', 'ui', 'webhook', 'schedule', 'replay'];
 const MANUAL_VERIFY_FIELDS = [
   'project_id', 'bug_id', 'result', 'note', 'target_status', 'plan_id', ...META_FIELDS,
 ];
@@ -321,6 +426,17 @@ export function validateScriptRunOptions(body = {}) {
   if (body.confirm_note !== undefined && body.confirm_note !== null) {
     if (!isString(body.confirm_note)) errors.push({ field: 'confirm_note', message: 'confirm_note 必须为字符串' });
     else if (body.confirm_note.length > 500) errors.push({ field: 'confirm_note', message: 'confirm_note 长度不能超过 500' });
+  }
+  if (body.trigger_source !== undefined && body.trigger_source !== null && !RUN_TRIGGER_SOURCES.includes(body.trigger_source)) {
+    errors.push({ field: 'trigger_source', message: `trigger_source 只支持 ${RUN_TRIGGER_SOURCES.join(' / ')}` });
+  }
+  if (body.trigger_actor !== undefined && body.trigger_actor !== null && (!isString(body.trigger_actor) || body.trigger_actor.length > 200)) {
+    errors.push({ field: 'trigger_actor', message: 'trigger_actor 必须为不超过 200 字的字符串' });
+  }
+  for (const k of ['profile', 'idempotency_key']) {
+    if (body[k] !== undefined && body[k] !== null && (!isNonEmptyString(body[k]) || body[k].length > 200)) {
+      errors.push({ field: k, message: `${k} 必须为不超过 200 字的非空字符串` });
+    }
   }
   return errors;
 }

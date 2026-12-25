@@ -33,7 +33,10 @@
     "copyId": "Copy ID",
     "copyPath": "Copy path",
     "copied": "Copied",
-    "copyFailed": "Copy failed, please copy manually"
+    "copyFailed": "Copy failed, please copy manually",
+    "token": "Access token",
+    "tokenTitle": "Access token",
+    "tokenPrompt": "Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser."
   },
   "ai": {
     "title": "AI Assisted Intake",

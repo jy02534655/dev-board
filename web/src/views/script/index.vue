@@ -86,10 +86,10 @@
               <span v-if="hasParams(row)" class="script-card__params mono" :title="paramsText(row)">{{ paramsText(row) }}</span>
             </div>
             <div class="script-card__footer">
-              <el-button size="small" type="success" @click="onRun(row)">
-                <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
-              </el-button>
-              <div class="script-card__actions">
+              <div class="script-card__actions" @click.stop>
+                <el-button size="small" link type="success" @click="onRun(row)">
+                  <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
+                </el-button>
                 <el-button size="small" link type="primary" @click="openLink(row)">{{ $t('script.link') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
@@ -164,6 +164,8 @@ const resetFilters = () => { filters.q = ''; filters.type = ''; filters.regex = 
 const dialogRef = ref(null);
 const linkRef = ref(null);
 const runRef = ref(null);
+// MCP 高风险写操作人工确认队列（必须在 watch immediate 之前初始化）
+const approvals = ref([]);
 
 watch(currentProjectId, (id) => {
   if (!id) return;
@@ -189,12 +191,10 @@ const onRunStarted = (run) => {
   return ElMessage.success(t('script.runStarted'));
 };
 
-// MCP 高风险写操作人工确认队列
-const approvals = ref([]);
-const loadApprovals = async () => {
+async function loadApprovals() {
   if (!currentProjectId.value) { approvals.value = []; return; }
   try { approvals.value = await getApprovals({ project_id: currentProjectId.value }) || []; } catch { approvals.value = []; }
-};
+}
 const onDecide = async (a, approved) => {
   await decideApproval(a.id, approved, currentProjectId.value);
   ElMessage.success(t('message.saveSuccess'));
@@ -237,6 +237,6 @@ const onRemove = (row) => {
 }
 .script-card__meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-tertiary); margin-bottom: 10px; }
 .script-card__params { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.script-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.script-card__footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; }
 .script-card__actions { display: flex; gap: 4px; }
 </style>

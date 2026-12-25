@@ -44,6 +44,16 @@
     },
     "nextAction": "Next",
     "createPlan": "Create plan",
+    "detail": "Detail",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "planMissing": "Plan no longer exists (link stale)",
+    "selected": "{n} selected",
+    "clearSelection": "Clear selection",
+    "batchDone": "Batch done: {ok} succeeded, {bad} failed",
+    "cleanupLinks": "Clean stale links ({n})",
+    "cleanupConfirm": "Remove references to deleted plans/bugs from {n} requirements and write back to the ledger. Continue?",
+    "cleanupDone": "Cleaned stale links in {n} requirements",
     "detailTitle": "Requirement detail",
     "basis": "Basis / facts",
     "implNote": "Manual note",
@@ -62,6 +72,7 @@
     "aiIntake": "AI intake",
     "editTitle": "Edit requirement",
     "created": "Created",
-    "updated": "Updated"
+    "updated": "Updated",
+    "copied": "Copied {id}"
   }
 }

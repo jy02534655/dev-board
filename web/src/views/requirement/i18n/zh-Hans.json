@@ -44,6 +44,16 @@
     },
     "nextAction": "下一步",
     "createPlan": "制定计划",
+    "detail": "详情",
+    "archive": "归档",
+    "unarchive": "取消归档",
+    "planMissing": "计划不存在（关联已失效）",
+    "selected": "已选 {n} 条",
+    "clearSelection": "清除选择",
+    "batchDone": "批量处理完成：成功 {ok} 条，失败 {bad} 条",
+    "cleanupLinks": "清理失效关联（{n}）",
+    "cleanupConfirm": "将清理 {n} 条需求里指向已删除计划/Bug 的编号，并回写需求台账。是否继续？",
+    "cleanupDone": "已清理 {n} 条需求的失效关联",
     "detailTitle": "需求详情",
     "basis": "依据 / 事实",
     "implNote": "人工口径备注",
@@ -62,6 +72,7 @@
     "aiIntake": "AI 录入",
     "editTitle": "编辑需求",
     "created": "创建",
-    "updated": "更新"
+    "updated": "更新",
+    "copied": "已复制 {id}"
   }
 }

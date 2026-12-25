@@ -25,7 +25,7 @@
       </div>
 
       <el-card shadow="never" class="table-panel">
-        <el-table :data="dataStore.data" v-loading="dataStore.isLoading" stripe>
+        <el-table :data="dataStore.data" v-loading="dataStore.isLoading" stripe @row-click="openDrawer">
           <el-table-column :label="$t('testrun.script')" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
               <el-tag v-if="row.kind === 'manual'" size="small" type="info" effect="plain">{{ $t('testrun.kindManual') }}</el-tag>
@@ -35,37 +35,34 @@
               </template>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('testrun.bug')" min-width="160" show-overflow-tooltip>
+          <el-table-column :label="$t('testrun.bug')" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.bug_id">{{ row.bug_title || row.bug_id }}</span>
               <span v-else class="muted">-</span>
             </template>
           </el-table-column>
-          <el-table-column :label="$t('testrun.plan')" min-width="140" show-overflow-tooltip>
-            <template #default="{ row }">
-              <span v-if="row.plan_id">{{ row.plan_title ? `${row.plan_id} ${row.plan_title}` : row.plan_id }}</span>
-              <span v-else class="muted">-</span>
-            </template>
-          </el-table-column>
-          <el-table-column :label="$t('common.status')" width="110">
+          <el-table-column :label="$t('testrun.statusLabel')" width="100">
             <template #default="{ row }">
               <el-tag size="small" :type="runStatusType(row.status)" effect="plain">{{ $t('testrun.status.' + row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="exit_code" :label="$t('testrun.exitCode')" width="100">
+          <el-table-column :label="$t('testrun.exitCode')" width="90">
             <template #default="{ row }">
               <span :class="{ 'status-closed': row.exit_code === 0, 'status-open': row.exit_code !== 0 && row.exit_code != null }">{{ row.exit_code ?? '-' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="started_at" :label="$t('testrun.started')" width="160">
+          <el-table-column :label="$t('testrun.duration')" width="90">
+            <template #default="{ row }">
+              <span v-if="row.duration_ms">{{ (row.duration_ms / 1000).toFixed(1) }}s</span>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('testrun.started')" width="160">
             <template #default="{ row }">{{ formatTime(row.started_at) }}</template>
           </el-table-column>
-          <el-table-column prop="finished_at" :label="$t('testrun.finished')" width="160">
-            <template #default="{ row }">{{ formatTime(row.finished_at) }}</template>
-          </el-table-column>
-          <el-table-column :label="$t('common.actions')" width="110" fixed="right">
+          <el-table-column :label="$t('common.actions')" width="100" fixed="right">
             <template #default="{ row }">
-              <el-button size="small" link type="primary" @click="openOutput(row)">{{ $t('testrun.output') }}</el-button>
+              <el-button size="small" link type="primary" @click.stop="openDrawer(row)">{{ $t('testrun.output') }}</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -84,32 +81,25 @@
       </el-card>
     </div>
 
-    <el-dialog v-model="outputVisible" :title="outputTitleText" width="820px">
-      <div v-if="snapshot" class="snapshot-block">
-        <div class="snapshot-block__label">{{ $t('testrun.snapshotLabel') }}</div>
-        <div class="snapshot-block__cmd mono">{{ snapshot.command }}</div>
-        <div class="snapshot-block__meta">{{ snapshot.name }} · {{ $t('testrun.snapshotType') }} {{ snapshot.type }} · {{ $t('testrun.snapshotTimeout') }} {{ snapshot.timeout }}s</div>
-      </div>
-      <div class="log-filter-bar">
-        <el-input v-model="outputFilter" clearable size="small" :placeholder="$t('testrun.filterOutputPlaceholder')" />
-      </div>
-      <div class="log-content-dialog" v-html="outputHtml"></div>
-    </el-dialog>
+    <ExecutionDrawer :run-id="activeRunId" :project-id="currentProjectId" @closed="onDrawerClosed" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onUnmounted } from 'vue';
+import { ref, reactive, watch, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { getTestRunList } from '@/api/testrun';
 import { useProjectStore } from '@/composition/projectStore';
+import ExecutionDrawer from '@/components/execution/Drawer.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
+const route = useRoute();
 
-const statuses = ['running', 'queued', 'passed', 'failed', 'skipped', 'error'];
+const statuses = ['running', 'queued', 'retrying', 'passed', 'failed', 'skipped', 'error'];
 const filters = reactive({ status: '', kind: '' });
 
 const dataStore = compositionTableData({
@@ -133,7 +123,7 @@ watch(currentProjectId, (id) => {
 let pollTimer = null;
 const stopPoll = () => { if (pollTimer) { clearInterval(pollTimer); pollTimer = null; } };
 const ensurePoll = () => {
-  const hasRunning = dataStore.data.some((r) => r.status === 'running' || r.status === 'queued');
+  const hasRunning = dataStore.data.some((r) => ['running', 'queued', 'retrying'].includes(r.status));
   if (hasRunning && !pollTimer) {
     pollTimer = setInterval(() => dataStore.refresh({ state: 1 }), 3000);
   } else if (!hasRunning) {
@@ -141,53 +131,20 @@ const ensurePoll = () => {
   }
 };
 watch(() => dataStore.data, ensurePoll, { deep: false });
-onUnmounted(stopPoll);
+onMounted(() => { stopPoll(); ensurePoll(); });
 
-const outputVisible = ref(false);
-const output = ref('');
-const outputFilter = ref('');
-const activeKind = ref('script');
+// 执行抽屉：行点击或深链 /test-runs?run=<id> 打开
+const activeRunId = ref('');
+const openDrawer = (row) => { activeRunId.value = row.id; };
+const onDrawerClosed = () => { activeRunId.value = ''; };
 
-const outputTitleText = computed(() => (activeKind.value === 'manual' ? t('bug.verify.title') : t('testrun.outputTitle')));
-
-// 脚本快照：本次执行所基于的脚本定义（可追溯「这次跑的是哪份脚本」）
-const snapshot = computed(() => {
-  if (activeKind.value !== 'script') return null;
-  try { return JSON.parse(output.value?.match(/^\[script-snapshot\]\s*(\{[\s\S]*\})$/)?.[1] || '{}') || null; }
-  catch { return null; }
-});
-
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[c]));
-
-// 输出里的 URL 转成可点击链接（dev server 地址等），其余按纯文本展示
-const outputHtml = computed(() => {
-  const kw = outputFilter.value.trim().toLowerCase();
-  let text = output.value || '';
-  if (snapshot.value) text = text.replace(/^\[script-snapshot\]\s*\{[\s\S]*\}\n?/, '');
-  if (!text) return '<span class="muted">-</span>';
-  const lines = kw ? text.split('\n').filter((l) => {
-    const low = l.toLowerCase();
-    return kw.split(/\s+/).filter(Boolean).every((term) => low.includes(term));
-  }) : text.split('\n');
-  const urlRe = /https?:\/\/[^\s<>"')]+/gi;
-  return lines.map((line) => {
-    let html = escapeHtml(line);
-    html = html.replace(urlRe, (u) => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
-    return html || '&nbsp;';
-  }).join('\n');
-});
-
-const openOutput = (row) => {
-  output.value = row.output || '';
-  activeKind.value = row.kind || 'script';
-  outputFilter.value = '';
-  outputVisible.value = true;
-};
+// 本页被 keep-alive 缓存，onMounted 只执行一次；深链 ?run= 必须监听 query 才能每次都打开
+watch(() => route.query.run, (run) => {
+  if (run) activeRunId.value = String(run);
+}, { immediate: true });
 
 const runStatusType = (s) => ({
-  running: 'warning', queued: 'info', passed: 'success', failed: 'danger', skipped: 'info', error: 'danger',
+  running: 'warning', queued: 'info', retrying: 'warning', passed: 'success', failed: 'danger', skipped: 'info', error: 'danger',
 }[s] || 'info');
 const formatTime = (iso) => {
   if (!iso) return '-';
@@ -205,15 +162,7 @@ const formatTime = (iso) => {
 .filter-bar__select { width: 170px; }
 .sub-id { font-size: 11px; color: var(--text-tertiary); margin-left: 6px; }
 .muted { color: var(--text-tertiary); }
-.log-filter-bar { margin-bottom: 8px; }
-.snapshot-block { margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); }
-.snapshot-block__label { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
-.snapshot-block__cmd { font-size: 12px; color: var(--text-primary); word-break: break-all; line-height: 1.6; }
-.snapshot-block__meta { font-size: 11px; color: var(--text-tertiary); margin-top: 4px; }
-.log-content-dialog {
-  max-height: 60vh; overflow: auto; white-space: pre-wrap; word-break: break-all;
-  font-size: 12px; line-height: 1.6; color: var(--text-primary);
-}
-.log-content-dialog a { color: var(--el-color-primary); text-decoration: none; }
-.log-content-dialog a:hover { text-decoration: underline; }
+.status-closed { color: var(--el-color-success); }
+.status-open { color: var(--el-color-danger); }
+:deep(.el-table__row) { cursor: pointer; }
 </style>

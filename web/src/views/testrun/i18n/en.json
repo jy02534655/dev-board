@@ -17,13 +17,45 @@
       "passed": "Passed",
       "failed": "Failed",
       "skipped": "Skipped",
-      "error": "Error"
+      "error": "Error",
+      "retrying": "Retrying"
+    },
+    "trigger": {
+      "manual": "manual",
+      "ui": "ui",
+      "ai": "ai",
+      "schedule": "schedule",
+      "webhook": "webhook",
+      "replay": "replay"
     },
     "exitCode": "Exit Code",
+    "statusLabel": "Status",
     "started": "Started",
     "finished": "Finished",
     "output": "Output",
     "outputTitle": "Execution Output",
-    "filterOutputPlaceholder": "Filter output lines by keywords (space separated)"
+    "filterOutputPlaceholder": "Filter output lines by keywords (space separated)",
+    "snapshotLabel": "Script snapshot (the script definition this run is based on)",
+    "snapshotType": "Type",
+    "snapshotTimeout": "Timeout",
+    "duration": "Duration",
+    "attempt": "Attempt",
+    "truncated": "truncated",
+    "copySummary": "Copy summary",
+    "copied": "Summary copied",
+    "copyManual": "Please copy manually",
+    "compareBtn": "Compare with prev",
+    "compareResult": "Compare result",
+    "compare": {
+      "base": "Base",
+      "target": "Target",
+      "durationDelta": "Duration delta",
+      "exitChanged": "Exit changed",
+      "envDiff": "Env diff",
+      "firstDivergence": "First divergence"
+    },
+    "replay": "Replay",
+    "replayStarted": "Replay queued",
+    "fullLog": "Full log"
   }
 }

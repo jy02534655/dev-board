@@ -169,7 +169,8 @@ def expand_ids(text: str, limit: int = 120) -> list[str]:
         if rm:
             p1, n1s, p2, n2s = rm.groups()
             n1, n2 = int(n1s), int(n2s)
-            prefix = p1 if p1 == p2 else ""
+            # 省略右侧前缀的区间（BAL1-5）沿用左侧前缀；显式不同前缀（A1-B3）才视为歧义
+            prefix = p1 if (p2 is None or p1 == p2) else ""
             if p2 and p1 != p2:
                 continue
             if 0 < n2 - n1 <= 60 and prefix:
@@ -182,6 +183,25 @@ def expand_ids(text: str, limit: int = 120) -> list[str]:
         if len(out) >= limit:
             break
     return list(dict.fromkeys(out))
+
+
+def resolve_acceptance_ids(raw: str, acc_key_by_id: dict, limit: int = 120) -> list[str]:
+    """把需求台账「验收编号」列解析成 acceptance 表 key。
+
+    先按已知编号做整词匹配（支持 A22、ELEM-1、A-CL-01 这类带连字符的编号），
+    再用 expand_ids 兜住 A22–A24 这种区间写法；只保留库中真实存在的编号。
+    """
+    text = raw or ""
+    out: list[str] = []
+    for aid in sorted(acc_key_by_id, key=len, reverse=True):
+        if re.search(rf"(?<![A-Za-z0-9-]){re.escape(aid)}(?![A-Za-z0-9-])", text):
+            key = acc_key_by_id[aid]
+            if key not in out:
+                out.append(key)
+    for aid in expand_ids(text):
+        if aid in acc_key_by_id and acc_key_by_id[aid] not in out:
+            out.append(acc_key_by_id[aid])
+    return out[:limit]
 
 
 def find_known_ids(text: str, known: list[str]) -> list[str]:
@@ -298,8 +318,7 @@ def build_requirements(text: str, known_plans: list[str], known_bugs: list[str],
             if not rid:
                 continue
             acc_raw = cell_of(h, r, "验收编号")
-            acc_ids = expand_ids(acc_raw) if acc_raw else []
-            acc_ids = [acc_key_by_id[a] for a in acc_ids if a in acc_key_by_id]
+            acc_ids = resolve_acceptance_ids(acc_raw, acc_key_by_id) if acc_raw else []
             related = cell_of(h, r, "关联 bug/计划", "影响条目", "影响面")
             basis = cell_of(h, r, "依据文档", "冲突/缺口", "事实")
             if kind == "requirement":
@@ -372,6 +391,8 @@ def main():
     prev_docs: dict[str, str] = {}
     prev_crids: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
     prev_created: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
+    # 这三列只存在库里、不来自 Markdown（人工归档 / 核验 / AI 意见），重建表时要原样带回来
+    prev_req_state: dict[str, dict] = {}
     for tbl, pk in (("doc", "id"), ("acceptance", "key"), ("requirement", "key")):
         tcols = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
         if tcols:
@@ -379,6 +400,11 @@ def main():
             prev_created[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, created_at FROM {tbl}").fetchall()}
             if tbl == "doc":
                 prev_docs = {r[0]: (r[1] or "") for r in conn.execute("SELECT path, category FROM doc").fetchall()}
+            if tbl == "requirement" and all(c in tcols for c in ("archived", "verified_at", "ai_opinion")):
+                prev_req_state = {
+                    r[0]: {"archived": r[1], "verified_at": r[2], "ai_opinion": r[3]}
+                    for r in conn.execute("SELECT key, archived, verified_at, ai_opinion FROM requirement").fetchall()
+                }
 
     # 确保非资料表存在后，在一个事务里原子重建三张派生表（读方在 WAL 下不会看到半重建状态）
     conn.executescript(PROJECT_SCHEMA)
@@ -388,7 +414,7 @@ def main():
             conn.execute(f"DROP TABLE IF EXISTS {tbl}")
         for stmt in SCHEMA_STATEMENTS:
             conn.execute(stmt)
-        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created)
+        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created, prev_req_state)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -399,7 +425,8 @@ def main():
     conn.close()
 
 
-def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict):
+def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict, prev_req_state=None):
+    prev_req_state = prev_req_state or {}
     project_id = arg_project_id
     if not project_id:
         row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
@@ -465,12 +492,14 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
     if req_file.exists():
         req_mtime = datetime.fromtimestamp(req_file.stat().st_mtime, tz=timezone.utc).isoformat()
     for r in req_rows:
+        kept = prev_req_state.get(r["key"]) or {}
         conn.execute(
-            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, archived, verified_at, ai_opinion, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
              r["acceptance_raw"], json.dumps(r["acceptance_ids"], ensure_ascii=False), r["related"],
              json.dumps(r["plan_ids"], ensure_ascii=False), json.dumps(r["bug_ids"], ensure_ascii=False),
              json.dumps(r["extra"], ensure_ascii=False),
+             kept.get("archived", 0), kept.get("verified_at"), kept.get("ai_opinion", ""),
              prev_created["requirement"].get(r["key"]) or now, req_mtime,
              prev_crids["requirement"].get(r["key"])))
 

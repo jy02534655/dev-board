@@ -1,7 +1,7 @@
 // routes/project.js — 项目登记（注册库）；项目业务数据在各项目目录 .dev-board/ 下
 import { Router } from 'express';
 import * as m from '../core/managers.js';
-import { initProjectConstraints } from '../core/constraints.js';
+import { initProjectConstraints, syncConstraintsToRegisteredProjects } from '../core/constraints.js';
 
 const router = Router();
 
@@ -34,6 +34,16 @@ router.post('/:id/init-constraints', (req, res) => {
   const project = m.getProject(req.params.id);
   if (project.errors) return res.status(404).json({ success: false, errors: project.errors });
   const r = initProjectConstraints(project.data.path);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// 把最新通用约束同步到已登记项目（不传 project_ids 则同步全部适用项目；dry_run 只预览）
+router.post('/sync-constraints', (req, res) => {
+  const r = syncConstraintsToRegisteredProjects({
+    projectIds: req.body?.project_ids,
+    dryRun: req.body?.dry_run === true,
+  });
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

@@ -13,7 +13,7 @@ import templateRoutes from './routes/template.js';
 import aiRoutes from './routes/ai.js';
 import approvalRoutes from './routes/approval.js';
 import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } from './routes/library.js';
-import { reconcileRunningRuns, getRunStats } from './core/managers.js';
+import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 
 const app = express();
 const PORT = process.env.PORT || 5180;
@@ -24,28 +24,60 @@ const TOKEN = process.env.DEVBOARD_TOKEN || '';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1']);
 const isLoopback = (host) => LOOPBACK_HOSTS.has(String(host || '').toLowerCase());
 if (!isLoopback(HOST) && !TOKEN) {
-  console.error('[dev-board] 拒绝启动：HOST 非本机地址时必须设置 DEVBOARD_TOKEN 环境变量（写操作需要 Bearer 鉴权）。');
+  console.error('[dev-board] 拒绝启动：HOST 非本机地址时必须设置 DEVBOARD_TOKEN 环境变量（读写均需令牌鉴权）。');
   process.exit(1);
 }
 
 app.use(express.json({ limit: '10mb' }));
 
-// 写操作鉴权：仅当配置了 DEVBOARD_TOKEN 时启用；本机默认不设令牌，对现有使用零影响
+// S0 安全前置：Host 白名单。默认仅本机使用，非回环 Host 头且无 DEVBOARD_TOKEN 时直接 403，
+// 防止 DNS 重绑定 / 伪造 Host 头绕过本机边界（回环允许带端口）。
+app.use('/api', (req, res, next) => {
+  const host = String(req.get('host') || '').split(':')[0].toLowerCase();
+  if (host && !LOOPBACK_HOSTS.has(host) && !TOKEN) {
+    return res.status(403).json({ success: false, message: '非本机 Host 头被拒绝：本服务仅允许本机访问' });
+  }
+  next();
+});
+
+// 统一鉴权：仅当配置了 DEVBOARD_TOKEN 时启用；本机默认不设令牌，对现有使用零影响
+// 读写接口全部保护（仅 /api/health 公开供探活）；支持 Bearer、?token=（供 EventSource/图片/新窗口日志）与 HttpOnly Cookie
 if (TOKEN) {
   const tokenBuf = Buffer.from(TOKEN);
+  const COOKIE_NAME = 'devboard_token';
+  const equalToken = (s) => {
+    if (!s) return false;
+    const got = Buffer.from(s);
+    return got.length === tokenBuf.length && crypto.timingSafeEqual(got, tokenBuf);
+  };
+  const parseCookie = (header, name) => {
+    for (const part of String(header || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0 && part.slice(0, i).trim() === name) {
+        try { return decodeURIComponent(part.slice(i + 1).trim()); } catch { return ''; }
+      }
+    }
+    return '';
+  };
   app.use('/api', (req, res, next) => {
-    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+    if (req.method === 'OPTIONS') return next();
+    if (req.method === 'GET' && req.path === '/health') return next();
     const header = String(req.get('authorization') || '');
     const match = /^Bearer\s+(.+)$/i.exec(header);
-    const got = match ? Buffer.from(match[1].trim()) : null;
-    if (!got || got.length !== tokenBuf.length || !crypto.timingSafeEqual(got, tokenBuf)) {
-      return res.status(401).json({ success: false, message: '写操作需要有效的 Bearer 令牌' });
+    const headerToken = match ? match[1].trim() : '';
+    const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+    const cookieToken = parseCookie(req.get('cookie'), COOKIE_NAME);
+    const ok = equalToken(headerToken) || equalToken(queryToken) || equalToken(cookieToken);
+    if (!ok) return res.status(401).json({ success: false, message: '需要有效的访问令牌（Authorization: Bearer <token>）' });
+    // 用 Header / 查询参数完成校验后下发 HttpOnly Cookie，供 <img>/EventSource/新窗口日志复用
+    if (headerToken || queryToken) {
+      res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(TOKEN)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`);
     }
     next();
   });
 }
 
-app.get('/api/health', (_req, res) => res.json({ success: true, data: { status: 'ok', ...getRunStats() } }));
+app.get('/api/health', (_req, res) => res.json({ success: true, data: { status: 'ok', ...getRunStats(), notify_failures: getNotifyFailureCount() } }));
 app.use('/api/projects', projectRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/bugs', bugRoutes);
@@ -87,6 +119,7 @@ app.use((err, _req, res, _next) => {
 });
 
 reconcileRunningRuns();
+startScheduleTick();
 
 app.listen(PORT, HOST, () => {
   console.log(`dev-board server listening on http://${HOST}:${PORT}`);

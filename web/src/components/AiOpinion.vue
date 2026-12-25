@@ -1,6 +1,10 @@
 <!-- AiOpinion.vue — AI 意见：针对具体记录生成评审意见（Markdown），可保存到记录、可复制 -->
 <template>
-  <el-dialog v-model="isShow" :title="$t('ai.opinionTitle', { entity: entityLabel })" width="720px" @close="onClose">
+  <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('ai.opinionTitle', { entity: entityLabel })" @close="onClose">
+    <div v-if="!configured" class="ai-empty">
+      {{ $t('ai.notConfigured') }}
+    </div>
+    <template v-else>
     <div class="ai-hint">{{ $t('ai.opinionHint') }}</div>
     <el-input
       v-model="instruction"
@@ -12,7 +16,7 @@
       <el-button type="primary" :loading="loading" @click="run">
         <el-icon><MagicStick /></el-icon>{{ $t('ai.generate') }}
       </el-button>
-      <el-button v-if="result" :loading="saving" type="success" @click="save">{{ $t('ai.saveToRecord') }}</el-button>
+      <el-button v-if="result && entity !== 'plan'" :loading="saving" type="success" @click="save">{{ $t('ai.saveToRecord') }}</el-button>
     </div>
     <div v-if="result" class="ai-result">
       <div class="ai-result__label">
@@ -24,6 +28,7 @@
         <el-button size="small" @click="copy">{{ $t('ai.copy') }}</el-button>
       </div>
     </div>
+    </template>
     <template #footer>
       <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
     </template>
@@ -38,6 +43,7 @@ import { MagicStick } from '@element-plus/icons-vue';
 import { getAiOpinion } from '@/api/ai';
 import { saveBugAiOpinion } from '@/api/bug';
 import { saveRequirementAiOpinion } from '@/api/library';
+import { ajaxBack } from '@/utils/request';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -56,6 +62,11 @@ const loading = ref(false);
 const saving = ref(false);
 const result = ref('');
 const saved = ref(false);
+const configured = ref(false);
+
+const checkStatus = async () => {
+  try { configured.value = !!(await ajaxBack('/ai/status'))?.configured; } catch { configured.value = false; }
+};
 
 const run = async () => {
   loading.value = true;
@@ -87,13 +98,14 @@ const copy = async () => {
   catch { ElMessage.warning(t('ai.copyManual')); }
 };
 
-const show = () => { instruction.value = ''; result.value = ''; saved.value = false; showDialog(); };
+const show = () => { instruction.value = ''; result.value = ''; saved.value = false; showDialog(); checkStatus(); };
 const onClose = () => { instruction.value = ''; result.value = ''; saved.value = false };
 
 defineExpose({ show, hideDialog });
 </script>
 
 <style scoped>
+.ai-empty { font-size: 13px; color: var(--text-secondary); padding: 20px 0; }
 .ai-hint { font-size: 12px; color: var(--text-tertiary); margin-bottom: 10px; line-height: 1.6; }
 .ai-actions { margin-top: 12px; display: flex; gap: 8px; }
 .ai-result { margin-top: 14px; }

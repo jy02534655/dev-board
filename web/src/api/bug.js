@@ -38,14 +38,14 @@ export function removeBug(id, projectId) {
   return ajaxDeleteBack(`/bugs/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
 }
 
+/** 归档 / 取消归档 */
+export function setBugArchived(id, archived, projectId) {
+  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/archive`, { archived: !!archived, project_id: projectId });
+}
+
 /** 人工验证（记录 test_run 并更新 Bug 状态） */
 export function verifyBug(id, data) {
   return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/verify`, data);
-}
-
-/** 归档 / 取消归档 */
-export function setBugArchived(id, archived, projectId) {
-  return ajaxPostBack(`/bugs/${encodeURIComponent(id)}/archive`, { archived, project_id: projectId });
 }
 
 /** 人工核验标记 */

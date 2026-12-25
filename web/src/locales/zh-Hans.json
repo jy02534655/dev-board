@@ -33,7 +33,10 @@
     "copyId": "复制编号",
     "copyPath": "复制路径",
     "copied": "已复制",
-    "copyFailed": "复制失败，请手动选择"
+    "copyFailed": "复制失败，请手动选择",
+    "token": "访问令牌",
+    "tokenTitle": "访问令牌",
+    "tokenPrompt": "请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。"
   },
   "ai": {
     "title": "AI 辅助录入",

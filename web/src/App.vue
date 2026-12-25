@@ -30,6 +30,7 @@
           <el-select v-model="theme" size="small" style="width:110px" @change="applyTheme">
             <el-option v-for="t in themeOptions" :key="t.value" :label="t.label" :value="t.value" />
           </el-select>
+          <el-button size="small" :icon="Key" text :title="$t('common.tokenTitle')" @click="configToken">{{ $t('common.token') }}</el-button>
         </div>
       </header>
 
@@ -67,12 +68,14 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
+import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key } from '@element-plus/icons-vue';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
 import { useProjectStore } from '@/composition/projectStore';
+import { getAuthToken, setAuthToken } from '@/utils/request';
 
 const route = useRoute();
 const { locale } = useI18n({ useScope: 'global' });
@@ -95,6 +98,32 @@ const themeOptions = [
 
 const theme = ref('light');
 
+// 访问令牌配置：仅当服务端设置了 DEVBOARD_TOKEN 时需要填写（保存在本机 localStorage）
+const configToken = async () => {
+  try {
+    const { value } = await ElMessageBox.prompt(
+      tGlobal('common.tokenPrompt'),
+      tGlobal('common.tokenTitle'),
+      { inputValue: getAuthToken(), inputPlaceholder: 'DEVBOARD_TOKEN', confirmButtonText: tGlobal('common.confirm'), cancelButtonText: tGlobal('common.cancel') },
+    );
+    setAuthToken(String(value || '').trim());
+    location.reload();
+  } catch { /* 取消 */ }
+};
+const tGlobal = (key) => locale.value === 'en' ? ({
+  'common.token': 'Access token',
+  'common.tokenTitle': 'Access token',
+  'common.tokenPrompt': 'Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser.',
+  'common.confirm': 'OK',
+  'common.cancel': 'Cancel',
+}[key] || key) : ({
+  'common.token': '访问令牌',
+  'common.tokenTitle': '访问令牌',
+  'common.tokenPrompt': '请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。',
+  'common.confirm': '确定',
+  'common.cancel': '取消',
+}[key] || key);
+
 const applyTheme = (val) => {
   const html = document.documentElement;
   html.setAttribute('data-theme', val);
@@ -105,6 +134,7 @@ const applyTheme = (val) => {
 
 const navItems = [
   { route: 'projects', icon: Folder, i18nKey: 'nav.projects' },
+  { route: 'requirements', icon: Tickets, i18nKey: 'nav.requirements' },
   { route: 'plans', icon: Collection, i18nKey: 'nav.plans' },
   { route: 'bugs', icon: Warning, i18nKey: 'nav.bugs' },
   { route: 'scripts', icon: Cpu, i18nKey: 'nav.scripts' },
@@ -130,6 +160,8 @@ onMounted(async () => {
   theme.value = saved;
   applyTheme(saved);
   await loadProjects();
+  // 首次使用令牌模式时，用令牌换取 HttpOnly Cookie（供图片/EventSource/日志新窗口复用）
+  if (getAuthToken()) { try { await fetch('/api/projects', { headers: { Authorization: `Bearer ${getAuthToken()}` } }); } catch { /* ignore */ } }
 });
 </script>
 

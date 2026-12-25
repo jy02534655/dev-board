@@ -17,8 +17,10 @@ const PROJ = path.join(TMP, 'proj');
 mkdirSync(PROJ, { recursive: true });
 let projId = null;
 const cleanup = async () => {
-  // 不 DELETE 项目：避免主服务关闭该项目数据库连接后 settle 回调崩溃
-  // 临时项目记录留在注册库但 path 在 tmpdir，目录删除后 stale 记录无害
+  // 先从注册表删除临时项目，避免每次冒烟在项目管理页留下一条 mcp-smoke 残留
+  if (projId) {
+    try { await fetch(`${BASE}/projects/${encodeURIComponent(projId)}`, { method: 'DELETE' }); } catch { /* */ }
+  }
   try { rmSync(TMP, { recursive: true, force: true }); } catch { /* */ }
 };
 

@@ -177,6 +177,9 @@ CREATE TABLE IF NOT EXISTS requirement (
   plan_ids       TEXT NOT NULL DEFAULT '[]',
   bug_ids        TEXT NOT NULL DEFAULT '[]',
   extra          TEXT NOT NULL DEFAULT '{}',
+  archived       INTEGER NOT NULL DEFAULT 0,
+  verified_at    TEXT,
+  ai_opinion     TEXT NOT NULL DEFAULT '',
   created_at     TEXT NOT NULL,
   updated_at     TEXT,
   client_request_id TEXT

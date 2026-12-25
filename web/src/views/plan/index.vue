@@ -58,6 +58,7 @@
               <span class="plan-card__id mono">{{ row.id }}</span>
               <div class="plan-card__badges">
                 <el-tag v-if="row.priority" size="small" :type="priorityType(row.priority)" effect="dark">{{ row.priority }}</el-tag>
+                <el-tag size="small" :type="planStatusType(row.status)" effect="plain">{{ $t('plan.status.' + row.status) }}</el-tag>
                 <el-tag v-if="row.category" size="small" type="info" effect="plain">{{ row.category }}</el-tag>
                 <el-tag v-if="row.requirement_count" size="small" type="success" effect="plain">
                   {{ $t('plan.card.fromRequirement') }} {{ row.requirement_count }}
@@ -106,7 +107,9 @@
                 <span v-if="row.created_at">{{ $t('plan.created') }} {{ formatDateTime(row.created_at) }}</span>
                 <span v-if="row.updated_at && row.updated_at !== row.created_at"> · {{ $t('plan.updated') }} {{ formatDateTime(row.updated_at) }}</span>
               </div>
-              <el-tag size="small" :type="planStatusType(row.status)" effect="plain">{{ $t('plan.status.' + row.status) }}</el-tag>
+              <el-tag v-if="(row.closure_gaps || []).includes('last_run_failed')" size="small" type="danger" effect="dark">
+                {{ $t('plan.gap.last_run_failed') }}
+              </el-tag>
               <div class="plan-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
@@ -385,9 +388,9 @@ const formatDateTime = (iso) => {
   padding: 14px 16px; margin-bottom: 14px;
   background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
 }
-.filter-bar__search { width: 340px; }
-.filter-bar__select { width: 170px; }
-.filter-bar__select--sm { width: 140px; }
+.filter-bar__search { width: 360px; }
+.filter-bar__select { width: 190px; }
+.filter-bar__select--sm { width: 150px; }
 .plan-card { transition: box-shadow 0.15s, border-color 0.15s; }
 .plan-card:hover { box-shadow: var(--shadow-md); }
 .plan-card--highlight { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-light, rgba(64, 158, 255, 0.25)); }
@@ -401,6 +404,6 @@ const formatDateTime = (iso) => {
 .plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .plan-card__meta span { display: flex; align-items: center; gap: 4px; }
 .plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.plan-card__time { font-size: 11px; color: var(--text-tertiary); }
+.plan-card__time { font-size: 12px; color: var(--text-tertiary); }
 .plan-card__actions { display: flex; gap: 4px; }
 </style>

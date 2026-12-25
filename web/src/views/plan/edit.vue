@@ -37,6 +37,16 @@
           </el-form-item>
         </el-col>
       </el-row>
+      <el-form-item
+        :label="$t('plan.fields.requirements')"
+        prop="requirement_ids"
+        :rules="[{ required: true, type: 'array', min: 1, message: $t('plan.fields.requirementsRequired'), trigger: 'change' }]"
+      >
+        <el-select v-model="form.requirement_ids" multiple filterable style="width:100%" :placeholder="$t('plan.fields.requirementsPlaceholder')">
+          <el-option v-for="r in requirements" :key="r.id" :label="`${r.id} · ${r.title}`" :value="r.id" />
+        </el-select>
+        <div class="field-hint">{{ $t('plan.fields.requirementsHint') }}</div>
+      </el-form-item>
       <el-form-item :label="$t('plan.fields.summary')">
         <el-input v-model="form.summary" type="textarea" :rows="2" :placeholder="$t('plan.fields.summaryPlaceholder')" />
       </el-form-item>
@@ -72,6 +82,8 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { Plus, Delete } from '@element-plus/icons-vue';
 import { ajaxPostBack, ajaxPutBack } from '@/utils/request';
+import { getRequirementList } from '@/api/requirement';
+import { setPlanRequirements } from '@/api/plan';
 import { compositionDialogForm } from '@/composition/dialog/Form';
 import { useProjectStore } from '@/composition/projectStore';
 
@@ -94,6 +106,7 @@ const emptyForm = () => ({
   category: '',
   priority: '',
   status: 'planning',
+  requirement_ids: [],
   summary: '',
   acceptance: '',
   fields: [],
@@ -101,6 +114,17 @@ const emptyForm = () => ({
 
 const form = ref(emptyForm());
 const saving = ref(false);
+const requirements = ref([]);
+const originalRequirementIds = ref([]);
+const pendingRequirement = ref('');
+
+const loadRequirements = async (pid) => {
+  if (!pid) { requirements.value = []; return; }
+  try {
+    const res = await getRequirementList({ project_id: pid, kind: 'requirement' });
+    requirements.value = (res?.data || []).map((r) => ({ id: r.id, title: r.title }));
+  } catch { requirements.value = []; }
+};
 
 const {
   isEdit, isShow, showDialog, hideDialog, showDialogByData,
@@ -108,9 +132,11 @@ const {
 } = compositionDialogForm({
   addFun: async (data) => { await ajaxPostBack('/plans', data); },
   editFun: async (data) => { await ajaxPutBack(`/plans/${data.id}`, data); },
-  initfun: async ({ data }) => {
+  initfun: ({ data }) => {
+    // 先同步填表，再异步拉需求选项：避免等待网络期间被别的调用清掉预选需求
     if (data) {
       const cfg = parseConfig(data.config);
+      const reqIds = Array.isArray(data.requirement_ids) ? [...data.requirement_ids] : [];
       form.value = {
         id: data.id,
         project_id: data.project_id,
@@ -118,13 +144,19 @@ const {
         category: data.category || '',
         priority: data.priority || '',
         status: data.status || 'planning',
+        requirement_ids: reqIds,
         summary: cfg.summary || '',
         acceptance: cfg.acceptance || '',
         fields: (cfg.fields || []).map((f) => ({ ...f })),
       };
+      originalRequirementIds.value = reqIds;
     } else {
       form.value = emptyForm();
+      if (pendingRequirement.value) form.value.requirement_ids = [pendingRequirement.value];
+      originalRequirementIds.value = [];
+      pendingRequirement.value = '';
     }
+    loadRequirements(data ? data.project_id : (currentProjectId.value || projects.value[0]?.id));
   },
 });
 
@@ -141,6 +173,7 @@ const onSubmit = async () => {
       category: form.value.category,
       priority: form.value.priority,
       status: form.value.status,
+      requirement_ids: form.value.requirement_ids,
       // 只提交这几个 config 字段，后端会与已有 config 浅合并（checklist/test_cases/linked_bugs 不丢）
       config: {
         summary: form.value.summary,
@@ -150,13 +183,23 @@ const onSubmit = async () => {
     };
     if (!payload.id) delete payload.id;
     await submitDialogForm(payload);
+    if (payload.id) {
+      // 编辑时需求关联走独立接口：服务端写回需求台账（plan 表不存 requirement_ids）
+      const changed = JSON.stringify([...payload.requirement_ids].sort()) !== JSON.stringify([...originalRequirementIds.value].sort());
+      if (changed) await setPlanRequirements(payload.id, payload.requirement_ids, payload.project_id);
+    }
     ElMessage.success(t('message.saveSuccess'));
   } finally {
     saving.value = false;
   }
 };
 
-defineExpose({ showDialog, hideDialog, showDialogByData });
+const showAddWithRequirement = (reqId) => {
+  pendingRequirement.value = reqId || '';
+  showDialogByData(false, null);
+};
+
+defineExpose({ showDialog, hideDialog, showDialogByData, showAddWithRequirement });
 </script>
 
 <style scoped>

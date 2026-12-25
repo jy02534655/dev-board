@@ -7,8 +7,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import * as m from '../core/managers.js';
 import * as lw from '../core/libraryWrite.js';
+import { linkPlanRequirements, cleanupStaleLinks } from '../core/closure.js';
 import { getTemplate } from '../core/schemas.js';
-import { initProjectConstraints } from '../core/constraints.js';
+import { initProjectConstraints, syncConstraintsToRegisteredProjects } from '../core/constraints.js';
 
 const server = new McpServer({
   name: 'dev-board',
@@ -68,7 +69,7 @@ server.tool(
 );
 server.tool(
   'init_project_constraints',
-  '为已注册项目补写通用硬约束到 AGENTS.md + 创建需求台账/验收清单骨架（已存在则跳过）。在项目 AGENTS.md 缺约束章节或 docs 缺骨架时使用。',
+  '为已注册项目补写/更新通用硬约束托管块到 AGENTS.md（按版本更新，不覆盖块外内容）+ 创建需求台账/验收清单骨架。在项目 AGENTS.md 缺约束章节或版本过期时使用。',
   {
     project_id: z.string().min(1).describe('项目 id（先调 list_projects 获取）'),
   },
@@ -77,6 +78,19 @@ server.tool(
     if (project.errors) return fail('项目不存在', project.errors);
     const r = initProjectConstraints(project.data.path);
     if (r.errors) return fail('约束初始化失败', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'sync_project_constraints',
+  '把 dev-board 最新通用约束托管块同步到已登记项目的 AGENTS.md（版本变化时原地更新，保留块外自定义内容）。规则变更后必须评估并调用。传 project_ids 可只同步指定项目；dry_run=true 只预览不写入。',
+  {
+    project_ids: z.array(z.string()).optional().describe('只同步这些项目 id；省略则同步全部适用已登记项目（跳过 dev-board 自身与临时测试项目）'),
+    dry_run: z.boolean().optional().describe('只预览将执行的动作，不写入文件'),
+  },
+  async (args) => {
+    const r = syncConstraintsToRegisteredProjects({ projectIds: args.project_ids || null, dryRun: args.dry_run === true });
+    if (r.errors) return fail('约束同步失败', r.errors);
     return ok(r.data);
   },
 );
@@ -177,13 +191,14 @@ server.tool(
 // ─── 计划 ───
 server.tool(
   'list_plans',
-  '查询计划列表。可按 project_id / category(分类) / status / priority 过滤，q 为多关键词模糊搜索。',
+  '查询计划列表。可按 project_id / category(分类) / status / priority 过滤，q 为多关键词模糊搜索；gap 可筛闭环缺口（no_requirement / no_test_case / no_test_record / no_pass，逗号分隔）。',
   {
     ...projectFilter,
     q: z.string().optional(),
     category: z.string().optional().describe('分类（如 01-世界地图与NPC）'),
     status: z.string().optional().describe('planning / in_progress / done / archived'),
     priority: z.string().optional().describe('P0 / P1 / P2 / P3'),
+    gap: z.string().optional().describe('闭环缺口：no_requirement / no_test_case / no_test_record / no_pass'),
     ...pageParams,
   },
   async (args) => listResult(m.listPlans({
@@ -192,6 +207,7 @@ server.tool(
     category: args.category,
     status: args.status,
     priority: args.priority,
+    gap: args.gap,
     page: args.page,
     limit: args.limit,
   })),
@@ -208,13 +224,14 @@ server.tool(
 );
 server.tool(
   'create_plan',
-  '创建计划。config 为动态配置（summary / acceptance / checklist / test_cases / linked_bugs / fields）。',
+  '创建计划。必须先关联至少 1 条需求（requirement_ids，来自需求台账）；config 为动态配置（summary / acceptance / checklist / test_cases / linked_bugs / fields）。',
   {
     project_id: projectIdSchema,
     title: z.string().max(256),
     category: z.string().max(64).optional(),
     priority: z.string().optional(),
     status: z.string().optional(),
+    requirement_ids: z.array(z.string()).min(1).describe('关联需求编号（至少 1 条；服务端写回需求台账的关联列）'),
     config: z.object({
       summary: z.string().optional(),
       acceptance: z.string().optional(),
@@ -232,7 +249,22 @@ server.tool(
   async (args) => {
     const r = m.createPlan(args);
     if (r.errors) return fail('计划创建被拒绝', r.errors);
-    return ok(r.data);
+    try {
+      const linked = await linkPlanRequirements({
+        planId: r.data.id,
+        requirementIds: args.requirement_ids,
+        projectId: args.project_id,
+      });
+      if (linked.errors) {
+        m.deletePlan(r.data.id, args.project_id);
+        return fail('关联需求写回失败，计划已回滚', linked.errors);
+      }
+    } catch (e) {
+      m.deletePlan(r.data.id, args.project_id);
+      return fail('关联需求写回失败，计划已回滚', [{ field: 'requirement_ids', message: e.message || String(e) }]);
+    }
+    const full = m.getPlan(r.data.id, args.project_id);
+    return ok(full.data || r.data);
   },
 );
 server.tool(
@@ -262,6 +294,22 @@ server.tool(
     return ok(r.data);
   },
 );
+server.tool(
+  'record_plan_verification',
+  '记录计划级人工验证（不跑脚本，写 kind=manual 的测试记录）。完成计划前必须有至少 1 条 passed 记录；failed 也会留痕。',
+  {
+    plan_id: idSchema,
+    project_id: z.string().optional(),
+    result: z.enum(['passed', 'failed']),
+    note: z.string().max(4000).optional().describe('验证说明：验了什么、依据、未覆盖项'),
+    actor: z.string().max(64).optional(),
+  },
+  async (args) => {
+    const r = m.createPlanVerification(args);
+    if (r.errors) return fail('计划验证记录失败', r.errors);
+    return ok(r.data);
+  },
+);
 
 // ─── 脚本 ───
 server.tool(
@@ -287,6 +335,12 @@ server.tool(
     timeout: z.number().int().min(1).max(7200).optional(),
     gate: z.enum(['none', 'confirm']).optional().describe('执行门控：confirm 表示高风险脚本，REST 与 MCP 均需显式 confirm=true 与 confirm_note 复核理由'),
     secret_params: z.array(z.string()).optional().describe('敏感参数名列表，其值在命令行预览与执行输出/历史中遮蔽为 ***'),
+    description: z.string().max(20000).optional(),
+    schedule: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('定时调度：JSON 字符串或对象 { kind: every|daily|cron, ... }；gate=confirm 的脚本不会被调度自动触发'),
+    retry_policy: z.record(z.string(), z.any()).optional().describe('重试策略 { max_attempts, backoff_ms, retry_on }'),
+    notify: z.record(z.string(), z.any()).optional().describe('完成通知 { enabled, url, on, headers }'),
+    params_schema: z.array(z.any()).optional().describe('参数定义数组 [{ name, type, ... }]'),
+    profiles: z.array(z.any()).optional().describe('参数集 [{ name, params, is_default }]'),
     client_request_id: z.string().optional(),
   },
   async (args) => {
@@ -308,10 +362,16 @@ server.tool(
     timeout: z.number().int().min(1).max(7200).optional(),
     gate: z.enum(['none', 'confirm']).optional(),
     secret_params: z.array(z.string()).optional(),
+    description: z.string().max(20000).optional(),
+    schedule: z.union([z.string(), z.record(z.string(), z.any())]).optional(),
+    retry_policy: z.record(z.string(), z.any()).optional(),
+    notify: z.record(z.string(), z.any()).optional(),
+    params_schema: z.array(z.any()).optional(),
+    profiles: z.array(z.any()).optional(),
   },
   async (args) => {
     const payload = {};
-    for (const k of ['name', 'type', 'command', 'params', 'timeout', 'gate', 'secret_params']) {
+    for (const k of ['name', 'type', 'command', 'params', 'timeout', 'gate', 'secret_params', 'description', 'schedule', 'retry_policy', 'notify', 'params_schema', 'profiles']) {
       if (args[k] !== undefined) payload[k] = args[k];
     }
     const r = m.createApproval({
@@ -397,7 +457,8 @@ server.tool(
 server.tool(
   'run_script',
   '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及本次指定 Bug 状态）。可传临时 params（与脚本静态 params 浅合并，值 null 表示移除该参数）覆盖 --plan 等参数，并可指定本次关联 bug_id / plan_id。'
-    + '硬约束：同一脚本已在运行/排队时返回 status=skipped（本次不重复起进程）；同项目有别的脚本在运行则返回 status=queued 并排队，前一个结束后自动开始——被跳过/排队要照实记录，不要绕过 dev-board 手动再起一份。',
+    + '硬约束：同一脚本已在运行/排队时返回 status=skipped（本次不重复起进程）；同项目有别的脚本在运行则返回 status=queued 并排队，前一个结束后自动开始——被跳过/排队要照实记录，不要绕过 dev-board 手动再起一份。'
+    + '可选 profile（名称或 id）：按脚本 profiles 合并参数（profile.params < 运行时 params）。',
   {
     script_id: idSchema,
     params: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
@@ -406,6 +467,7 @@ server.tool(
     plan_id: z.string().nullable().optional().describe('本次运行记录的计划 id；省略则取 Bug 所属计划或首个已关联计划'),
     mode: z.enum(['skip', 'wait']).optional()
       .describe('冲突处理：skip（默认）同一脚本已在运行/排队则跳过；wait 排队等待它结束'),
+    profile: z.string().optional().describe('按名称或 id 选用脚本 profiles 中的参数集（优先级低于运行时 params）'),
     confirm: z.literal(true).optional()
       .describe('显式确认：执行脚本会启动本地子进程，必须传 confirm=true 才会触发，防止无人工介入时误执行'),
     confirm_note: z.string().max(500).optional()
@@ -413,11 +475,16 @@ server.tool(
   },
   async (args) => {
     if (args.confirm !== true) return fail('执行脚本需要显式确认', [{ field: 'confirm', message: '请传 confirm=true 以确认启动本地子进程执行脚本' }]);
+    // S0 全局执行开关：未设置 DEVBOARD_MCP_ALLOW_RUN 时拒绝 MCP 执行（REST 不受限）
+    if (process.env.DEVBOARD_MCP_ALLOW_RUN !== '1' && process.env.DEVBOARD_MCP_ALLOW_RUN !== 'true') {
+      return fail('MCP 执行已禁用', [{ field: 'confirm', message: '未设置 DEVBOARD_MCP_ALLOW_RUN=1，MCP 通道禁止执行脚本（可用 REST 或开启开关）' }]);
+    }
     const opts = {};
     if (args.params !== undefined) opts.params = args.params;
     if (args.bug_id !== undefined) opts.bug_id = args.bug_id;
     if (args.plan_id !== undefined) opts.plan_id = args.plan_id;
     if (args.mode !== undefined) opts.mode = args.mode;
+    if (args.profile !== undefined) opts.profile = args.profile;
     if (args.confirm !== undefined) opts.confirm = args.confirm;
     if (args.confirm_note !== undefined) opts.confirm_note = args.confirm_note;
     const r = m.runScript(args.script_id, opts);
@@ -429,7 +496,7 @@ server.tool(
 // ─── 测试记录 / 人工验证 ───
 server.tool(
   'list_test_runs',
-  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status 过滤。',
+  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status 过滤。默认不返回 output（瘦身），需要正文请用 get_execution_logs。',
   {
     ...projectFilter,
     script_id: z.string().optional(),
@@ -449,6 +516,45 @@ server.tool(
     page: args.page,
     limit: args.limit,
   })),
+);
+server.tool(
+  'get_execution',
+  '按 run_id 读取单条执行的结构化摘要（one_liner + duration/exit/attempt/trigger_source 等），不含原始 output。AI 读执行结果优先用本工具，避免吞整段日志。',
+  { id: idSchema, project_id: z.string().optional() },
+  async (args) => {
+    const r = m.getExecution(args.id, args.project_id);
+    if (r.errors) return fail('执行记录不存在', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'get_execution_logs',
+  '按 run_id 读取执行日志尾部（默认 200 行），支持 grep 关键字过滤，硬上限 20KB。优先读日志文件，DB output 兜底。',
+  {
+    id: idSchema,
+    tail: z.number().int().min(1).max(2000).optional().describe('返回尾部行数，默认 200'),
+    grep: z.string().optional().describe('关键字过滤（大小写不敏感）'),
+    project_id: z.string().optional(),
+  },
+  async (args) => {
+    const r = m.getExecutionLogs(args.id, { tail: args.tail, grep: args.grep }, args.project_id);
+    if (r.errors) return fail('执行记录不存在', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'wait_execution',
+  '轮询等待某次执行到终态或超时（默认 60s），返回当前结构化摘要。不阻塞服务，超时返回当前状态。',
+  {
+    id: idSchema,
+    timeout_sec: z.number().int().min(1).max(600).optional().describe('超时秒数，默认 60'),
+    project_id: z.string().optional(),
+  },
+  async (args) => {
+    const r = await m.waitExecution(args.id, { timeoutSec: args.timeout_sec }, args.project_id);
+    if (r.errors) return fail('执行记录不存在', r.errors);
+    return ok(r.data);
+  },
 );
 server.tool(
   'verify_bug',
@@ -515,13 +621,29 @@ server.tool(
 
 server.tool(
   'list_acceptance',
-  '查询验收清单条目。可按 project_id / q / series（编号系列，如 A/B/I/U）过滤；系列清单见 get_acceptance_series。',
-  { ...projectFilter, q: z.string().optional(), series: z.string().optional(), ...pageParams },
-  async (args) => listResult(m.listAcceptance({
-    projectId: args.project_id, q: args.q, series: args.series, page: args.page, limit: args.limit,
-  })),
+  '查询验收清单条目。可按 project_id / q / series（编号系列，如 A/B/I/U）/ coverage 过滤；coverage 为「验收→需求→计划→测试记录」派生覆盖状态（covered 已覆盖 / in_progress 进行中 / failed 测试未通过 / unlinked 未关联需求），返回同时带 coverage_counts 计数。系列清单见 get_acceptance_series。',
+  {
+    ...projectFilter,
+    q: z.string().optional(),
+    series: z.string().optional(),
+    coverage: z.enum(['covered', 'in_progress', 'failed', 'unlinked']).optional(),
+    ...pageParams,
+  },
+  async (args) => {
+    const r = m.listAcceptance({
+      projectId: args.project_id, q: args.q, series: args.series, coverage: args.coverage,
+      page: args.page, limit: args.limit,
+    });
+    return ok({ list: r.list, total: r.total, coverage_counts: r.coverage_counts || {} });
+  },
 );
 server.tool('get_acceptance_series', '查询验收清单编号系列清单及数量', { ...projectFilter }, async (args) => ok(m.getAcceptanceSeries(args.project_id).data));
+server.tool(
+  'get_acceptance_gaps',
+  '验收编号缺口：列出需求台账写了验收编号、但验收清单里没有对应条目的需求。区间写法（T1–T12）按展开后的逐个编号判定，斜杠写法逐个判定；返回 total_requirements / unregistered_requirements / empty_requirements / unresolved_total / by_series / items。',
+  { ...projectFilter },
+  async (args) => ok(m.getAcceptanceGaps({ projectId: args.project_id }).data),
+);
 server.tool('get_acceptance', '按内部 key 读取单条验收清单条目（含 must/forbid/method/status/test_file/互链）', { key: idSchema, ...projectFilter }, async (args) => {
   const r = m.getAcceptance(args.key, args.project_id);
   return r.errors ? fail('验收条目不存在', r.errors) : okData(r.data);
@@ -559,16 +681,20 @@ server.tool(
 
 server.tool(
   'list_requirements',
-  '查询需求台账条目（需求主表/待拍板/产品裁决/异常条目）。可按 project_id / q / kind / status 过滤。',
+  '查询需求台账条目（需求主表/待拍板/产品裁决/异常条目）。可按 project_id / q / kind / status 过滤；gap 筛闭环缺口，derived 筛派生实现状态，sort=closure 按缺口优先排序。',
   {
     ...projectFilter,
     q: z.string().optional(),
     kind: z.enum(['requirement', 'pending', 'decision', 'anomaly']).optional(),
     status: z.string().optional(),
+    gap: z.string().optional().describe('no_plan / no_test_case / no_test_record / no_pass / no_acceptance / done_without_pass'),
+    derived: z.enum(['unplanned', 'planned', 'in_progress', 'partial', 'pending_test', 'test_failed', 'implemented', 'archived']).optional(),
+    sort: z.enum(['closure']).optional().describe('closure=按闭环缺口优先排序'),
     ...pageParams,
   },
   async (args) => listResult(m.listRequirements({
-    projectId: args.project_id, q: args.q, kind: args.kind, status: args.status, page: args.page, limit: args.limit,
+    projectId: args.project_id, q: args.q, kind: args.kind, status: args.status,
+    gap: args.gap, derived: args.derived, sort: args.sort, page: args.page, limit: args.limit,
   })),
 );
 server.tool('get_requirement', '按内部 key 读取单条需求台账条目（含 acceptance_ids/plan_ids/bug_ids 互链）', { key: idSchema, ...projectFilter }, async (args) => {
@@ -612,6 +738,34 @@ server.tool(
     client_request_id: z.string().optional(),
   },
   async (args) => libWriteResult(await lw.updateRequirement(args.key, args)),
+);
+
+server.tool(
+  'get_requirement_summary',
+  '需求闭环统计：派生状态计数、闭环缺口计数、含失效关联的需求数（stale_link_count）。汇报前先拿数字，不要逐条拉全量需求。',
+  { ...projectFilter },
+  async (args) => ok(m.getRequirementSummary({ projectId: args.project_id }).data),
+);
+server.tool(
+  'batch_archive_requirements',
+  '批量归档 / 取消归档需求条目（只改库内状态，不回写 Markdown）。逐条返回 updated / failed 明细。',
+  {
+    project_id: projectIdSchema,
+    keys: z.array(z.string().min(1)).min(1).max(200).describe('需求内部 key 列表（来自 list_requirements）'),
+    archived: z.boolean().optional().describe('true=归档（默认），false=取消归档'),
+  },
+  async (args) => ok(m.batchArchiveRequirements({
+    projectId: args.project_id, keys: args.keys, archived: args.archived !== false,
+  }).data),
+);
+server.tool(
+  'cleanup_requirement_links',
+  '清理需求台账「关联 bug/计划」列里指向已不存在计划 / Bug 的编号，并回写 docs/需求台账.md。返回被清理的条目与编号明细。',
+  { project_id: projectIdSchema },
+  async (args) => {
+    const r = await cleanupStaleLinks({ projectId: args.project_id });
+    return r.errors ? fail('清理失效关联失败', r.errors) : ok(r.data);
+  },
 );
 
 server.tool(

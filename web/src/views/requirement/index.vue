@@ -5,14 +5,17 @@
       <div class="section-header">
         <span class="section-title">{{ $t('requirement.title') }}</span>
         <span class="section-count">{{ dataStore.proxy.total }}</span>
-        <div class="section-actions">
-          <el-button type="primary" @click="openAdd">
-            <el-icon><Plus /></el-icon>{{ $t('requirement.addTitle') }}
-          </el-button>
-          <el-button @click="aiIntakeRef?.show()">
-            <el-icon><MagicStick /></el-icon>{{ $t('requirement.aiIntake') }}
-          </el-button>
-        </div>
+      </div>
+      <div class="section-actions">
+        <el-button type="primary" @click="openAdd">
+          <el-icon><Plus /></el-icon>{{ $t('requirement.addTitle') }}
+        </el-button>
+        <el-button @click="aiIntakeRef?.show()">
+          <el-icon><MagicStick /></el-icon>{{ $t('requirement.aiIntake') }}
+        </el-button>
+        <el-button v-if="summary.stale_link_count" :loading="cleaning" @click="cleanupLinks">
+          {{ $t('requirement.cleanupLinks', { n: summary.stale_link_count }) }}
+        </el-button>
       </div>
       <div class="req-subtitle">{{ $t('requirement.subtitle') }}</div>
 
@@ -27,23 +30,20 @@
           <span class="closure-cell__count">{{ summaryCounts[s] || 0 }}</span>
           <span class="closure-cell__label">{{ $t('requirement.derived.' + s) }}</span>
         </div>
-        <div class="closure-cell closure-cell--gap" :class="{ active: filters.gap === 'no_plan' }" @click="setGap('no_plan')">
-          <span class="closure-cell__count">{{ gapCounts.no_plan || 0 }}</span>
-          <span class="closure-cell__label">{{ $t('requirement.gap.no_plan') }}</span>
-        </div>
-        <div class="closure-cell closure-cell--gap" :class="{ active: filters.gap === 'no_test_record' }" @click="setGap('no_test_record')">
-          <span class="closure-cell__count">{{ gapCounts.no_test_record || 0 }}</span>
-          <span class="closure-cell__label">{{ $t('requirement.gap.no_test_record') }}</span>
-        </div>
-        <div class="closure-cell closure-cell--gap" :class="{ active: filters.gap === 'no_test_case' }" @click="setGap('no_test_case')">
-          <span class="closure-cell__count">{{ gapCounts.no_test_case || 0 }}</span>
-          <span class="closure-cell__label">{{ $t('requirement.gap.no_test_case') }}</span>
-        </div>
       </div>
 
-      <el-tabs v-if="filters.kind === 'requirement'" v-model="filters.derived" class="status-tabs" @tab-change="search">
-        <el-tab-pane v-for="s in ['all', ...derivedKeys]" :key="s" :name="s" :label="`${$t('requirement.derived.' + s)}（${s === 'all' ? total : (summaryCounts[s] || 0)}）`" />
-      </el-tabs>
+      <div class="gap-strip">
+        <span class="gap-strip__label">{{ $t('requirement.gaps') }}</span>
+        <span
+          v-for="g in gapChips"
+          :key="g"
+          class="gap-chip"
+          :class="{ active: filters.gap === g, zero: !(gapCounts[g] || 0) }"
+          @click="setGap(g)"
+        >
+          {{ $t('requirement.gap.' + g) }}<b>{{ gapCounts[g] || 0 }}</b>
+        </span>
+      </div>
 
       <div class="filter-bar">
         <el-input
@@ -67,6 +67,13 @@
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
 
+      <div v-if="selected.length" class="batch-bar">
+        <span class="batch-bar__text">{{ $t('requirement.selected', { n: selected.length }) }}</span>
+        <el-button size="small" type="primary" plain :loading="batchBusy" @click="batchArchive(true)">{{ $t('requirement.archive') }}</el-button>
+        <el-button size="small" plain :loading="batchBusy" @click="batchArchive(false)">{{ $t('requirement.unarchive') }}</el-button>
+        <el-button size="small" link @click="clearSelection">{{ $t('requirement.clearSelection') }}</el-button>
+      </div>
+
       <div v-loading="dataStore.isLoading">
         <BrandEmpty v-if="!dataStore.data.length && !dataStore.isLoading" :text="$t('requirement.title')" :hint="$t('requirement.emptyHint')" />
         <div v-else class="card-grid">
@@ -77,6 +84,13 @@
             class="req-card"
           >
             <div class="req-card__header">
+              <el-checkbox
+                v-if="r.kind === 'requirement'"
+                :model-value="selected.includes(r.key)"
+                class="req-card__check"
+                @click.stop
+                @change="toggleSelect(r.key)"
+              />
               <span class="req-card__id mono">{{ r.id }}</span>
               <div class="req-card__badges">
                 <el-tag v-if="r.kind !== 'requirement'" size="small" type="info" effect="plain">{{ $t('requirement.kind.' + r.kind) }}</el-tag>
@@ -151,7 +165,10 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, MagicStick, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { getRequirementList, addRequirement, removeRequirement } from '@/api/requirement';
+import {
+  getRequirementList, getRequirementSummary, batchArchiveRequirements,
+  cleanupRequirementLinks, addRequirement, removeRequirement,
+} from '@/api/requirement';
 import { useProjectStore } from '@/composition/projectStore';
 import RequirementDetail from './detail.vue';
 import LibraryEdit from '@/views/library/edit.vue';
@@ -167,10 +184,14 @@ const { currentProjectId } = useProjectStore();
 const kinds = ['requirement', 'pending', 'decision', 'anomaly'];
 const derivedKeys = ['unplanned', 'planned', 'in_progress', 'partial', 'pending_test', 'test_failed', 'implemented', 'archived'];
 const gapKeys = ['no_plan', 'no_test_case', 'no_test_record', 'no_pass', 'no_acceptance', 'done_without_pass'];
+// 顶部缺口 chip 只放「状态看不出来」的缺口：未承接 / 测试未通过已由左侧状态格表达，避免重复
+const gapChips = ['no_test_case', 'no_test_record', 'no_acceptance', 'done_without_pass'];
 
 const filters = reactive({ q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: true });
-const summaryRows = ref([]);
-const total = ref(0);
+const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
+const selected = ref([]);
+const batchBusy = ref(false);
+const cleaning = ref(false);
 
 const dataStore = compositionTableData({
   requestFun: getRequirementList,
@@ -188,24 +209,21 @@ const dataStore = compositionTableData({
   pageSizeKey: 'requirements',
 });
 
-const summaryCounts = computed(() => {
-  const out = {};
-  for (const r of summaryRows.value) out[r.derived_status] = (out[r.derived_status] || 0) + 1;
-  return out;
-});
-const gapCounts = computed(() => {
-  const out = {};
-  for (const r of summaryRows.value) for (const g of (r.gaps || [])) out[g] = (out[g] || 0) + 1;
-  return out;
-});
+// 统计走后端聚合，不再为了计数把全量需求拉一遍
+const summaryCounts = computed(() => summary.value.derived || {});
+const gapCounts = computed(() => summary.value.gaps || {});
 
 const loadSummary = async () => {
-  if (!currentProjectId.value) { summaryRows.value = []; total.value = 0; return; }
+  if (!currentProjectId.value) {
+    summary.value = { total: 0, derived: {}, gaps: {}, stale_link_count: 0 };
+    return;
+  }
   try {
-    const res = await getRequirementList({ project_id: currentProjectId.value, kind: 'requirement' });
-    summaryRows.value = res?.data || [];
-    total.value = res?.total ?? summaryRows.value.length;
-  } catch { summaryRows.value = []; total.value = 0; }
+    const res = await getRequirementSummary(currentProjectId.value);
+    summary.value = res || { total: 0, derived: {}, gaps: {}, stale_link_count: 0 };
+  } catch {
+    summary.value = { total: 0, derived: {}, gaps: {}, stale_link_count: 0 };
+  }
 };
 
 const search = () => {
@@ -218,6 +236,40 @@ const onKindChange = () => {
   filters.derived = 'all';
   filters.gap = '';
   search();
+};
+
+// 批量选择与批量归档
+const toggleSelect = (key) => {
+  selected.value = selected.value.includes(key)
+    ? selected.value.filter((k) => k !== key)
+    : [...selected.value, key];
+};
+const clearSelection = () => { selected.value = []; };
+const batchArchive = async (archived) => {
+  if (!selected.value.length) return;
+  batchBusy.value = true;
+  try {
+    const res = await batchArchiveRequirements(selected.value, archived, currentProjectId.value);
+    ElMessage.success(t('requirement.batchDone', { ok: (res?.updated || []).length, bad: (res?.failed || []).length }));
+    clearSelection();
+    search();
+  } finally {
+    batchBusy.value = false;
+  }
+};
+// 清理台账里指向已删除计划/Bug 的失效编号
+const cleanupLinks = async () => {
+  try {
+    await ElMessageBox.confirm(t('requirement.cleanupConfirm', { n: summary.value.stale_link_count }), t('common.confirm'), { type: 'warning' });
+  } catch { return; }
+  cleaning.value = true;
+  try {
+    const res = await cleanupRequirementLinks(currentProjectId.value);
+    ElMessage.success(t('requirement.cleanupDone', { n: res?.count || 0 }));
+    search();
+  } finally {
+    cleaning.value = false;
+  }
 };
 
 const setDerived = (s) => {
@@ -304,6 +356,7 @@ const onAiExtracted = async ({ data }) => {
 
 watch(currentProjectId, (pid) => {
   if (!pid) return;
+  selected.value = [];
   filters.kind = 'requirement';
   filters.derived = 'all';
   filters.gap = '';
@@ -345,7 +398,7 @@ onMounted(applyQuery);
 .req-card__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
 .req-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.req-card__time { font-size: 11px; color: var(--text-tertiary); }
+.req-card__time { font-size: 12px; color: var(--text-tertiary); }
 .req-card__actions { display: flex; gap: 4px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
@@ -355,6 +408,22 @@ onMounted(applyQuery);
 .filter-bar__search { width: 360px; }
 .filter-bar__select { width: 190px; }
 .filter-bar__select--sm { width: 150px; }
-.status-tabs { margin-bottom: 2px; }
-.status-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 16px; }
+.gap-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 12px; }
+.gap-strip__label { font-size: 12px; color: var(--text-secondary); margin-right: 2px; }
+.gap-chip {
+  font-size: 12px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-card, #fff); color: var(--text-secondary);
+}
+.gap-chip b { margin-left: 4px; color: var(--el-color-danger); }
+.gap-chip.zero b { color: var(--text-tertiary); font-weight: 500; }
+.gap-chip:hover { border-color: var(--el-color-danger); }
+.gap-chip.active { border-color: var(--el-color-danger); color: var(--el-color-danger); background: var(--el-color-danger-light-9, #fef0f0); }
+.batch-bar {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; margin-bottom: 10px;
+  border: 1px solid var(--el-color-primary-light-7, #c6e2ff); background: var(--el-color-primary-light-9, #ecf5ff);
+  border-radius: var(--radius);
+}
+.batch-bar__text { font-size: 13px; color: var(--text-primary); }
+.req-card__check { margin-right: 4px; }
 </style>

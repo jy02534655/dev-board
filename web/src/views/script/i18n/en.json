@@ -21,10 +21,12 @@
     "paramsPlaceholder": "Key-value JSON, e.g. --plan set to DROP-003 (expands to --plan=DROP-003)",
     "paramsInvalid": "Invalid JSON",
     "timeout": "Timeout (s)",
-    "gate": "Execution Gate",
+    "gate": {
+      "label": "Execution Gate",
+      "none": "Normal (existing confirm dialog)",
+      "confirm": "High risk (manual review before run)"
+    },
     "gateHint": "confirm marks a high-risk script: both REST and MCP require explicit confirmation and a review note before execution.",
-    "gate.none": "Normal (existing confirm dialog)",
-    "gate.confirm": "High risk (manual review before run)",
     "secretParams": "Secret param names (comma-separated)",
     "secretParamsPlaceholder": "e.g. --token, --api_key (values are masked as *** in preview, output and history)",
     "runGateWarning": "High-risk script: provide a manual review note and confirm before running.",

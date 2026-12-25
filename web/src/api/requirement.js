@@ -1,0 +1,39 @@
+/**
+ * 需求台账 API（独立一级入口；数据仍来自项目 docs/需求台账.md 的派生表）
+ */
+import { ajaxBackRaw, ajaxBack, ajaxPostBack, ajaxPutBack, ajaxDeleteBack } from '@/utils/request';
+
+export function getRequirementList(params = {}) {
+  return ajaxBackRaw('/requirements', params);
+}
+export function getRequirementSummary(projectId) {
+  return ajaxBack('/requirements/summary', { project_id: projectId });
+}
+export function batchArchiveRequirements(keys, archived, projectId) {
+  return ajaxPostBack('/requirements/batch-archive', {
+    project_id: projectId, keys, archived: !!archived,
+  });
+}
+export function cleanupRequirementLinks(projectId) {
+  return ajaxPostBack('/requirements/cleanup-links', { project_id: projectId });
+}
+export function getRequirement(key, projectId) {
+  return ajaxBack(`/requirements/${encodeURIComponent(key)}`, { project_id: projectId });
+}
+export function addRequirement(data) {
+  return ajaxPostBack('/requirements', data);
+}
+export function editRequirement(key, data) {
+  return ajaxPutBack(`/requirements/${encodeURIComponent(key)}`, data);
+}
+export function archiveRequirement(key, archived, projectId) {
+  const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/archive${q}`, { archived });
+}
+export function checkRequirement(key, projectId) {
+  const q = projectId ? `?project_id=${encodeURIComponent(projectId)}` : '';
+  return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/check${q}`, {});
+}
+export function removeRequirement(key, projectId) {
+  return ajaxDeleteBack(`/requirements/${encodeURIComponent(key)}`, { project_id: projectId });
+}

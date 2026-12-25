@@ -7,6 +7,7 @@
     "syncFailed": "同步失败，请检查后端日志与项目源文档",
     "addEntry": "新增{name}",
     "tabs": {
+      "doc": "文档",
       "docs": "文档库",
       "acceptance": "验收清单",
       "requirement": "需求台账"
@@ -17,7 +18,14 @@
       "accSearch": "搜索编号 / 必须项 / 验收方式 / 测试文件",
       "reqSearch": "搜索编号 / 标题 / 状态 / 验收编号",
       "allSeries": "全部系列（A/B/U…）",
-      "allKinds": "全部类型"
+      "allKinds": "全部类型",
+      "allCoverage": "全部覆盖状态"
+    },
+    "coverage": {
+      "covered": "已覆盖",
+      "in_progress": "进行中",
+      "failed": "测试未通过",
+      "unlinked": "未关联需求"
     },
     "kind": {
       "requirement": "需求",
@@ -44,6 +52,7 @@
     "relatedRaw": "原文关联项",
     "acceptanceIds": "验收编号",
     "clickToView": "点击查看条目",
+    "detail": "详情",
     "docDetail": "文档详情",
     "accDetail": "验收条目详情",
     "reqDetail": "需求条目详情",

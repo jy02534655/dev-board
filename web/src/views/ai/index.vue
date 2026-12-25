@@ -15,25 +15,31 @@
       </div>
       <div class="ai-hint">{{ $t('ai.configHint') }}</div>
 
-      <div v-loading="loading" class="model-list">
+      <div v-loading="loading" class="card-grid">
         <BrandEmpty v-if="!models.length && !loading" :text="$t('ai.configTitle')" :hint="$t('ai.noModels')" />
-        <div v-for="m in models" :key="m.id" class="model-row" :class="{ 'model-row--active': m.id === active }">
-          <div class="model-row__main">
-            <div class="model-row__name">
+        <el-card
+          v-for="m in models"
+          :key="m.id"
+          shadow="hover"
+          class="model-card"
+          :class="{ 'card-active': m.id === active }"
+        >
+          <div class="model-card__header">
+            <span class="model-card__name">
               {{ m.name }}
               <el-tag v-if="m.id === active" size="small" type="success" effect="dark">{{ $t('ai.current') }}</el-tag>
-            </div>
-            <div class="model-row__meta mono">{{ m.model || '—' }} · {{ m.base_url || '—' }}</div>
-            <div class="model-row__key">{{ m.api_key ? $t('ai.hasKey') : $t('ai.noKey') }}</div>
+            </span>
           </div>
-          <div class="model-row__actions">
+          <div class="model-card__meta mono">{{ m.model || '—' }} · {{ m.base_url || '—' }}</div>
+          <div class="model-card__key">{{ m.api_key ? $t('ai.hasKey') : $t('ai.noKey') }}</div>
+          <div class="model-card__actions">
             <el-button size="small" :type="m.id === active ? 'success' : 'primary'" plain @click="onSwitch(m)">
               {{ m.id === active ? $t('ai.inUse') : $t('ai.switch') }}
             </el-button>
             <el-button size="small" link type="primary" @click="openEdit(m)">{{ $t('common.edit') }}</el-button>
             <el-button size="small" link type="danger" @click="onRemove(m)">{{ $t('common.delete') }}</el-button>
           </div>
-        </div>
+        </el-card>
       </div>
     </div>
 
@@ -150,15 +156,12 @@ onMounted(loadAll);
 
 <style scoped>
 .ai-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; line-height: 1.6; }
-.model-list { display: flex; flex-direction: column; gap: 10px; }
-.model-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card, #fff);
-}
-.model-row--active { border-color: var(--el-color-success); }
-.model-row__main { min-width: 0; }
-.model-row__name { font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 4px; }
-.model-row__meta { font-size: 12px; color: var(--text-secondary); }
-.model-row__key { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; }
-.model-row__actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.model-card { transition: box-shadow 0.15s, border-color 0.15s; }
+.model-card:hover { box-shadow: var(--shadow-md); }
+.card-active { box-shadow: 0 0 0 2px var(--el-color-success); }
+.model-card__header { margin-bottom: 8px; }
+.model-card__name { font-size: 15px; font-weight: 600; color: var(--text-primary); display: flex; align-items: center; gap: 6px; }
+.model-card__meta { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.model-card__key { font-size: 11px; color: var(--text-tertiary); margin-bottom: 12px; }
+.model-card__actions { display: flex; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border); }
 </style>

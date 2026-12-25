@@ -21,10 +21,12 @@
     "paramsPlaceholder": "JSON 键值对，如 --plan 对应 DROP-003（展开为 --plan=DROP-003）",
     "paramsInvalid": "参数不是合法 JSON",
     "timeout": "超时（秒）",
-    "gate": "执行门控",
+    "gate": {
+      "label": "执行门控",
+      "none": "常规（沿用现有确认框）",
+      "confirm": "高风险（执行前人工复核）"
+    },
     "gateHint": "confirm 表示高风险脚本：REST 与 MCP 执行前都需显式确认并填写复核理由，防止误触。",
-    "gate.none": "常规（沿用现有确认框）",
-    "gate.confirm": "高风险（执行前人工复核）",
     "secretParams": "敏感参数名（逗号分隔）",
     "secretParamsPlaceholder": "如 --token, --api_key（这些参数的值在命令行预览与执行输出/历史中显示为 ***）",
     "runGateWarning": "高风险脚本：执行前需填写人工复核理由并确认。",

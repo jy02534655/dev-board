@@ -91,6 +91,11 @@ CREATE TABLE IF NOT EXISTS script (
   timeout    INTEGER NOT NULL DEFAULT 300,
   gate       TEXT NOT NULL DEFAULT 'none',
   secret_params TEXT NOT NULL DEFAULT '[]',
+  schedule       TEXT NOT NULL DEFAULT '',
+  retry_policy   TEXT NOT NULL DEFAULT '{}',
+  notify         TEXT NOT NULL DEFAULT '{}',
+  params_schema  TEXT NOT NULL DEFAULT '[]',
+  profiles       TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT,
   client_request_id TEXT
@@ -117,6 +122,15 @@ CREATE TABLE IF NOT EXISTS test_run (
   exit_code   INTEGER,
   output      TEXT NOT NULL DEFAULT '',
   script_snapshot TEXT NOT NULL DEFAULT '{}',
+  duration_ms INTEGER,
+  trigger_source TEXT NOT NULL DEFAULT 'manual',
+  trigger_actor TEXT NOT NULL DEFAULT '',
+  attempt     INTEGER NOT NULL DEFAULT 1,
+  max_attempts INTEGER NOT NULL DEFAULT 1,
+  params_json TEXT NOT NULL DEFAULT '{}',
+  env_fingerprint TEXT NOT NULL DEFAULT '{}',
+  summary     TEXT NOT NULL DEFAULT '',
+  log_path    TEXT NOT NULL DEFAULT '',
   started_at  TEXT NOT NULL,
   finished_at TEXT,
   client_request_id TEXT
@@ -218,6 +232,8 @@ function ensureSchema(db) {
   migrateTestRun(db);
   migrateScriptDescription(db);
   migrateScriptGate(db);
+  migrateExecutionColumns(db);
+  migrateScriptAutomation(db);
   migrateLibraryClientRequestId(db);
   migrateBugRawMd(db);
   migrateBugArchiveVerify(db);
@@ -225,6 +241,8 @@ function ensureSchema(db) {
   migrateRequirementArchiveVerify(db);
   migrateRequirementAiOpinion(db);
   ensureRunIndexes(db);
+  ensureScriptScheduleTable(db);
+  ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
 }
 
@@ -309,6 +327,57 @@ function migrateScriptGate(db) {
   }
 }
 
+// 迁移 test_run：老库补执行闭环增强列（耗时/触发来源/尝试次数/环境指纹/摘要/日志路径）
+function migrateExecutionColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(test_run)').all().map((c) => c.name);
+  const add = (name, ddl) => { if (!cols.includes(name)) db.exec(ddl); };
+  add('duration_ms', 'ALTER TABLE test_run ADD COLUMN duration_ms INTEGER');
+  add('trigger_source', "ALTER TABLE test_run ADD COLUMN trigger_source TEXT NOT NULL DEFAULT 'manual'");
+  add('trigger_actor', "ALTER TABLE test_run ADD COLUMN trigger_actor TEXT NOT NULL DEFAULT ''");
+  add('attempt', 'ALTER TABLE test_run ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1');
+  add('max_attempts', 'ALTER TABLE test_run ADD COLUMN max_attempts INTEGER NOT NULL DEFAULT 1');
+  add('params_json', 'ALTER TABLE test_run ADD COLUMN params_json TEXT NOT NULL DEFAULT \'{}\'');
+  add('env_fingerprint', 'ALTER TABLE test_run ADD COLUMN env_fingerprint TEXT NOT NULL DEFAULT \'{}\'');
+  add('summary', 'ALTER TABLE test_run ADD COLUMN summary TEXT NOT NULL DEFAULT \'\'');
+  add('log_path', 'ALTER TABLE test_run ADD COLUMN log_path TEXT NOT NULL DEFAULT \'\'');
+}
+
+// 迁移 script：老库补调度/重试/通知/参数 schema/Profile 列
+function migrateScriptAutomation(db) {
+  const cols = db.prepare('PRAGMA table_info(script)').all().map((c) => c.name);
+  const add = (name, ddl) => { if (!cols.includes(name)) db.exec(ddl); };
+  add('schedule', "ALTER TABLE script ADD COLUMN schedule TEXT NOT NULL DEFAULT ''");
+  add('retry_policy', "ALTER TABLE script ADD COLUMN retry_policy TEXT NOT NULL DEFAULT '{}'");
+  add('notify', "ALTER TABLE script ADD COLUMN notify TEXT NOT NULL DEFAULT '{}'");
+  add('params_schema', "ALTER TABLE script ADD COLUMN params_schema TEXT NOT NULL DEFAULT '[]'");
+  add('profiles', "ALTER TABLE script ADD COLUMN profiles TEXT NOT NULL DEFAULT '[]'");
+}
+
+// 调度去重状态表（P4）：记录每个脚本上次触发的分钟，避免重启重复触发
+function ensureScriptScheduleTable(db) {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS script_schedule_state (
+  script_id          TEXT PRIMARY KEY,
+  last_fired_minute  TEXT,
+  last_run_id        TEXT
+);
+  `);
+}
+
+// 入站触发令牌表（P3）：持久化 hash（明文不落库），支持过期与吊销
+function ensureTriggerTokenTable(db) {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS trigger_token (
+  token_hash  TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL,
+  revoked_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_run_client_req ON test_run(client_request_id);
+  `);
+}
+
 // 迁移 test_run：老库 script_id 带 NOT NULL 约束或缺 plan_id/test_case_id 时重建表（保留已有数据）
 function migrateTestRun(db) {
   const info = db.prepare('PRAGMA table_info(test_run)').all();
@@ -333,12 +402,13 @@ function migrateTestRun(db) {
           status      TEXT NOT NULL DEFAULT 'running',
           exit_code   INTEGER,
           output      TEXT NOT NULL DEFAULT '',
+          script_snapshot TEXT NOT NULL DEFAULT '{}',
           started_at  TEXT NOT NULL,
           finished_at TEXT,
           client_request_id TEXT
         );
-        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, started_at, finished_at, client_request_id)
-          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, started_at, finished_at, client_request_id
+        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, script_snapshot, started_at, finished_at, client_request_id)
+          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, COALESCE(${src('script_snapshot')}, '{}'), started_at, finished_at, client_request_id
           FROM test_run;
         DROP TABLE test_run;
         ALTER TABLE test_run_new RENAME TO test_run;
@@ -352,6 +422,9 @@ function migrateTestRun(db) {
   const afterCols = db.prepare('PRAGMA table_info(test_run)').all().map((c) => c.name);
   if (!afterCols.includes('kind')) {
     db.exec("ALTER TABLE test_run ADD COLUMN kind TEXT NOT NULL DEFAULT 'script'");
+  }
+  if (!afterCols.includes('script_snapshot')) {
+    db.exec("ALTER TABLE test_run ADD COLUMN script_snapshot TEXT NOT NULL DEFAULT '{}'");
   }
 }
 
@@ -373,13 +446,15 @@ export function openProjectDb(project) {
 
   const dir = projectDataDir(project.path);
   const uploadsDir = path.join(dir, 'uploads');
+  const logsDir = path.join(dir, 'logs');
   fs.mkdirSync(uploadsDir, { recursive: true });
+  fs.mkdirSync(logsDir, { recursive: true });
   const db = new DatabaseSync(path.join(dir, 'dev-board.db'));
   db.exec('PRAGMA busy_timeout = 10000;');
   db.exec('PRAGMA journal_mode = WAL;');
   ensureSchema(db);
 
-  const entry = { db, project, dir, uploadsDir };
+  const entry = { db, project, dir, uploadsDir, logsDir };
   projectDbs.set(key, entry);
   return entry;
 }
@@ -423,11 +498,26 @@ export function closeAllProjectDbs() {
 }
 
 // 项目库通用查询封装（绑定到某个 entry）
+// 资料库同步脚本会 DROP/CREATE doc/acceptance/requirement 三张派生表；
+// 同一连接上紧接着执行 SELECT * 时，node:sqlite 可能仍持有旧列名缓存
+// （表现为 "Cannot get name of column N"）。这里对该错误重试一次，强制重新读取 schema。
+function isStaleSchemaError(e) {
+  return /Cannot get name of column/i.test(String(e && e.message ? e.message : e));
+}
+function prepareAndRun(entry, sql, params, method) {
+  try {
+    return entry.db.prepare(sql)[method](...params);
+  } catch (e) {
+    if (!isStaleSchemaError(e)) throw e;
+    try { entry.db.exec('PRAGMA schema_version'); } catch { /* ignore */ }
+    return entry.db.prepare(sql)[method](...params);
+  }
+}
 export function pAll(entry, sql, params = []) {
-  return entry.db.prepare(sql).all(...params);
+  return prepareAndRun(entry, sql, params, 'all');
 }
 export function pGet(entry, sql, params = []) {
-  return entry.db.prepare(sql).get(...params);
+  return prepareAndRun(entry, sql, params, 'get');
 }
 export function pRun(entry, sql, params = []) {
   return entry.db.prepare(sql).run(...params);

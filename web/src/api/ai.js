@@ -37,3 +37,8 @@ export function getAiOpinion(payload) {
 export function getAiPlanDraft(payload) {
   return ajaxPostBack('/ai/plan-draft', payload);
 }
+
+/** AI 辅助更新草稿：{ entity, id, project_id, instruction } */
+export function getAiUpdateDraft(payload) {
+  return ajaxPostBack('/ai/update-draft', payload);
+}

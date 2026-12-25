@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 const routes = [
   { path: '/', redirect: '/projects' },
   { path: '/projects', name: 'projects', component: () => import('@/views/project/index.vue'), meta: { title: '项目' } },
+  { path: '/requirements', name: 'requirements', component: () => import('@/views/requirement/index.vue'), meta: { title: '需求' } },
   { path: '/plans', name: 'plans', component: () => import('@/views/plan/index.vue'), meta: { title: '计划' } },
   { path: '/bugs', name: 'bugs', component: () => import('@/views/bug/index.vue'), meta: { title: 'Bug' } },
   { path: '/scripts', name: 'scripts', component: () => import('@/views/script/index.vue'), meta: { title: '脚本' } },

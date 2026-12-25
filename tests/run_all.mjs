@@ -50,6 +50,15 @@ try {
   // 4. 执行闭环增强冒烟（直连 managers，不依赖服务）
   await runStep('执行闭环增强冒烟', process.execPath, ['tests/exec_enhance_smoke.mjs']);
 
+  // 4.1 评审修复项回归（脱敏/通知/重试互斥/触发幂等）
+  await runStep('修复项回归', process.execPath, ['tests/fix_regress.mjs']);
+
+  // 4.2 令牌模式鉴权冒烟（独立临时端口）
+  await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
+
+  // 4.3 新项目 AGENTS.md 约束托管块回归
+  await runStep('约束托管块冒烟', process.execPath, ['tests/constraints_smoke.mjs']);
+
   // 5. MCP 冒烟（协议 + run_script 开关验证，复用主服务建临时项目）
   await runStep('MCP 冒烟', process.execPath, ['tests/mcp_smoke.mjs'], { DEVBOARD_TEST_PORT: String(PORT) });
 

@@ -1,13 +1,13 @@
 # AGENTS.md — dev-board 项目约定（开工前必读）
 
 > 适用范围：本仓库内所有人类与 AI 会话。开工前先读完本文件。
-> 本文件是「每个项目一份」的规则入口之一；硬约束原文见 `docs/项目硬约束.md`，新项目登记进来时要把对应章节复制到该项目的 `AGENTS.md`。
+> 本文件是「每个项目一份」的规则入口之一；硬约束原文见 `docs/项目硬约束.md`。**新项目登记进 dev-board 时自动把通用约束章节写入项目 AGENTS.md（见 §6），无需手工复制。**
 
 ---
 
 ## 1. 项目定位与数据边界
 
-- 计划 / Bug / 测试脚本 / 资料的可视化管理工具，**只注册和调用**测试脚本，不负责写脚本。
+- 需求 / 计划 / Bug / 测试脚本 / 资料的可视化管理工具，**只注册和调用**测试脚本，不负责写脚本。需求台账是独立一级入口（排在计划之前），实现状态由关联计划 + 测试记录派生。
 - 后端 Express + SQLite（`node:sqlite`），默认只监听 `127.0.0.1:5180`；前端 Vue 3 + Element Plus，默认 `5175`。
 - **每个项目一个本地库**：`<项目路径>/.dev-board/dev-board.db`，附件在 `.dev-board/uploads/`；`server/data/registry.db` 只存项目登记表。
 - 资料的源文件是项目内 Markdown：`doc` 落盘 `.md`，`acceptance` 回写 `docs/验收清单.md`，`requirement` 回写 `docs/需求台账.md`。**不要直接改派生表**，走 REST / MCP 接口由 `core/libraryWrite.js` 回写源文件再同步。
@@ -46,6 +46,22 @@
 - 需求完成状态以计划 `status` 为准（`done` 即视为完成）；计划状态变更后，Bug 侧展示的需求状态随之更新。
 - 转需求标识只增不改：不得把「转需求」标识隐藏或改成普通 Bug；也不得为未转需求的 Bug 伪造该标识。
 
+### 2.5 需求 → 计划 → 测试记录闭环（强制）
+
+- **需求先行**：新计划必须关联至少 1 条需求（`requirement_ids`，来自需求台账）；未关联需求的新计划会被 `createPlan` 拒绝。需求先登记在 `docs/需求台账.md`（走 REST/MCP 写回），不要先建计划再补需求。
+- **计划承接**：创建/调整计划后，需求台账「关联 bug/计划」列必须出现该计划编号；通过 REST/MCP 创建计划时服务端自动写回，手工改库不算。
+- **完成门槛**：计划 `status=done` 前必须有非空 `config.test_cases`、至少 1 条关联需求、至少 1 条 `test_run`（`plan_id` 指向该计划，`status=passed`，脚本执行或人工验证均可）。门槛未过返回 400，不得绕过接口直接改库。
+- **测试记录**：跑脚本走 `run_script` / `POST /api/test-runs/run/:scriptId`；没有脚本可跑的计划用 `POST /api/plans/:id/verify` 或 MCP `record_plan_verification` 记录人工验证。`skipped` / `queued` 如实保留，不得改成 `passed`。
+- **缺口查询**：`GET /api/requirements?gap=...`、`GET /api/plans?gap=...`；需求派生状态由关联计划状态 + 测试记录计算，`impl_status` 仅作人工备注。
+- 完整规则原文见 `docs/项目硬约束.md` 第四节；新项目登记时必须把该节复制到项目 `AGENTS.md`。
+
+### 2.6 问题 / 评审 / 修复必须录入 Bug 台账（强制）
+
+- 任何安全评估、代码评审、用户反馈、验收或回归发现的问题，只要形成可验证的问题项，必须录入本项目的 dev-board Bug 台账：未修复记 `open`，已修复并验证通过后更新为 `fixed`。
+- 每条 Bug 必须写清 `title / type / severity / status / description`（现象、根因、影响）；`source` 写来源（报告路径 + 章节、commit 哈希或会话任务）；已修复项在 `fix_info` 写修复日期、涉及文件、验证命令与真实结果。
+- 没有对应 Bug 记录、或状态/修复证据未更新的评审修复，不得宣称完成；交付说明必须列出关联 Bug 编号。
+- 不得绕过接口直接改库或伪造证据；AI 通过 dev-board REST / MCP（`create_bug` / `update_bug`）维护。
+
 ---
 
 ## 3. 改动规范
@@ -60,13 +76,13 @@
 
 ```powershell
 cd web && npm run build            # 前端构建
-python .temp/rest_regress.py       # REST 全链路回归（隔离临时项目，跑完即删）
-node .temp/mcp_smoke.mjs           # MCP 冒烟
-node .temp/lib_regress.mjs         # 资料库写入回归（隔离临时项目）
+cd server && npm test              # 自动起临时端口 5199 + 临时数据，依次跑：编码守卫单测 / REST 全链路回归 / 门禁互斥排队 / 执行闭环增强 / 修复项回归 / 令牌鉴权冒烟 / MCP 冒烟（可选 UI 冒烟）
 ```
 
-- 回归脚本默认连 `http://127.0.0.1:5180`；没有服务时用临时端口自建实例验证，不要打断用户的服务。
+- 回归脚本入库在 `tests/`，`tests/run_all.mjs` 为统一入口；单个脚本可单独运行（如 `node tests/fix_regress.mjs`）。
+- 不带令牌的回归服务仅用于隔离临时项目；令牌模式可用 `node tests/auth_smoke.mjs`（临时端口 5198）单独验证。
 - 真实库（`E:\游戏\我的传奇\.dev-board\dev-board.db`）零写入是回归的硬要求。
+- 交付前核对 Bug 台账：本次评审/修复项是否已创建或更新 Bug 记录，状态与 `fix_info` 是否与验证结果一致；未入库不得宣告完成。
 
 ---
 
@@ -76,7 +92,7 @@ node .temp/lib_regress.mjs         # 资料库写入回归（隔离临时项目�
 
 新项目通过 dev-board 注册（`create_project` / `POST /api/projects`）时，**自动**执行：
 
-1. 把 `docs/项目硬约束.md` 的「一、门禁互斥」「二、调试排队」「三、检查清单」「四、需求→计划→测试记录闭环」四节写入项目 `AGENTS.md`（已有则跳过，不覆盖已有内容）；
+1. 把 `docs/项目硬约束.md` 的「一 ~ 六」节（门禁互斥、调试排队、检查清单、需求→计划→测试记录闭环、问题/评审/修复必须录入 Bug 台账、约束规则变更同步）写入项目 `AGENTS.md` 的托管块（带版本 hash 标记）；无托管块则追加，有托管块则按版本原地更新并保留块外自定义内容；
 2. 创建项目 `docs/需求台账.md` 骨架（如不存在）；
 3. 创建项目 `docs/验收清单.md` 骨架（如不存在）。
 
@@ -92,5 +108,11 @@ node .temp/lib_regress.mjs         # 资料库写入回归（隔离临时项目�
 ### 6.3 AI 操作约定
 
 - AI 新建项目后无需手工复制约束章节；注册接口已自动写入。
-- 如项目 AGENTS.md 已有约束章节（非 dev-board 写入），跳过不覆盖。
+- 如项目 AGENTS.md 已有自定义内容，追加/更新托管块时只动 `<!-- dev-board:constraints:start -->` 到 `<!-- dev-board:constraints:end -->` 之间，块外内容保留。
 - 资料库三表（doc/acceptance/requirement）的源 Markdown 是本体，骨架创建后仍需走 REST/MCP 接口写入内容。
+
+### 6.4 约束规则变更必须同步到已关联项目（强制）
+
+- `docs/项目硬约束.md` 是通用约束唯一权威；只要本文件或 `docs/项目硬约束.md` 中的通用约束发生变化，就必须评估已登记项目是否受影响。
+- 对适用的已关联项目执行约束同步：REST `POST /api/projects/sync-constraints`（body `{ project_ids?, dry_run? }`）、MCP `sync_project_constraints`，或直接调用 `syncConstraintsToRegisteredProjects()`；同步后核对各项目 `AGENTS.md` 托管块版本号一致。
+- 同步只替换托管块，不覆盖项目自定义章节；若项目有与通用规则冲突的自定义内容，必须在交付说明中列出并给出处理结论。

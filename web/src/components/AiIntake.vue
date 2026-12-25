@@ -50,7 +50,10 @@
 
         <!-- 右栏：表单 -->
         <div class="ai-right">
-          <div v-if="!form" class="ai-form-empty">{{ $t('ai.formEmpty') }}</div>
+          <div v-if="!ready" class="ai-form-empty">{{ $t('ai.collecting') }}</div>
+          <template v-else-if="!form">
+            <div class="ai-form-empty">{{ $t('ai.formEmpty') }}</div>
+          </template>
           <template v-else>
             <div class="ai-form-label">{{ $t('ai.formLabel') }}</div>
             <el-form label-width="90px" :model="form" class="ai-form">
@@ -94,6 +97,7 @@ const instruction = ref('');
 const loading = ref(false);
 const applying = ref(false);
 const configured = ref(false);
+const ready = ref(false); // AI 是否已收集到足够信息
 const messages = ref([]); // [{ role, content, reasoning? }]
 const chatScroll = ref(null);
 
@@ -166,13 +170,30 @@ const onSend = async () => {
       text: userMsg,
       history,
     });
-    const aiContent = JSON.stringify(data || {}, null, 2);
+    // AI 可能返回 { entity, mode, schema: { response, ready, ...fields } } 或直接 { ...fields }
+    const fields = (data && data.schema && typeof data.schema === 'object') ? data.schema : data;
+    // ready=true 或 AI 返回了 title 等结构化字段，视为信息已足够
+    const hasStructuredFields = fields && (fields.title || fields.description || fields.summary);
+    const isReady = fields?.ready === true || hasStructuredFields;
+    // 显示自然语言回复而非原始 JSON
+    const aiContent = fields?.response || fields?.title || '(请补充信息)';
     messages.value.push({
       role: 'assistant',
       content: aiContent,
       reasoning: data?.reasoning || null,
     });
-    form.value = { ...(data || {}) };
+    // ready 时显示表单
+    if (isReady) {
+      ready.value = true;
+      const { response, ready: _r, ...formData } = fields || {};
+      if (form.value) {
+        for (const [k, v] of Object.entries(formData)) {
+          if (v !== undefined && v !== null && v !== '') form.value[k] = v;
+        }
+      } else {
+        form.value = formData;
+      }
+    }
     await scrollToBottom();
   } catch { /* 错误已由 request 层提示 */ } finally { loading.value = false; }
 };
@@ -198,6 +219,7 @@ const checkStatus = async () => {
 const show = () => {
   instruction.value = '';
   form.value = null;
+  ready.value = false;
   messages.value = [];
   showDialog();
   checkStatus();
@@ -206,6 +228,7 @@ const show = () => {
 const onClose = () => {
   instruction.value = '';
   form.value = null;
+  ready.value = false;
   messages.value = [];
   emit('closed');
 };

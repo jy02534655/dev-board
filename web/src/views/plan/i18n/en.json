@@ -64,10 +64,14 @@
       "no_requirement": "No requirement",
       "no_test_case": "No test case",
       "no_test_record": "No test record",
-      "no_pass": "No pass"
+      "no_pass": "No pass",
+      "last_run_failed": "Done but latest run failed"
     },
     "closure": {
       "title": "Closure",
+      "viewRun": "View record",
+      "lastRunFailedHint": "This plan is done but its latest test run failed. Reopen it to fix the regression.",
+      "reopen": "Reopen (in progress)",
       "noRequirement": "No linked requirement: create the plan from a requirement first",
       "recordVerify": "Record verification",
       "markDone": "Mark done",

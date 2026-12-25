@@ -1,18 +1,27 @@
 // core/constraints.js — 项目注册时自动写入硬约束到 AGENTS.md + 创建配套文档骨架
 //
-// 功能：
-//   1. 把 dev-board docs/项目硬约束.md 的「一、门禁互斥」「二、调试排队」「三、检查清单」「四、闭环」四节
-//      写入项目 AGENTS.md（已有则跳过，不覆盖已有内容）
-//   2. 创建 docs/需求台账.md 骨架（如不存在）
-//   3. 创建 docs/验收清单.md 骨架（如不存在）
-//   4. 返回写入结果摘要
+// 机制：docs/项目硬约束.md 的「一 ~ 六」节写入 AGENTS.md 的托管块（带版本 hash 与标记），
+//   - 无托管块：追加托管块（不覆盖块外自定义内容）；已有旧版手写章节也保留，由托管块提供最新权威版本
+//   - 有托管块：版本变化时原地替换块内容，保持幂等
+//   - 同步入口：syncConstraintsToRegisteredProjects() 把最新托管块写回已登记项目（可指定项目 / dry-run）
+//   - 另创建 docs/需求台账.md / docs/验收清单.md 骨架（如不存在）
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { regAll } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HARD_CONSTRAINTS_PATH = path.resolve(__dirname, '../../../docs/项目硬约束.md');
+const SELF_PROJECT_ROOT = path.resolve(__dirname, '../../..');
+
+export const CONSTRAINTS_START = '<!-- dev-board:constraints:start -->';
+export const CONSTRAINTS_END = '<!-- dev-board:constraints:end -->';
+const BLOCK_RE = /<!-- dev-board:constraints:start -->[\s\S]*?<!-- dev-board:constraints:end -->/;
+const SECTION_START = '## 一、门禁互斥';
+const SECTION_END = '## 七、各项目落地位置';
 
 // 骨架模板
 const REQUIREMENT_LEDGER_TEMPLATE = `# 需求台账
@@ -35,59 +44,78 @@ const ACCEPTANCE_CHECKLIST_TEMPLATE = `# 验收清单
 |---|---|---|---|
 `;
 
-// 判断 AGENTS.md 是否已有通用约束章节（按关键词检测，避免重复写入）
-function hasConstraintSections(agentsMd) {
-  const keywords = ['门禁互斥', '调试排队', '需求 → 计划 → 测试记录闭环', '需求→计划→测试记录闭环'];
-  return keywords.some((kw) => agentsMd.includes(kw));
-}
-
-// 从项目硬约束.md 提取四节内容
+// 从项目硬约束.md 提取「一 ~ 六」节（到「七、各项目落地位置」之前）
 function extractConstraintSections() {
-  if (!fs.existsSync(HARD_CONSTRAINTS_PATH)) {
-    return null;
-  }
+  if (!fs.existsSync(HARD_CONSTRAINTS_PATH)) return null;
   const raw = fs.readFileSync(HARD_CONSTRAINTS_PATH, 'utf-8');
-  // 提取「一、门禁互斥」到「五、各项目落地位置」之前的内容
-  const startMarker = '## 一、门禁互斥';
-  const endMarker = '## 五、各项目落地位置';
-  const startIdx = raw.indexOf(startMarker);
-  const endIdx = raw.indexOf(endMarker);
-  if (startIdx === -1 || endIdx === -1) {
-    return null;
-  }
+  const startIdx = raw.indexOf(SECTION_START);
+  const endIdx = raw.indexOf(SECTION_END);
+  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) return null;
   return raw.slice(startIdx, endIdx).trimEnd();
 }
 
-// 把通用约束章节追加到项目 AGENTS.md
-function writeConstraintsToAgents(projectPath) {
-  const agentsPath = path.join(projectPath, 'AGENTS.md');
+export function getConstraintsVersion() {
   const sections = extractConstraintSections();
-  if (!sections) {
-    return { written: false, reason: '模板文件不存在或格式异常' };
-  }
+  if (!sections) return '';
+  return crypto.createHash('sha256').update(sections).digest('hex').slice(0, 12);
+}
 
-  let existing = '';
-  let fileExisted = false;
-  if (fs.existsSync(agentsPath)) {
-    fileExisted = true;
-    existing = fs.readFileSync(agentsPath, 'utf-8');
-  }
+function buildManagedBlock(sections, version) {
+  return [
+    CONSTRAINTS_START,
+    '## 通用硬约束（dev-board 自动写入，请勿手改本块）',
+    '',
+    `> 版本：${version} ｜ 来源：dev-board \`docs/项目硬约束.md\`。`,
+    '> 本块由 dev-board 维护；修改规则请改 dev-board 源文件后执行约束同步，不要直接编辑块内内容。',
+    '',
+    sections,
+    CONSTRAINTS_END,
+  ].join('\n');
+}
 
-  if (hasConstraintSections(existing)) {
-    return { written: false, reason: 'AGENTS.md 已包含通用约束章节，跳过' };
-  }
-
-  // 构建追加内容
-  let appendText = '';
-  if (fileExisted) {
-    appendText = `\n\n---\n\n## 通用硬约束（dev-board 自动写入）\n\n> 以下章节由 dev-board 项目注册时自动写入，通用原文见 dev-board \`docs/项目硬约束.md\`。\n\n${sections}\n`;
+function planAgentsUpdate(projectPath) {
+  const sections = extractConstraintSections();
+  if (!sections) return { error: '模板文件不存在或格式异常' };
+  const version = getConstraintsVersion();
+  const block = buildManagedBlock(sections, version);
+  const agentsPath = path.join(projectPath, 'AGENTS.md');
+  const fileExisted = fs.existsSync(agentsPath);
+  const existing = fileExisted ? fs.readFileSync(agentsPath, 'utf-8') : '';
+  const hasBlock = BLOCK_RE.test(existing);
+  let next;
+  if (hasBlock) {
+    next = existing.replace(BLOCK_RE, block);
+  } else if (fileExisted) {
+    next = `${existing.trimEnd()}\n\n---\n\n${block}\n`;
   } else {
-    // AGENTS.md 不存在，创建新文件
-    appendText = `# AGENTS.md — ${path.basename(projectPath)} 项目约定\n\n> 适用范围：本仓库内所有人类与 AI 会话。开工前先读完本文件。\n\n---\n\n${sections}\n`;
+    next = `# AGENTS.md — ${path.basename(projectPath)} 项目约定\n\n> 适用范围：本仓库内所有人类与 AI 会话。开工前先读完本文件。\n\n---\n\n${block}\n`;
   }
+  const changed = next !== existing;
+  let action = 'unchanged';
+  if (changed) {
+    if (!fileExisted) action = 'created';
+    else if (hasBlock) action = 'updated';
+    else action = 'appended';
+  }
+  return { agentsPath, fileExisted, hasBlock, changed, next, action, version };
+}
 
-  fs.writeFileSync(agentsPath, existing + appendText, 'utf-8');
-  return { written: true, path: agentsPath, created: !fileExisted };
+// 把通用约束章节写入项目 AGENTS.md（追加或按版本更新托管块；保留块外自定义内容）
+export function writeConstraintsToAgents(projectPath) {
+  const plan = planAgentsUpdate(projectPath);
+  if (plan.error) return { written: false, reason: plan.error };
+  if (!plan.changed) {
+    return { written: false, unchanged: true, action: 'unchanged', path: plan.agentsPath, version: plan.version, has_block: plan.hasBlock };
+  }
+  fs.writeFileSync(plan.agentsPath, plan.next, 'utf-8');
+  return {
+    written: true,
+    path: plan.agentsPath,
+    created: !plan.fileExisted,
+    action: plan.action,
+    version: plan.version,
+    has_block: true,
+  };
 }
 
 // 创建 docs/需求台账.md 骨架
@@ -95,9 +123,7 @@ function ensureRequirementLedger(projectPath) {
   const docsDir = path.join(projectPath, 'docs');
   fs.mkdirSync(docsDir, { recursive: true });
   const ledgerPath = path.join(docsDir, '需求台账.md');
-  if (fs.existsSync(ledgerPath)) {
-    return { created: false };
-  }
+  if (fs.existsSync(ledgerPath)) return { created: false };
   fs.writeFileSync(ledgerPath, REQUIREMENT_LEDGER_TEMPLATE, 'utf-8');
   return { created: true, path: ledgerPath };
 }
@@ -107,9 +133,7 @@ function ensureAcceptanceChecklist(projectPath) {
   const docsDir = path.join(projectPath, 'docs');
   fs.mkdirSync(docsDir, { recursive: true });
   const checklistPath = path.join(docsDir, '验收清单.md');
-  if (fs.existsSync(checklistPath)) {
-    return { created: false };
-  }
+  if (fs.existsSync(checklistPath)) return { created: false };
   fs.writeFileSync(checklistPath, ACCEPTANCE_CHECKLIST_TEMPLATE, 'utf-8');
   return { created: true, path: checklistPath };
 }
@@ -130,4 +154,68 @@ export function initProjectConstraints(projectPath) {
   };
 
   return { data: result };
+}
+
+// 把最新约束同步到已登记项目。
+// - 不指定 projectIds 时：同步全部已登记项目，但跳过 dev-board 自身与系统临时目录下的测试项目
+// - dryRun=true：只计算将发生的动作，不写入
+export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun = false } = {}) {
+  const version = getConstraintsVersion();
+  if (!version) return { errors: [{ field: 'constraints', message: '模板文件不存在或格式异常' }] };
+
+  let projects = [];
+  try {
+    projects = regAll('SELECT id, name, path FROM project ORDER BY created_at');
+  } catch (e) {
+    return { errors: [{ field: 'registry', message: e?.message || '读取项目注册表失败' }] };
+  }
+  const explicit = Array.isArray(projectIds) && projectIds.length > 0;
+  const wanted = explicit ? new Set(projectIds.map(String)) : null;
+  const tmpRoot = path.resolve(os.tmpdir()).toLowerCase();
+  const results = [];
+
+  for (const p of projects) {
+    if (wanted && !wanted.has(p.id)) continue;
+    const abs = path.resolve(p.path || '');
+    if (!wanted) {
+      if (abs.toLowerCase() === SELF_PROJECT_ROOT.toLowerCase()) continue;
+      if (abs.toLowerCase().startsWith(tmpRoot + path.sep)) continue;
+    }
+    if (!p.path || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+      results.push({ project_id: p.id, name: p.name, path: p.path, action: 'skipped', reason: '项目目录不存在' });
+      continue;
+    }
+    const plan = planAgentsUpdate(abs);
+    if (plan.error) {
+      results.push({ project_id: p.id, name: p.name, path: abs, action: 'skipped', reason: plan.error });
+      continue;
+    }
+    if (dryRun) {
+      results.push({ project_id: p.id, name: p.name, path: abs, action: plan.changed ? `would_${plan.action}` : 'unchanged', version: plan.version });
+      continue;
+    }
+    const r = writeConstraintsToAgents(abs);
+    results.push({
+      project_id: p.id, name: p.name, path: abs,
+      action: r.action || (r.written ? 'updated' : 'unchanged'),
+      changed: !!r.written, version: r.version, has_block: r.has_block,
+    });
+  }
+
+  if (explicit) {
+    const found = new Set(results.map((r) => r.project_id));
+    for (const id of wanted) {
+      if (!found.has(id)) results.push({ project_id: id, action: 'skipped', reason: '项目未登记' });
+    }
+  }
+
+  return {
+    data: {
+      version,
+      dry_run: !!dryRun,
+      total: results.length,
+      changed: results.filter((r) => r.changed || String(r.action || '').startsWith('would_')).length,
+      results,
+    },
+  };
 }

@@ -64,10 +64,14 @@
       "no_requirement": "未关联需求",
       "no_test_case": "缺测试用例",
       "no_test_record": "缺测试记录",
-      "no_pass": "测试未通过"
+      "no_pass": "测试未通过",
+      "last_run_failed": "完成但最新测试未通过"
     },
     "closure": {
       "title": "闭环状态",
+      "viewRun": "查看记录",
+      "lastRunFailedHint": "该计划已完成，但最新一次测试未通过；建议重新打开继续修复。",
+      "reopen": "重新打开（进行中）",
       "noRequirement": "未关联需求：先按需求制定计划",
       "recordVerify": "记录验证",
       "markDone": "标记完成",

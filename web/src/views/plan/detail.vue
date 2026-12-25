@@ -33,6 +33,41 @@
         <div class="detail-block__text">{{ acceptance }}</div>
       </div>
 
+      <div class="detail-block closure-block">
+        <div class="detail-block__label">{{ $t('plan.closure.title') }}</div>
+        <div class="closure-row">
+          <el-tag
+            v-for="r in (plan.requirements || [])"
+            :key="r.id"
+            size="small"
+            type="success"
+            effect="plain"
+            class="clickable-tag"
+            @click="goToRequirement(r.id)"
+          >{{ r.id }} · {{ $t('requirement.derived.' + r.derived_status) }}</el-tag>
+          <span v-if="!(plan.requirements || []).length" class="closure-warn">{{ $t('plan.closure.noRequirement') }}</span>
+          <span class="closure-stat">{{ $t('plan.card.testCasesCount') }} {{ plan.test_case_count ?? 0 }}</span>
+          <span class="closure-stat">{{ $t('plan.card.testRuns') }} {{ plan.test_passed_total ?? 0 }}/{{ plan.test_run_total ?? 0 }}</span>
+          <el-tag v-for="g in (plan.closure_gaps || [])" :key="g" size="small" type="danger" effect="plain">{{ $t('plan.gap.' + g) }}</el-tag>
+        </div>
+        <div v-if="hasLastRunFailed" class="closure-hint">
+          <span>{{ $t('plan.closure.lastRunFailedHint') }}</span>
+          <el-button size="small" type="warning" plain @click="reopenPlan">{{ $t('plan.closure.reopen') }}</el-button>
+        </div>
+        <div class="closure-actions">
+          <el-button size="small" type="primary" plain @click="verifyVisible = true">{{ $t('plan.closure.recordVerify') }}</el-button>
+          <el-button v-if="plan.status !== 'done'" size="small" type="success" plain @click="markDone">{{ $t('plan.closure.markDone') }}</el-button>
+        </div>
+        <div v-if="(plan.test_runs || []).length" class="run-list">
+          <div v-for="run in plan.test_runs.slice(0, 5)" :key="run.id" class="run-row" @click="openRun(run.id)">
+            <el-tag size="small" :type="run.status === 'passed' ? 'success' : 'danger'" effect="plain">{{ run.status }}</el-tag>
+            <span class="run-kind">{{ run.kind }}</span>
+            <span class="run-time">{{ fmtTime(run.started_at) }}</span>
+            <span class="run-link">{{ $t('plan.closure.viewRun') }}</span>
+          </div>
+        </div>
+      </div>
+
       <el-tabs v-if="tabs.length" v-model="activeTab" class="plan-tabs">
         <!-- 进度记录 -->
         <el-tab-pane v-if="hasChecklist" name="checklist" :label="checklistTabLabel">
@@ -174,6 +209,25 @@
   </el-dialog>
 
     <AiOpinion ref="opinionRef" entity="plan" :id="plan?.id || ''" :project-id="plan?.project_id || ''" />
+
+    <!-- 计划级人工验证：写一条 kind=manual 的 test_run，作为计划完成门槛的证据 -->
+    <el-dialog v-model="verifyVisible" :title="$t('plan.closure.recordVerify')" width="480px" append-to-body>
+      <el-form label-width="80px">
+        <el-form-item :label="$t('plan.closure.result')">
+          <el-radio-group v-model="verifyForm.result">
+            <el-radio value="passed">{{ $t('plan.closure.passed') }}</el-radio>
+            <el-radio value="failed">{{ $t('plan.closure.failed') }}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item :label="$t('plan.closure.note')">
+          <el-input v-model="verifyForm.note" type="textarea" :rows="4" :placeholder="$t('plan.closure.notePlaceholder')" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="verifyVisible = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="verifying" @click="submitVerify">{{ $t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <script setup>
@@ -184,7 +238,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import { ajaxBack } from '@/utils/request';
-import { removePlan } from '@/api/plan';
+import { getPlan, editPlan, removePlan, verifyPlan } from '@/api/plan';
 import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
 import AiOpinion from '@/components/AiOpinion.vue';
@@ -192,11 +246,16 @@ import CopyId from '@/components/CopyId.vue';
 
 const router = useRouter();
 const { t } = useI18n({ useScope: 'global' });
-const emit = defineEmits(['closed', 'edit']);
+const emit = defineEmits(['closed', 'edit', 'updated', 'deleted']);
 
 const plan = ref(null);
 const opinionRef = ref(null);
 const planBugs = ref([]);
+// 计划级人工验证（写 kind=manual 的 test_run）
+const verifyVisible = ref(false);
+const verifying = ref(false);
+const verifyForm = ref({ result: 'passed', note: '' });
+const hasLastRunFailed = computed(() => (plan.value?.closure_gaps || []).includes('last_run_failed'));
 const activeTab = ref('');
 const activeTcKey = ref('');
 const activeDoc = ref('');
@@ -359,6 +418,73 @@ const goToBug = (bugId) => {
   router.push({ name: 'bugs', query: { q: bugId } });
 };
 
+const fmtTime = (s) => {
+  if (!s) return '-';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return String(s);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+const goToRequirement = (rid) => {
+  if (!rid) return;
+  hideDialog();
+  router.push({ name: 'requirements', query: { q: rid } });
+};
+
+const openRun = (runId) => {
+  if (!runId) return;
+  hideDialog();
+  router.push({ name: 'test-runs', query: { run: runId } });
+};
+
+const reloadPlan = async () => {
+  if (!plan.value) return;
+  try {
+    const data = await getPlan(plan.value.id, plan.value.project_id);
+    if (data) plan.value = data;
+  } catch { /* 保持旧数据，错误已由请求层提示 */ }
+};
+
+const submitVerify = async () => {
+  if (!plan.value || verifying.value) return;
+  verifying.value = true;
+  try {
+    const r = await verifyPlan(plan.value.id, {
+      project_id: plan.value.project_id,
+      result: verifyForm.value.result,
+      note: verifyForm.value.note,
+    });
+    if (r?.plan) plan.value = r.plan;
+    else await reloadPlan();
+    verifyVisible.value = false;
+    verifyForm.value = { result: 'passed', note: '' };
+    ElMessage.success(t('message.saveSuccess'));
+    emit('updated');
+  } catch (e) {
+    const errs = e?.response?.data?.errors;
+    ElMessage.error(Array.isArray(errs) && errs.length ? errs.map((x) => x.message).join('；') : (e?.message || t('message.fieldError')));
+  } finally {
+    verifying.value = false;
+  }
+};
+
+const setPlanStatus = async (status) => {
+  if (!plan.value) return;
+  try {
+    await editPlan({ id: plan.value.id, project_id: plan.value.project_id, status });
+    await reloadPlan();
+    ElMessage.success(t('message.saveSuccess'));
+    emit('updated');
+  } catch (e) {
+    const errs = e?.response?.data?.errors;
+    ElMessage.error(Array.isArray(errs) && errs.length ? errs.map((x) => x.message).join('；') : (e?.message || t('message.fieldError')));
+  }
+};
+
+const markDone = () => setPlanStatus('done');
+const reopenPlan = () => setPlanStatus('in_progress');
+
 const showDialogByDataExternal = (v, data) => {
   showDialogByData(v, data);
   plan.value = data;
@@ -367,9 +493,11 @@ const showDialogByDataExternal = (v, data) => {
   // 默认打开第一个可用的标签页
   activeTab.value = tabs.value[0] || '';
   loadPlanBugs();
+  // 列表给的是精简计划：补一次详情，拿到闭环字段（关联需求/缺口/测试记录）
+  reloadPlan();
 };
 
-defineExpose({ showDialogByData: showDialogByDataExternal });
+defineExpose({ showDialogByData: showDialogByDataExternal, hideDialog });
 </script>
 
 <style scoped>

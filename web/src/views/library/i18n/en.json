@@ -7,6 +7,7 @@
     "syncFailed": "Sync failed, check server logs and project source docs",
     "addEntry": "Add {name}",
     "tabs": {
+      "doc": "Document",
       "docs": "Documents",
       "acceptance": "Acceptance",
       "requirement": "Requirements"
@@ -17,7 +18,14 @@
       "accSearch": "Search ID / item / method / test file",
       "reqSearch": "Search ID / title / status / acceptance ID",
       "allSeries": "All series",
-      "allKinds": "All types"
+      "allKinds": "All types",
+      "allCoverage": "All coverage"
+    },
+    "coverage": {
+      "covered": "Covered",
+      "in_progress": "In progress",
+      "failed": "Test failed",
+      "unlinked": "No requirement"
     },
     "kind": {
       "requirement": "Requirement",
@@ -44,6 +52,7 @@
     "relatedRaw": "Raw related field",
     "acceptanceIds": "Acceptance IDs",
     "clickToView": "click to view item",
+    "detail": "Details",
     "docDetail": "Document",
     "accDetail": "Acceptance item",
     "reqDetail": "Requirement item",

@@ -36,8 +36,60 @@ export function getPreviewModeLabel(filePath) {
   return 'Text';
 }
 
+// Markdown 渲染输出消毒：防存储型 XSS（项目文档 / 测试用例 / 附件内容视为不可信输入）
+const DANGEROUS_TAGS = new Set(['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base', 'form', 'button', 'select', 'textarea', 'option', 'input', 'svg', 'math', 'template', 'noscript']);
+const ALLOWED_TAGS = new Set(['a', 'p', 'br', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'img', 'div', 'span', 'dl', 'dt', 'dd', 'figure', 'figcaption', 'details', 'summary', 'kbd', 'abbr']);
+const GLOBAL_ATTRS = new Set(['class', 'title', 'lang', 'dir']);
+function safeUrl(url, isImage = false) {
+  const v = String(url || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  if (!isImage && /^mailto:/i.test(v)) return v;
+  if (isImage && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(v)) return v;
+  if (/^(\/(?!\/)|\.\.?\/|#)/.test(v)) return v;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(v)) return ''; // 其它协议（javascript:/vbscript:/data:text 等）一律拒绝
+  return v;
+}
+export function sanitizeHtml(html) {
+  if (typeof DOMParser === 'undefined') return '';
+  const doc = new DOMParser().parseFromString(`<div id="md-root">${String(html || '')}</div>`, 'text/html');
+  const root = doc.getElementById('md-root');
+  if (!root) return '';
+  const walk = (node) => {
+    for (const child of Array.from(node.children)) {
+      const tag = child.tagName.toLowerCase();
+      if (DANGEROUS_TAGS.has(tag)) { child.remove(); continue; }
+      if (!ALLOWED_TAGS.has(tag)) {
+        walk(child);
+        child.replaceWith(...Array.from(child.childNodes));
+        continue;
+      }
+      for (const attr of Array.from(child.attributes)) {
+        const name = attr.name.toLowerCase();
+        let keep = GLOBAL_ATTRS.has(name);
+        if (tag === 'a' && name === 'href') { keep = true; child.setAttribute('rel', 'noopener noreferrer'); child.setAttribute('target', '_blank'); }
+        else if (tag === 'img' && name === 'src') keep = true;
+        else if (tag === 'img' && (name === 'alt' || name === 'width' || name === 'height')) keep = true;
+        else if ((tag === 'td' || tag === 'th') && (name === 'colspan' || name === 'rowspan' || name === 'align')) keep = true;
+        else if (tag === 'ol' && name === 'start') keep = true;
+        else if (tag === 'code' || tag === 'pre' || tag === 'div' || tag === 'span' || tag === 'p' || tag === 'th' || tag === 'td' || tag === 'li') {
+          if (name === 'align' || (name === 'data-lang' && (tag === 'code' || tag === 'pre'))) keep = true;
+        }
+        if (!keep) { child.removeAttribute(attr.name); continue; }
+        if ((name === 'href' || name === 'src')) {
+          const clean = safeUrl(attr.value, tag === 'img');
+          if (clean) child.setAttribute(attr.name, clean); else child.removeAttribute(attr.name);
+        }
+      }
+      walk(child);
+    }
+  };
+  walk(root);
+  return root.innerHTML;
+}
+
 export function renderMarkdown(content) {
-  return marked.parse(String(content || ''));
+  return sanitizeHtml(marked.parse(String(content || '')));
 }
 
 export function renderCodeAsHtml(content, filePath) {

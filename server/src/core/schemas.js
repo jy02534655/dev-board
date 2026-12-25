@@ -29,9 +29,14 @@ export const schemas = {
       category: { type: 'string', maxLength: 64, description: '分类（如 01-世界地图与NPC）' },
       priority: { type: 'string', enum: ['', 'P0', 'P1', 'P2', 'P3'], description: '优先级' },
       status: { type: 'string', enum: PLAN_STATUSES, description: '状态' },
+      requirement_ids: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '关联需求编号（至少 1 条）。创建计划时必填，服务端会写入需求台账「关联 bug/计划」列，形成需求→计划闭环；完成计划（status=done）前也会校验该关联。',
+      },
       config: {
         type: 'object',
-        description: '动态配置：summary 概述；acceptance 验收标准；checklist 进度记录；test_cases 测试用例；linked_bugs 关联 Bug；fields 自定义字段；source_dir 来源目录',
+        description: '动态配置：summary 概述；acceptance 验收标准；checklist 进度记录；test_cases 测试用例（完成计划前必须非空）；linked_bugs 关联 Bug；fields 自定义字段；source_dir 来源目录',
         properties: {
           summary: { type: 'string' },
           acceptance: { type: 'string' },

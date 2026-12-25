@@ -38,7 +38,7 @@
       <el-form-item :label="$t('script.timeout')">
         <el-input-number v-model="form.timeout" :min="1" :max="7200" />
       </el-form-item>
-      <el-form-item :label="$t('script.gate')">
+      <el-form-item :label="$t('script.gate.label')">
         <el-select v-model="form.gate" style="width:100%">
           <el-option v-for="g in gates" :key="g" :label="$t('script.gate.' + g)" :value="g" />
         </el-select>
