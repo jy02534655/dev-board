@@ -47,15 +47,23 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
     response_format: { type: 'json_object' },
   };
   let res;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 90000);
   try {
     res = await fetch(endpoint(baseUrl), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(body),
+      signal: controller.signal,
     });
   } catch (e) {
+    clearTimeout(timer);
+    if (e.name === 'AbortError') {
+      return { ok: false, message: 'AI 请求超时（90 秒），模型响应过慢，请稍后重试或切换模型' };
+    }
     return { ok: false, message: `AI 请求失败：${e?.message || e}` };
   }
+  clearTimeout(timer);
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
     return { ok: false, message: `AI 服务返回 HTTP ${res.status}：${txt.slice(0, 300)}` };
@@ -78,11 +86,12 @@ export async function askStructured({ system, user, schemaHint, maxTokens = 1200
   }
 }
 
-// AI 结构化抽取：把自由文本按实体 schema 抽成可编辑表单字段（不落库，落库仍走 managers 校验层）
+// AI 结构化抽取：对话式逐步收集信息（参考智能导购模式）
+// 核心：AI 先复述理解 → 检查关键缺失字段 → 一次只问一个 → 信息足够后才输出完整结构化结果
 const EXTRACT_SYSTEM = {
-  bug: '你是资深测试工程师。从给定文本中抽取 Bug 结构化字段，字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
-  requirement: '你是资深产品经理。从给定文本中抽取需求台账字段，字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
-  plan: '你是资深项目经理。从给定文本中抽取计划字段，字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  bug: '你是资深测试工程师，正在和用户对话理解一个 Bug。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个 Bug 的理解（不要照抄原文，要概括）。\n2. 检查关键字段（标题 title、分类 type、严重度 severity、描述 description、复现步骤 steps）是否已从对话中获取。\n3. 如果有关键字段缺失，只问一个最重要的缺失字段，不要一次问多个。\n4. 用户回答后，继续检查下一个缺失字段，直到所有关键字段都已获取，或用户说“就这些了/可以了”。\n5. 当所有关键字段都获取后，设置 ready=true，输出完整的结构化字段（所有字段，缺失的留空字符串）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  requirement: '你是资深产品经理，正在和用户对话理解一个需求。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个需求的理解（不要照抄原文，要概括）。\n2. 检查关键字段（标题 title、分类 type、依据 basis、实现状态 impl_status）是否已从对话中获取。\n3. 如果有关键字段缺失，只问一个最重要的缺失字段，不要一次问多个。\n4. 用户回答后，继续检查下一个缺失字段，直到所有关键字段都已获取，或用户说“就这些了/可以了”。\n5. 当所有关键字段都获取后，设置 ready=true，输出完整的结构化字段（所有字段，缺失的留空字符串）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  plan: '你是资深项目经理，正在和用户对话理解一个开发计划。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个计划的理解（不要照抄原文，要概括）。\n2. 检查关键字段（标题 title、分类 category、优先级 priority、概述 summary）是否已从对话中获取。\n3. 如果有关键字段缺失，只问一个最重要的缺失字段，不要一次问多个。\n4. 用户回答后，继续检查下一个缺失字段，直到所有关键字段都已获取，或用户说“就这些了/可以了”。\n5. 当所有关键字段都获取后，设置 ready=true，输出完整的结构化字段（所有字段，缺失的留空字符串）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
 };
 
 // 动态生成 schemaHint：从 schemas.js 的 JSON Schema 提取可编辑字段，避免双维护
@@ -98,10 +107,14 @@ function buildSchemaHint(entity, { mode = 'create', excludeFields = [] } = {}) {
   return JSON.stringify({
     entity,
     mode,
-    schema: props,
-    required: (schema.required || []).filter((r) => !excludeFields.includes(r)),
+    schema: {
+      response: { type: 'string', description: '用一两句自然语言概括你对用户输入的理解，或主动提问缺失的字段' },
+      ready: { type: 'boolean', description: '是否已收集到足够信息可以输出完整结构化结果。true 时输出所有字段，false 时只输出 response（提问）' },
+      ...props,
+    },
+    required: ['response', 'ready'],
     additionalProperties: false,
-    example: tpl.example,
+    example: { response: '我理解你想做一个XX功能，还需要了解分类信息', ready: false },
   }, null, 2);
 }
 
@@ -112,7 +125,7 @@ async function extractEntity(entity, { projectId, text, history = [] }) {
     system,
     user: String(text || '').slice(0, 12000),
     schemaHint: buildSchemaHint(entity, { mode: 'create' }),
-    maxTokens: 1400,
+    maxTokens: 2000,
     history,
   });
 }
@@ -146,9 +159,9 @@ export async function generateOpinion({ entity, record, instruction = '' }) {
 
 // AI 辅助更新：用户描述意图，AI 基于当前记录生成更新后的字段值（返回可编辑字段 + 变更说明 + 预校验结果）
 const UPDATE_SYSTEM = {
-  bug: '你是资深测试工程师。用户会描述对某条 Bug 的修改意图（如"把严重度改成 high，补充复现步骤"）。请基于当前 Bug 信息，生成更新后的字段值。只输出需要变更的字段，不要输出未变更的字段。字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
-  plan: '你是资深项目经理。用户会描述对某条计划的修改意图（如"把优先级改成 P0，更新概述"）。请基于当前计划信息，生成更新后的字段值。只输出需要变更的字段，不要输出未变更的字段。字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
-  requirement: '你是资深产品经理。用户会描述对某条需求的修改意图（如"把实现状态改成已实现，补充依据"）。请基于当前需求信息，生成更新后的字段值。只输出需要变更的字段，不要输出未变更的字段。字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  bug: '你是资深测试工程师。用户会描述对某条 Bug 的修改意图。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个修改意图的理解（概括，不要照抄）。\n2. 检查用户是否明确了要变更哪些字段、改成什么值。如果修改意图模糊（如“改一下这个 Bug”），只问一个最关键的缺失字段（要改哪个字段、改成什么）。\n3. 用户回答后，继续确认下一个不明确字段，直到所有变更字段都明确，或用户说“就这些了/可以了”。\n4. 当所有变更字段都明确后，设置 ready=true，只输出需要变更的字段（未变更的字段不要输出）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  plan: '你是资深项目经理。用户会描述对某条计划的修改意图。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个修改意图的理解（概括，不要照抄）。\n2. 检查用户是否明确了要变更哪些字段、改成什么值。如果修改意图模糊，只问一个最关键的缺失字段（要改哪个字段、改成什么）。\n3. 用户回答后，继续确认下一个不明确字段，直到所有变更字段都明确，或用户说“就这些了/可以了”。\n4. 当所有变更字段都明确后，设置 ready=true，只输出需要变更的字段（未变更的字段不要输出）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
+  requirement: '你是资深产品经理。用户会描述对某条需求的修改意图。\n\n工作流程：\n1. 先用一两句自然语言复述你对这个修改意图的理解（概括，不要照抄）。\n2. 检查用户是否明确了要变更哪些字段、改成什么值。如果修改意图模糊，只问一个最关键的缺失字段（要改哪个字段、改成什么）。\n3. 用户回答后，继续确认下一个不明确字段，直到所有变更字段都明确，或用户说“就这些了/可以了”。\n4. 当所有变更字段都明确后，设置 ready=true，只输出需要变更的字段（未变更的字段不要输出）。\n\n注意：字段缺失时留空字符串，不要编造事实。枚举字段无法确定时填 null。',
 };
 
 // 预校验：把 AI 返回的字段合并到原始记录上，用 validation.js 做字段级校验（partial=true，编辑模式允许缺失必填）

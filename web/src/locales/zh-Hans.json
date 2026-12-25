@@ -75,7 +75,8 @@
     "ai": "AI",
     "thinking": "思考过程",
     "formEmpty": "输入内容后点击「AI 提取」",
-    "formLabel": "提取结果（可编辑）",
+    "collecting": "AI 正在收集信息…",
+    "formLabel": "确认以下提取结果（可编辑）",
     "fields": {
       "title": "标题",
       "type": "分类",
@@ -117,7 +118,8 @@
     "modelPlaceholder": "如 gpt-4o-mini / deepseek-chat",
     "formRequired": "名称与模型 ID 必填",
     "removeConfirm": "确认删除模型「{name}」？",
-    "switched": "已切换到 {name}"
+    "switched": "已切换到 {name}",
+    "updateCollecting": "AI 正在收集信息…"
   },
   "file": {
     "syntaxOk": "语法正确"
@@ -126,6 +128,7 @@
     "saveSuccess": "保存成功",
     "deleteSuccess": "删除成功",
     "networkError": "网络错误，请稍后重试",
+    "timeout": "请求超时，请稍后重试",
     "fieldError": "提交失败，请检查表单"
   },
   "lib": {

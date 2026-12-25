@@ -75,7 +75,8 @@
     "ai": "AI",
     "thinking": "Thinking",
     "formEmpty": "Enter content and click Extract with AI",
-    "formLabel": "Extracted result (editable)",
+    "collecting": "AI is collecting information...",
+    "formLabel": "Confirm extracted result (editable)",
     "fields": {
       "title": "Title",
       "type": "Category",
@@ -117,7 +118,8 @@
     "modelPlaceholder": "e.g. gpt-4o-mini / deepseek-chat",
     "formRequired": "Name and model ID are required",
     "removeConfirm": "Remove model \"{name}\"?",
-    "switched": "Switched to {name}"
+    "switched": "Switched to {name}",
+    "updateCollecting": "AI is collecting information..."
   },
   "file": {
     "syntaxOk": "Syntax OK"
@@ -126,6 +128,7 @@
     "saveSuccess": "Saved",
     "deleteSuccess": "Deleted",
     "networkError": "Network error, please retry",
+    "timeout": "Request timed out, please retry",
     "fieldError": "Submit failed, please check the form"
   },
   "lib": {

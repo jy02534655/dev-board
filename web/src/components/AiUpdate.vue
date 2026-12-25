@@ -50,7 +50,8 @@
 
       <!-- 右栏：字段对比编辑 -->
       <div class="update-right">
-        <div v-if="!form" class="update-empty">{{ $t('ai.updateEmpty') }}</div>
+        <div v-if="!form && !hasStructured" class="update-empty">{{ $t('ai.updateEmpty') }}</div>
+        <div v-else-if="!form" class="update-empty">{{ $t('ai.updateCollecting') }}</div>
         <template v-else>
           <div class="update-form-label">{{ $t('ai.updateFormLabel') }}</div>
           <el-form label-width="100px" :model="form" class="update-form">
@@ -125,6 +126,7 @@ const form = ref(null);
 const originals = ref({});
 const changes = ref([]);
 const validationErrors = ref([]);
+const hasStructured = ref(false); // AI 是否已返回结构化字段（即使未 ready）
 
 // 模型配置
 const models = ref([]);
@@ -212,25 +214,39 @@ const onSend = async () => {
       instruction: userMsg,
       history,
     });
-    // 添加 AI 回复到历史
-    const aiContent = JSON.stringify(data?.fields || {}, null, 2);
+    // AI 可能返回 { response, ready, ...fields } 或直接 { ...fields }（兼容旧格式）
+    const raw = (data && data.schema && typeof data.schema === 'object') ? data.schema : data;
+    // 显示自然语言回复而非原始 JSON
+    const aiContent = raw?.response || '(请补充信息)';
     messages.value.push({
       role: 'assistant',
       content: aiContent,
       reasoning: data?.reasoning || null,
     });
-    // 更新表单
-    const fieldsData = data?.fields || {};
-    changes.value = data?.changes || [];
-    validationErrors.value = data?.validationErrors || [];
-    const filtered = {};
-    for (const f of fields.value) {
-      if (fieldsData[f.key] !== undefined && fieldsData[f.key] !== '') {
-        filtered[f.key] = fieldsData[f.key];
+    // ready=true 或 AI 返回了结构化字段，视为信息已足够
+    const hasStructuredFields = raw && Object.keys(raw).some((k) => k !== 'response' && k !== 'ready' && raw[k] !== undefined && raw[k] !== null && raw[k] !== '');
+    const isReady = raw?.ready === true || hasStructuredFields;
+    if (isReady) {
+      hasStructured.value = true;
+      const { response, ready: _r, ...fieldsData } = raw || {};
+      const filtered = {};
+      for (const f of fields.value) {
+        if (fieldsData[f.key] !== undefined && fieldsData[f.key] !== null && fieldsData[f.key] !== '') {
+          filtered[f.key] = fieldsData[f.key];
+        }
       }
+      // 合并到现有表单（保留用户已编辑的值），首次则初始化
+      if (form.value) {
+        for (const [k, v] of Object.entries(filtered)) {
+          if (v !== undefined && v !== null && v !== '') form.value[k] = v;
+        }
+      } else {
+        form.value = filtered;
+        originals.value = { ...filtered };
+      }
+      changes.value = data?.changes || [];
+      validationErrors.value = data?.validationErrors || [];
     }
-    form.value = { ...filtered };
-    originals.value = { ...filtered };
     await scrollToBottom();
   } catch { /* 错误已由 request 层提示 */ } finally { loading.value = false; }
 };
@@ -252,6 +268,7 @@ const show = () => {
   changes.value = [];
   validationErrors.value = [];
   originals.value = {};
+  hasStructured.value = false;
   messages.value = [];
   showDialog();
   loadModels();
@@ -262,6 +279,7 @@ const onClose = () => {
   changes.value = [];
   validationErrors.value = [];
   originals.value = {};
+  hasStructured.value = false;
   messages.value = [];
   emit('closed');
 };
