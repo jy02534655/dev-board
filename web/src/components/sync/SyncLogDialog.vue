@@ -18,8 +18,14 @@
       <el-table-column :label="$t('sync.logDuration')" width="100">
         <template #default="{ row }">{{ row.duration_ms != null ? (row.duration_ms / 1000).toFixed(1) + 's' : '—' }}</template>
       </el-table-column>
-      <el-table-column :label="$t('sync.logError')" min-width="160" show-overflow-tooltip>
-        <template #default="{ row }"><span class="log-error">{{ row.error || '—' }}</span></template>
+      <el-table-column :label="$t('sync.logError')" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }">
+          <div v-if="row.error" class="log-error-cell">
+            <span class="log-error">{{ row.error }}</span>
+            <el-button size="small" link :icon="CopyDocument" @click="copyError(row)">{{ $t('sync.copyError') }}</el-button>
+          </div>
+          <span v-else class="log-error">—</span>
+        </template>
       </el-table-column>
     </el-table>
 
@@ -41,6 +47,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { CopyDocument } from '@element-plus/icons-vue';
 import { getSyncLog, clearSyncLog } from '@/api/sync';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -66,6 +73,13 @@ const load = async () => {
     rows.value = r.data || [];
     total.value = r.total || 0;
   } catch { rows.value = []; total.value = 0; } finally { loading.value = false; }
+};
+
+const copyError = async (row) => {
+  try {
+    await navigator.clipboard.writeText(row.error || '');
+    ElMessage.success(t('sync.copiedError'));
+  } catch { ElMessage.error(t('sync.copyFail')); }
 };
 
 const onClear = () => {
@@ -95,5 +109,7 @@ defineExpose({
 .log-head { display: flex; justify-content: flex-end; margin-bottom: 10px; }
 .log-pager { display: flex; justify-content: flex-end; margin-top: 10px; }
 .log-empty { color: var(--text-tertiary); font-size: 13px; text-align: center; padding: 18px 0; }
+.log-error-cell { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.log-error-cell .el-button { flex: none; }
 .log-error { color: var(--el-color-danger); font-size: 12px; }
 </style>
