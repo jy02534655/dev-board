@@ -2850,7 +2850,7 @@ export function getChangeLogs({ projectId, entity, entityKey } = {}) {
 export function setRequirementArchived(key, archived, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return locError(loc);
-  pRun(loc.entry, 'UPDATE requirement SET archived = ? WHERE key = ?', [archived ? 1 : 0, key]);
+  pRun(loc.entry, 'UPDATE requirement SET archived = ?, updated_at = ? WHERE key = ?', [archived ? 1 : 0, now(), key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
     action: archived ? 'archive' : 'unarchive',
@@ -2873,7 +2873,7 @@ export function batchArchiveRequirements({ projectId, keys = [], archived = true
 export function verifyRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return locError(loc);
-  pRun(loc.entry, 'UPDATE requirement SET verified_at = ? WHERE key = ?', [now(), key]);
+  pRun(loc.entry, 'UPDATE requirement SET verified_at = ?, updated_at = ? WHERE key = ?', [now(), now(), key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
     action: 'verify', changes: [],
@@ -2884,7 +2884,7 @@ export function verifyRequirement(key, projectId) {
 export function setRequirementAiOpinion(key, opinion, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return locError(loc);
-  pRun(loc.entry, 'UPDATE requirement SET ai_opinion = ? WHERE key = ?', [String(opinion || ''), key]);
+  pRun(loc.entry, 'UPDATE requirement SET ai_opinion = ?, updated_at = ? WHERE key = ?', [String(opinion || ''), now(), key]);
   recordChangeLog(loc.entry, {
     entity: 'requirement', entityKey: key, entityId: loc.row.id,
     action: 'ai_opinion', changes: [],
