@@ -106,12 +106,9 @@ requirementsRouter.post('/batch-archive', (req, res) => {
   res.json({ success: true, data: r.data });
 });
 // 清理需求台账里指向已不存在计划/Bug 的编号：POST /api/requirements/cleanup-links
-requirementsRouter.post('/cleanup-links', async (req, res) => {
-  const projectId = req.body?.project_id || req.query.project_id;
-  const r = await cleanupStaleLinks({ projectId });
-  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
-  res.json({ success: true, data: r.data });
-});
+requirementsRouter.post('/cleanup-links', handle((req) => cleanupStaleLinks({
+  projectId: req.body?.project_id || req.query.project_id,
+})));
 requirementsRouter.get('/:key', (req, res) => {
   const r = m.getRequirement(req.params.key, req.query.project_id);
   if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
