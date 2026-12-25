@@ -69,6 +69,9 @@ try {
   // 编码守卫单测（不依赖服务，直连校验层）
   await runStep('编码守卫单测', process.execPath, ['tests/encoding_guard_unit.mjs']);
 
+  // URL 消毒器单测（不依赖服务）
+  await runStep('URL 消毒单测', process.execPath, ['tests/safe_url_unit.mjs']);
+
   // 2. REST 全量回归
   await runStep('REST 全量回归', 'python', ['tests/rest_regress.py'], { DEVBOARD_BASE: BASE, DEVBOARD_TMP: TMP });
 

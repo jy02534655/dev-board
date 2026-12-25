@@ -40,15 +40,19 @@ export function getPreviewModeLabel(filePath) {
 const DANGEROUS_TAGS = new Set(['script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base', 'form', 'button', 'select', 'textarea', 'option', 'input', 'svg', 'math', 'template', 'noscript']);
 const ALLOWED_TAGS = new Set(['a', 'p', 'br', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'ins', 'mark', 'small', 'sub', 'sup', 'code', 'pre', 'blockquote', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'hr', 'img', 'div', 'span', 'dl', 'dt', 'dd', 'figure', 'figcaption', 'details', 'summary', 'kbd', 'abbr']);
 const GLOBAL_ATTRS = new Set(['class', 'title', 'lang', 'dir']);
-function safeUrl(url, isImage = false) {
+export function safeUrl(url, isImage = false) {
   const v = String(url || '').trim();
   if (!v) return '';
-  if (/^https?:\/\//i.test(v)) return v;
-  if (!isImage && /^mailto:/i.test(v)) return v;
-  if (isImage && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(v)) return v;
-  if (/^(\/(?!\/)|\.\.?\/|#)/.test(v)) return v;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(v)) return ''; // 其它协议（javascript:/vbscript:/data:text 等）一律拒绝
-  return v;
+  // 浏览器解析 URL 时会剥离 ASCII 控制字符/空白（如 java\nscript:），判定前先清理防止绕过
+  const probe = v.replace(/[\u0000-\u0020\u007f]/g, '');
+  if (!probe) return '';
+  if (/^https?:\/\//i.test(probe)) return probe;
+  if (!isImage && /^mailto:/i.test(probe)) return probe;
+  if (isImage && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(probe)) return probe;
+  if (/^(\/(?!\/)|\.\.?\/|#)/.test(probe)) return probe;
+  if (/^\/\//.test(probe)) return ''; // 协议相对 URL 一律拒绝
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(probe)) return ''; // 其它协议（javascript:/vbscript:/data:text 等）一律拒绝
+  return probe;
 }
 export function sanitizeHtml(html) {
   if (typeof DOMParser === 'undefined') return '';
