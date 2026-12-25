@@ -471,7 +471,7 @@ const formatDateTime = (iso) => {
 .plan-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .plan-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .plan-card__transferred { cursor: default; }
-.plan-card__id { font-size: 12px; color: var(--text-secondary); }
+.plan-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .plan-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
 .plan-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

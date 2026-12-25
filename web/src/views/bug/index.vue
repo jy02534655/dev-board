@@ -499,7 +499,7 @@ const formatDateTime = (iso) => {
 .bug-card--focus { border-left: 3px solid var(--danger); }
 .bug-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .bug-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-.bug-card__id { font-size: 12px; color: var(--text-secondary); }
+.bug-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .bug-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
 .bug-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bug-card__desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

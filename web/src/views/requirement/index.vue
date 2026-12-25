@@ -84,14 +84,17 @@
             class="req-card"
           >
             <div class="req-card__header">
-              <el-checkbox
-                v-if="r.kind === 'requirement'"
-                :model-value="selected.includes(r.key)"
-                class="req-card__check"
-                @click.stop
-                @change="toggleSelect(r.key)"
-              />
-              <span class="req-card__id mono">{{ r.id }}</span>
+              <div class="req-card__lead">
+                <el-checkbox
+                  v-if="r.kind === 'requirement'"
+                  :model-value="selected.includes(r.key)"
+                  class="req-card__check"
+                  @click.stop
+                  @change="toggleSelect(r.key)"
+                />
+                <span class="req-card__id mono">{{ r.id }}</span>
+                <CopyId :text="r.id" />
+              </div>
               <div class="req-card__badges">
                 <el-tag v-if="r.kind !== 'requirement'" size="small" type="info" effect="plain">{{ $t('requirement.kind.' + r.kind) }}</el-tag>
                 <el-tag v-if="r.status" size="small" effect="plain">{{ r.status }}</el-tag>
@@ -489,8 +492,9 @@ onMounted(applyQuery);
 .req-card:hover { box-shadow: var(--shadow-md); }
 .req-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .req-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
-.req-card__id { font-size: 12px; color: var(--text-secondary); }
-.req-card__cat { font-size: 12px; color: var(--text-tertiary); }
+.req-card__lead { display: flex; align-items: center; gap: 2px; flex: none; }
+.req-card__id { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+.req-card__cat { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 .req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .req-card__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
