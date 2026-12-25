@@ -236,27 +236,45 @@ registerProvider('http', {
 
 // ─── Provider：turso（libSQL 嵌入式副本） ───
 // 需要 @libsql/client 与账号 token（config.tursoUrl / config.token）；未安装包或未配置时不可用
+function tursoFriendlyError(err, config) {
+  const msg = String(err?.message || err);
+  if (/401|unauthorized/i.test(msg)) {
+    return 'Turso 鉴权失败（401）：token 无效或已过期，请到 Turso 控制台重新生成 token 后在同步设置里更新';
+  }
+  if (!String(config.tursoUrl || '').trim()) return 'Turso 未配置 Database URL（libsql:// 开头）';
+  return `Turso 同步失败：${msg.slice(0, 200)}`;
+}
 registerProvider('turso', {
   capabilities: () => ({ auto: true, incremental: true, protocol: 'libsql-replica' }),
   async push(projectId, payload, config = {}) {
     const { createClient } = await import('@libsql/client');
     const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
-    await client.execute(`CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)`);
-    await client.execute(`INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
-      [projectId, JSON.stringify(payload), now()]);
-    const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
-    await client.close();
-    return { pushed: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+    try {
+      await client.execute(`CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      await client.execute(`INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
+        [projectId, JSON.stringify(payload), now()]);
+      const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
+      return { pushed: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+    } catch (err) {
+      throw new Error(tursoFriendlyError(err, config));
+    } finally {
+      try { await client.close(); } catch { /* ignore */ }
+    }
   },
   async pull(projectId, cursor, config = {}) {
     const { createClient } = await import('@libsql/client');
     const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
-    const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
-    await client.close();
-    if (!row.rows?.length) return { tables: {}, cursor: '', pulled: 0 };
-    const payload = JSON.parse(row.rows[0][0]);
-    return { tables: payload.tables || {}, cursor: '', pulled: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+    try {
+      const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
+      if (!row.rows?.length) return { tables: {}, cursor: '', pulled: 0 };
+      const payload = JSON.parse(row.rows[0][0]);
+      return { tables: payload.tables || {}, cursor: '', pulled: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+    } catch (err) {
+      throw new Error(tursoFriendlyError(err, config));
+    } finally {
+      try { await client.close(); } catch { /* ignore */ }
+    }
   },
 });
 
