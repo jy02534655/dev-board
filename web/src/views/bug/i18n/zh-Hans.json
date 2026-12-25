@@ -25,6 +25,8 @@
       "searchPlaceholder": "搜索编号 / 标题 / 描述 / 代码位置",
       "allCategories": "全部分类",
       "allStatuses": "全部状态",
+      "archivedTab": "已归档",
+      "showArchived": "显示已归档",
       "allSeverities": "全部严重度",
       "focusOnly": "仅看重点关注"
     },
@@ -87,13 +89,14 @@
       "noPlan": "无关联",
       "transferred": "转需求",
       "planStatus": "需求状态",
+      "archived": "已归档",
       "noDesc": "暂无描述",
       "steps": "复现"
     },
     "checkVerified": "已人工核验",
     "checkAction": "人工核验",
     "archive": "归档",
-    "unarchive": "开启",
+    "unarchive": "取消归档",
     "checked": "已标记人工核验"
   }
 }

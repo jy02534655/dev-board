@@ -661,9 +661,15 @@ export function listBugs({ projectId, planId, q, category, status, severity, foc
       const f = focus === true || focus === 1 || focus === '1' || focus === 'true';
       where.push('b.focus = ?'); params.push(f ? 1 : 0);
     }
-    if (archived !== undefined && archived !== null && archived !== '') {
+    if (archived === 'all' || archived === 'any') {
+      // 显式要求展示全部（含归档）；默认只返回未归档 Bug
+    } else if (archived === undefined || archived === null || archived === '') {
+      where.push('b.archived = ?');
+      params.push(0);
+    } else {
       const a = archived === true || archived === 1 || archived === '1' || archived === 'true';
-      where.push('b.archived = ?'); params.push(a ? 1 : 0);
+      where.push('b.archived = ?');
+      params.push(a ? 1 : 0);
     }
     applyQ(where, params, q, BUG_SEARCH_COLS.map((c) => `b.${c}`));
     return { where: where.join(' AND '), params };

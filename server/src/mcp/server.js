@@ -107,7 +107,7 @@ server.tool(
 // ─── Bug ───
 server.tool(
   'list_bugs',
-  '查询 Bug 列表。可按 project_id / plan_id / category(分类=type) / status / severity / focus(重点关注) 过滤，q 为多关键词模糊搜索（空格分隔，AND）。',
+  '查询 Bug 列表。可按 project_id / plan_id / category(分类=type) / status / severity / focus(重点关注) / archived 过滤，q 为多关键词模糊搜索（空格分隔，AND）。默认只返回未归档；archived=all 返回全部（含归档）。',
   {
     ...projectFilter,
     plan_id: z.string().optional(),
@@ -116,6 +116,7 @@ server.tool(
     status: z.string().optional(),
     severity: z.string().optional(),
     focus: z.boolean().optional().describe('true 只看重点关注（反复出现）'),
+    archived: z.union([z.boolean(), z.literal('all')]).optional().describe('默认只返回未归档；false 未归档 / true 仅归档 / all 全部'),
     ...pageParams,
   },
   async (args) => listResult(m.listBugs({
@@ -126,6 +127,7 @@ server.tool(
     status: args.status,
     severity: args.severity,
     focus: args.focus,
+    archived: args.archived,
     page: args.page,
     limit: args.limit,
   })),

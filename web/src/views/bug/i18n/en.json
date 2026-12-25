@@ -25,6 +25,8 @@
       "searchPlaceholder": "Search ID / title / description / code",
       "allCategories": "All categories",
       "allStatuses": "All statuses",
+      "archivedTab": "Archived",
+      "showArchived": "Show archived",
       "allSeverities": "All severities",
       "focusOnly": "Focus only"
     },
@@ -87,6 +89,7 @@
       "noPlan": "None",
       "transferred": "Transferred",
       "planStatus": "Plan Status",
+      "archived": "Archived",
       "noDesc": "No description",
       "steps": "Steps"
     },

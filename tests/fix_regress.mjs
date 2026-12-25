@@ -265,6 +265,21 @@ ok('P2-1：同项目重复验收编号默认报错', !!dupAcc2.errors && dupAcc2
 const dupAccAllow = await lw.createAcceptance({ project_id: pid, id: 'A910', section: '1. 基础验收', must: '重复编号验收3', allow_duplicate_key: true });
 ok('P2-1：验收 allow_duplicate_key=true 沿用 __2 后缀', !dupAccAllow.errors && dupAccAllow.data?.key === 'A910__2', JSON.stringify(dupAccAllow.errors || dupAccAllow.data?.key));
 
+// ── 11. Bug 归档默认过滤 + 显示全部开关 + 计数不含归档（P2-2） ──
+const archBug1 = m.createBug({ project_id: pid, title: 'P2-2归档筛选 Bug1', type: '归档测试', status: 'open', severity: 'normal' });
+const archBug2 = m.createBug({ project_id: pid, title: 'P2-2归档筛选 Bug2', type: '归档测试', status: 'open', severity: 'normal' });
+ok('P2-2：创建两只测试 Bug', !archBug1.errors && !archBug2.errors, JSON.stringify({ b1: archBug1.errors || archBug1.data?.id, b2: archBug2.errors || archBug2.data?.id }));
+const archRes = m.setBugArchived(archBug1.data.id, true, pid);
+ok('P2-2：归档其中一只 Bug', !archRes.errors && archRes.data?.archived === true, JSON.stringify(archRes.errors || archRes.data?.archived));
+const defaultList = m.listBugs({ projectId: pid, q: 'P2-2归档筛选' });
+ok('P2-2：默认列表不含已归档 Bug', defaultList.total === 1 && defaultList.list.length === 1 && defaultList.list[0].id === archBug2.data.id && defaultList.list.every((b) => !b.archived), JSON.stringify({ total: defaultList.total, ids: defaultList.list.map((b) => b.id) }));
+const allList = m.listBugs({ projectId: pid, q: 'P2-2归档筛选', archived: 'all' });
+ok('P2-2：archived=all 时列表包含已归档 Bug', allList.total === 2 && allList.list.some((b) => b.id === archBug1.data.id && b.archived) && allList.list.some((b) => b.id === archBug2.data.id && !b.archived), JSON.stringify({ total: allList.total, archived: allList.list.filter((b) => b.archived).length }));
+const onlyArchList = m.listBugs({ projectId: pid, q: 'P2-2归档筛选', archived: true });
+ok('P2-2：archived=true 只返回已归档 Bug', onlyArchList.total === 1 && onlyArchList.list[0].id === archBug1.data.id && onlyArchList.list[0].archived === true, JSON.stringify({ total: onlyArchList.total }));
+const archCounts = m.getBugStatusCounts({ projectId: pid, q: 'P2-2归档筛选' });
+ok('P2-2：状态计数只统计未归档 Bug', archCounts.total === 1 && archCounts.counts.open === 1 && archCounts.archived === 1, JSON.stringify(archCounts));
+
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
 

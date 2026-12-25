@@ -37,6 +37,7 @@
           <el-option v-for="s in severities" :key="s" :label="$t('bug.severity.' + s)" :value="s" />
         </el-select>
         <el-checkbox v-model="filters.focusOnly" @change="search">{{ $t('bug.filter.focusOnly') }}</el-checkbox>
+        <el-switch v-model="filters.showArchived" :active-text="$t('bug.filter.showArchived')" @change="onShowArchivedChange" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -221,6 +222,7 @@ const filters = reactive({
   category: '',
   status: activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value,
   archived: activeTab.value === 'archived',
+  showArchived: false,
   severity: '',
   focusOnly: false,
 });
@@ -242,9 +244,18 @@ const buildParams = () => ({
   status: filters.status || undefined,
   severity: filters.severity || undefined,
   focus: filters.focusOnly ? true : undefined,
-  // 正常 tab 只看未归档；「已归档」tab 只看已归档，归档才有明确状态
-  archived: filters.archived ? true : false,
+  // 默认只看未归档；「显示已归档」开关开启（archived=all）时展示全部；已归档 tab 只看向归档
+  archived: filters.archived ? true : (filters.showArchived ? 'all' : false),
 });
+
+const onShowArchivedChange = () => {
+  if (filters.showArchived && filters.archived) {
+    filters.archived = false;
+    activeTab.value = 'all';
+    filters.status = '';
+  }
+  search();
+};
 
 const loadStatusCounts = async () => {
   if (!currentProjectId.value) return;
@@ -289,6 +300,7 @@ const resetFilters = () => {
   activeTab.value = 'all';
   filters.status = '';
   filters.archived = false;
+  filters.showArchived = false;
   search();
 };
 
