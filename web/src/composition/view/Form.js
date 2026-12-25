@@ -9,7 +9,8 @@ export function compositionViewForm({ formName = 'form', addFun, editFun } = {})
   const { validateForm, validateFieldForm, resetForm } = compositionFormBase();
 
   const state = ref(0);
-  const isEdit = computed(() => state.value === 1);
+  // 兼容 0/1 与布尔 false/true：编辑入口传布尔 true 时也必须判定为编辑
+  const isEdit = computed(() => state.value === 1 || state.value === true);
 
   const submitForm = (params) => {
     const submitFun = isEdit.value ? editFun : addFun;
