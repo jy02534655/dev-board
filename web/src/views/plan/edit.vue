@@ -188,7 +188,7 @@ const onSubmit = async () => {
       if (changed) await setPlanRequirements(payload.id, payload.requirement_ids, payload.project_id);
     }
     ElMessage.success(t('message.saveSuccess'));
-  } finally {
+  } catch { /* 错误已由 request 层提示 */ } finally {
     saving.value = false;
   }
 };

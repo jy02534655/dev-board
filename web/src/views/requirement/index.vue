@@ -285,7 +285,7 @@ const batchArchive = async (archived) => {
     ElMessage.success(t('requirement.batchDone', { ok: (res?.updated || []).length, bad: (res?.failed || []).length }));
     clearSelection();
     search();
-  } finally {
+  } catch { /* 错误已由 request 层提示 */ } finally {
     batchBusy.value = false;
   }
 };
@@ -299,7 +299,7 @@ const cleanupLinks = async () => {
     const res = await cleanupRequirementLinks(currentProjectId.value);
     ElMessage.success(t('requirement.cleanupDone', { n: res?.count || 0 }));
     search();
-  } finally {
+  } catch { /* 错误已由 request 层提示 */ } finally {
     cleaning.value = false;
   }
 };

@@ -193,7 +193,7 @@ const onSubmit = async () => {
     if (!payload.id) delete payload.id;
     await submitDialogForm(payload);
     ElMessage.success(t('message.saveSuccess'));
-  } finally {
+  } catch { /* 错误已由 request 层提示 */ } finally {
     saving.value = false;
   }
 };

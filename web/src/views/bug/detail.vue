@@ -305,7 +305,7 @@ const confirmPlanDraft = async () => {
     if (created?.id) await editBug({ id: bug.value.id, project_id: bug.value.project_id, plan_id: created.id });
     ElMessage.success(t('ai.planCreated'));
     planDraftVisible.value = false;
-  } finally { planSaving.value = false; }
+  } catch { /* 错误已由 request 层提示 */ } finally { planSaving.value = false; }
 };
 const attachments = ref([]);
 const attLoading = ref(false);

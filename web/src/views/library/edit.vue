@@ -204,7 +204,7 @@ const onSubmit = async () => {
     await submitDialogForm(payload);
     ElMessage.success(t('message.saveSuccess'));
     emit('submitSuccess', { type: type.value });
-  } finally { saving.value = false; }
+  } catch { /* 错误已由 request 层提示 */ } finally { saving.value = false; }
 };
 
 // 编辑时只提交实际改动的字段，避免给未含该列的源表格平白追加标准列

@@ -131,7 +131,7 @@ const onSave = async () => {
     ElMessage.success(t('message.saveSuccess'));
     editVisible.value = false;
     await loadAll();
-  } finally { saving.value = false; }
+  } catch { /* 错误已由 request 层提示 */ } finally { saving.value = false; }
 };
 
 const onSwitch = async (m) => {
