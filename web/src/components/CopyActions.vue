@@ -61,7 +61,7 @@ const { t } = useI18n({ useScope: 'global' });
 // 各类型的场景顺序：首个为主按钮文案，其余进下拉菜单，末项固定「复制编号」
 const SCENES = {
   requirement: ['toPlan', 'adjust', 'archive', 'review', 'linkDoc'],
-  plan: ['toTasks', 'adjust', 'genScript', 'pause', 'archive'],
+  plan: ['toTasks', 'checkReal', 'adjust', 'genScript', 'pause', 'archive'],
   bug: ['fix', 'repro', 'verify', 'adjust', 'archive'],
   doc: ['summarize', 'toRequirement', 'toPlan', 'archive'],
   script: ['run', 'analyzeFail', 'adjust', 'archive'],

@@ -6,6 +6,7 @@
     "scripts": "测试脚本",
     "testRuns": "测试记录",
     "library": "资料",
+    "categories": "分类管理",
     "aiConfig": "AI 设置",
     "cloudSync": "云端同步",
     "requirements": "需求"
@@ -54,6 +55,8 @@
       "plan": {
         "toTasksLabel": "拆解成任务开始开发",
         "toTasks": "帮我把计划 {id} 拆解成任务开始开发",
+        "checkRealLabel": "检查计划真实状态",
+        "checkReal": "帮我检查计划 {id} 的真实状态，核对关联需求的实现情况与测试记录，确认是否真的完成",
         "adjustLabel": "调整计划内容",
         "adjust": "帮我调整计划 {id} 的内容，调整为：",
         "genScriptLabel": "生成测试脚本",

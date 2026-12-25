@@ -6,6 +6,7 @@
     "scripts": "Test Scripts",
     "testRuns": "Test Runs",
     "library": "Library",
+    "categories": "Categories",
     "aiConfig": "AI Settings",
     "cloudSync": "Cloud Sync",
     "requirements": "Requirements"
@@ -54,6 +55,8 @@
       "plan": {
         "toTasksLabel": "Split into tasks & start",
         "toTasks": "Help me split plan {id} into tasks and start development",
+        "checkRealLabel": "Check real status",
+        "checkReal": "Help me check the real status of plan {id}: verify the implementation of linked requirements and test records, and confirm whether it is truly done",
         "adjustLabel": "Adjust content",
         "adjust": "Help me adjust plan {id}. Changes:",
         "genScriptLabel": "Generate test script",

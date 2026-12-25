@@ -129,6 +129,13 @@
                 <el-button size="small" link type="primary" @click="openAiAdjust(row)">
                   <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
                 </el-button>
+                <el-button
+                  v-if="row.status !== 'done' && row.status !== 'archived'"
+                  size="small"
+                  link
+                  type="success"
+                  @click="onMarkDone(row)"
+                >{{ $t('plan.markDone') }}</el-button>
                 <el-button size="small" link :type="row.status === 'archived' ? 'warning' : 'info'" @click="onArchivePlan(row)">
                   {{ row.status === 'archived' ? $t('plan.unarchive') : $t('plan.archive') }}
                 </el-button>
@@ -169,7 +176,7 @@ import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files, Vide
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
-import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan, editPlan } from '@/api/plan';
+import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan, editPlan, verifyPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
@@ -356,6 +363,34 @@ const onArchivePlan = async (row) => {
     ElMessage.success(t('message.saveSuccess'));
     onDataChanged();
   } catch { /* 错误已由 request 层提示 */ }
+};
+
+// 标记完成：先写人工验证记录，再置 status=done（服务端完成门槛校验）；缺口多条时弹窗全列出
+const onMarkDone = async (row) => {
+  try {
+    await verifyPlan(row.id, {
+      project_id: row.project_id,
+      result: 'passed',
+      note: t('plan.markDoneNote'),
+    });
+  } catch (err) {
+    const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
+    if (gaps.length) {
+      ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+    }
+    return;
+  }
+  try {
+    await editPlan({ id: row.id, project_id: row.project_id, status: 'done' });
+    ElMessage.success(t('plan.markDonePassed'));
+    onDataChanged();
+  } catch (err) {
+    const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
+    if (gaps.length > 1) {
+      ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+    }
+    /* 单条缺口已由 request 层提示 */
+  }
 };
 
 // AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿
