@@ -285,7 +285,7 @@ function buildRecordContext(projectId, entity, recordId) {
 async function extractEntity(entity, { projectId, text, history = [], recordId = null }) {
   const system = EXTRACT_SYSTEM[entity]
     + (recordId
-      ? '\n\n补充：用户正在某条记录的详情页提问，回答要优先引用【当前记录】与项目上下文中的真实数据；只有当用户明确想基于该记录新建立内容（如转需求/建计划）时才走 intake 流程。'
+      ? '\n\n补充：用户正在某条记录的详情页对话。提问/讨论时，回答要优先引用【当前记录】与项目上下文中的真实数据；当用户想创建新记录（包括基于当前记录衍生的计划/需求，或相关的新问题）时走 intake 流程——intake 的字段是「新记录」的字段，不要把【当前记录】的字段当作新记录字段填入。'
       : '');
   if (!system) return { ok: false, message: `不支持的抽取实体：${entity}` };
   const user = `${String(text || '').slice(0, 12000)}${buildProjectContext(projectId, entity)}${buildRecordContext(projectId, entity, recordId)}`;
