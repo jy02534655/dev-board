@@ -168,6 +168,77 @@ export async function syncProject(entry, { providerName } = {}) {
   }
 }
 
+// 恢复入口：从云端拉取快照后全量覆盖本地（不经过 LWW 合并）
+export async function restoreFromCloud(entry, { providerName } = {}) {
+  const state = getState(entry);
+  const name = providerName || state?.provider;
+  if (!name || !providers.has(name)) {
+    return {
+      errors: [{
+        field: 'provider',
+        message: `未配置同步后端（已注册：${listProviders().join(' / ') || '无'}；先调 PUT /api/sync/config 配置）`,
+      }],
+    };
+  }
+  const provider = providers.get(name);
+  const config = parseJson(state?.config, {});
+  const startedAtMs = Date.now();
+  const logSync = (status, extra = {}) => {
+    try {
+      pRun(entry,
+        `INSERT INTO sync_log (id, project_id, provider, status, pushed, pulled, duration_ms, error, started_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [`log_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.project.id, name,
+          status, extra.pushed ?? null, extra.pulled ?? null, Date.now() - startedAtMs,
+          String(extra.error || '').slice(0, 500), new Date(startedAtMs).toISOString(), now()]);
+    } catch { /* 日志写入失败不阻塞恢复结果 */ }
+  };
+  try {
+    // 1. pull 远端快照
+    const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
+    const remoteTables = (pullRes && pullRes.tables) || {};
+    // 2. 全量覆盖本地（不走 LWW，直接用远端数据替换）
+    const db = entry.db;
+    const written = {};
+    db.exec('BEGIN');
+    try {
+      for (const t of SYNC_TABLES) {
+        const rows = remoteTables[t] || [];
+        db.exec(`DELETE FROM ${t}`);
+        for (const row of rows) {
+          const cols = Object.keys(row);
+          if (!cols.length) continue;
+          db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+            .run(...cols.map((c) => row[c]));
+        }
+        written[t] = rows.length;
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    // 3. 保存状态 + 日志
+    const nextCursor = (pullRes && pullRes.cursor) || state?.cursor || '';
+    const st = saveState(entry, {
+      provider: name, cursor: nextCursor, last_sync_at: now(), last_status: 'ok', last_error: '',
+    });
+    logSync('ok', { pushed: null, pulled: pullRes?.pulled ?? null });
+    return {
+      data: {
+        provider: name,
+        pulled: pullRes?.pulled ?? null,
+        written,
+        state: { provider: st.provider, cursor: st.cursor, last_sync_at: st.last_sync_at, last_status: st.last_status },
+      },
+    };
+  } catch (err) {
+    saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
+    logSync('error', { error: String(err.message || err).slice(0, 500) });
+    return { errors: [{ field: 'provider', message: `恢复失败：${String(err.message || err).slice(0, 300)}` }] };
+  }
+}
+
 // 定时同步：间隔到期且已配置的项目自动同步（interval 存 sync_state.sync_interval_min）
 export function runScheduledSyncs() {
   let synced = 0;

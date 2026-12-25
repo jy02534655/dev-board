@@ -1,7 +1,7 @@
 /**
  * 云端同步相关 API
  */
-import { ajaxBack, ajaxBackAll, ajaxPutBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
+import { ajaxBack, ajaxBackRaw, ajaxBackAll, ajaxPutBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
 
 /** 可用 Provider 清单与能力 */
 export function getSyncProviders() {
@@ -23,9 +23,14 @@ export function syncNow(projectId, provider) {
   return ajaxPostBack('/sync', { project_id: projectId, provider });
 }
 
-/** 同步记录列表（分页，时间倒序） */
+/** 从云端恢复（全量覆盖本地，需 confirm=true） */
+export function restoreFromCloud(projectId, provider) {
+  return ajaxPostBack('/sync/restore', { project_id: projectId, provider, confirm: true });
+}
+
+/** 同步记录列表（分页，时间倒序）——用 ajaxBackRaw 保留 total 等分页字段 */
 export function getSyncLog(projectId, page = 1, limit = 10) {
-  return ajaxBack('/sync/log', { project_id: projectId, page, limit });
+  return ajaxBackRaw('/sync/log', { project_id: projectId, page, limit });
 }
 
 /** 清除同步记录 */
