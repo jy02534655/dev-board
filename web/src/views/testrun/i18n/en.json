@@ -5,6 +5,7 @@
     "script": "Script",
     "bug": "Linked Bug",
     "plan": "Linked Plan",
+    "requirement": "Linked Requirement",
     "kindScript": "Script Run",
     "kindManual": "Manual",
     "filter": {

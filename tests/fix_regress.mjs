@@ -5,6 +5,8 @@ import http from 'node:http';
 import path from 'node:path';
 import os from 'node:os';
 import * as m from '../server/src/core/managers.js';
+import * as lw from '../server/src/core/libraryWrite.js';
+import { linkPlanRequirements } from '../server/src/core/closure.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-fix-'));
 let pass = 0, fail = 0;
@@ -142,6 +144,45 @@ ok('校验：非法 schedule 返回字段级错误', !!badSched.errors && badSch
 const gated = m.createScript({ project_id: pid, name: '门控脚本', type: 'other', command: 'node -e "process.exit(0)"', timeout: 30, gate: 'confirm' });
 const gatedRun = m.runScript(gated.data.id, { trigger_source: 'schedule', confirm: true, confirm_note: 'auto' });
 ok('门控：调度自动触发 gate=confirm 被拒绝', !!gatedRun.errors && gatedRun.errors[0]?.field === 'gate', JSON.stringify(gatedRun.errors || {}));
+
+// ── 6. 需求闭环关联：删除保护 + 需求详情/计划列表/Bug 列表/测试记录的关联字段 ──
+const reqA = await lw.createRequirement({ project_id: pid, id: 'FIX-REQ-001', title: '闭环关联需求', kind: 'requirement', basis: '回归' });
+ok('需求：创建成功', !reqA.errors && reqA.data?.id === 'FIX-REQ-001', JSON.stringify(reqA.errors || {}));
+const planA = m.createPlan({
+  project_id: pid, title: '闭环关联计划', status: 'planning', requirement_ids: ['FIX-REQ-001'],
+  config: { test_cases: [{ id: 'TC-1', name: '用例一', detail: '步骤：打开页面' }] },
+});
+ok('计划：创建成功', !planA.errors && !!planA.data?.id, JSON.stringify(planA.errors || {}));
+const linked = await linkPlanRequirements({ planId: planA.data.id, requirementIds: ['FIX-REQ-001'], projectId: pid });
+ok('计划：需求互链写回', !linked.errors, JSON.stringify(linked.errors || {}));
+const ver = m.createPlanVerification({ plan_id: planA.data.id, result: 'passed', note: '回归验证', project_id: pid });
+ok('计划：人工验证写入测试记录', !ver.errors && ver.data?.run?.status === 'passed', JSON.stringify(ver.errors || {}));
+const donePlan = m.updatePlan(planA.data.id, { status: 'done' });
+ok('计划：门槛通过后可标记完成', !donePlan.errors && donePlan.data?.status === 'done', JSON.stringify(donePlan.errors || {}));
+
+const reqDetail = m.getRequirement('FIX-REQ-001', pid).data;
+ok('需求详情：带出测试用例（含所属计划）', (reqDetail.test_cases || []).length === 1 && reqDetail.test_cases[0].plan_id === planA.data.id, JSON.stringify(reqDetail.test_cases || []));
+ok('需求详情：带出测试记录', (reqDetail.test_runs || []).some((r) => r.plan_id === planA.data.id), JSON.stringify(reqDetail.test_runs || []));
+ok('需求详情：派生为已实现', reqDetail.derived_status === 'implemented', reqDetail.derived_status);
+
+const delLinked = m.deleteRequirement('FIX-REQ-001', pid);
+ok('需求：已关联计划时禁止删除并提示归档', !!delLinked.errors && /归档/.test(String(delLinked.errors[0]?.message || '')), JSON.stringify(delLinked.errors || {}));
+
+const bugA = m.createBug({ project_id: pid, title: '关联计划 Bug', severity: 'normal', status: 'open', plan_id: planA.data.id });
+ok('Bug：创建成功', !bugA.errors && !!bugA.data?.id, JSON.stringify(bugA.errors || {}));
+const bugList = m.listBugs({ projectId: pid, q: '关联计划 Bug' });
+ok('Bug 列表：带出关联计划标题与状态', bugList.list[0]?.linked_plan?.title === '闭环关联计划' && bugList.list[0]?.linked_plan?.status === 'done', JSON.stringify(bugList.list[0]?.linked_plan || {}));
+
+const planList = m.listPlans({ projectId: pid, q: '闭环关联计划' });
+ok('计划列表：带出关联需求编号', (planList.list[0]?.requirement_ids || []).includes('FIX-REQ-001'), JSON.stringify(planList.list[0]?.requirement_ids || []));
+const runList = m.listTestRuns({ projectId: pid, planId: planA.data.id });
+ok('测试记录：带出关联需求编号', (runList.list[0]?.requirement_ids || []).includes('FIX-REQ-001'), JSON.stringify(runList.list[0]?.requirement_ids || []));
+ok('测试记录：带出关联计划标题', runList.list[0]?.plan_title === '闭环关联计划', runList.list[0]?.plan_title);
+
+const reqFree = await lw.createRequirement({ project_id: pid, id: 'FIX-REQ-002', title: '未承接需求', kind: 'requirement', basis: '回归' });
+ok('需求：未关联需求创建成功', !reqFree.errors, JSON.stringify(reqFree.errors || {}));
+const delFree = m.deleteRequirement('FIX-REQ-002', pid);
+ok('需求：未关联计划时可删除', !delFree.errors, JSON.stringify(delFree.errors || {}));
 
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();

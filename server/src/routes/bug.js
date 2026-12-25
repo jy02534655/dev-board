@@ -16,7 +16,7 @@ router.get('/', (req, res) => {
     page: req.query.page,
     limit: req.query.limit,
   });
-  res.json({ success: true, data: r.list, total: r.total });
+  res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 // 分类（type）清单；必须放在 /:id 之前
 router.get('/categories', (req, res) => {

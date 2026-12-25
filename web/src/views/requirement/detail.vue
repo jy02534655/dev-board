@@ -48,17 +48,48 @@
       <div class="req-block">
         <div class="req-label">{{ $t('requirement.plans') }}（{{ req.plan_count }}）</div>
         <div v-if="req.plans?.length" class="plan-list">
-          <div v-for="p in req.plans" :key="p.id" class="plan-row" @click="$emit('goPlan', p.id)">
+          <div v-for="p in req.plans" :key="p.id" class="plan-row" @click="$emit('openPlan', p.id)">
             <span class="mono plan-id">{{ p.id }}</span>
             <span class="plan-title">{{ p.title || $t('requirement.planMissing') }}</span>
             <el-tag v-if="!p.title" size="small" type="danger" effect="plain">{{ $t('requirement.planMissing') }}</el-tag>
             <el-tag v-if="p.status" size="small" :type="planType(p.status)" effect="plain">{{ $t('plan.status.' + p.status) }}</el-tag>
             <span class="plan-stat">{{ $t('requirement.testCaseCount') }} {{ p.test_case_count }}</span>
             <span class="plan-stat">{{ $t('requirement.testRunCount') }} {{ p.test_passed_total }}/{{ p.test_run_total }}</span>
-            <el-button size="small" link type="primary">{{ $t('requirement.goPlan') }}</el-button>
+            <el-button size="small" link type="primary">{{ $t('common.detail') }}</el-button>
           </div>
         </div>
         <div v-else class="req-hint">{{ $t('requirement.noPlans') }}</div>
+      </div>
+
+      <div class="req-block">
+        <div class="req-label">{{ $t('requirement.testCases') }}（{{ req.test_cases?.length || 0 }}）</div>
+        <div v-if="req.test_cases?.length" class="chip-wrap">
+          <el-tag
+            v-for="(c, i) in req.test_cases"
+            :key="`${c.plan_id}-${i}`"
+            size="small"
+            type="primary"
+            effect="plain"
+            class="chip"
+            :title="caseTitle(c)"
+            @click="$emit('openCase', casePayload(c))"
+          >{{ caseKey(c) }}</el-tag>
+        </div>
+        <div v-else class="req-hint">{{ $t('requirement.noTestCases') }}</div>
+      </div>
+
+      <div class="req-block">
+        <div class="req-label">{{ $t('requirement.testRuns') }}（{{ req.test_runs?.length || 0 }}）</div>
+        <div v-if="req.test_runs?.length" class="run-list">
+          <div v-for="r in req.test_runs" :key="r.id" class="run-row" @click="$emit('openRun', r.id)">
+            <el-tag size="small" :type="runType(r.status)" effect="plain">{{ $t('testrun.status.' + r.status) }}</el-tag>
+            <span class="run-kind">{{ r.kind === 'manual' ? $t('testrun.kindManual') : $t('testrun.kindScript') }}</span>
+            <span class="run-plan mono" :title="r.plan_title">{{ r.plan_id }}</span>
+            <span class="run-time">{{ formatDateTime(r.started_at) }}</span>
+            <span class="run-link">{{ $t('testrun.output') }}</span>
+          </div>
+        </div>
+        <div v-else class="req-hint">{{ $t('requirement.noTestRuns') }}</div>
       </div>
 
       <div class="req-block">
@@ -135,7 +166,14 @@
     </template>
   </el-dialog>
 
-  <AiIntake ref="aiChatRef" entity="requirement" :project-id="req?.project_id || ''" :record-id="req?.key || ''" />
+  <AiIntake
+    ref="aiChatRef"
+    entity="requirement"
+    :project-id="req?.project_id || ''"
+    :record-id="req?.key || ''"
+    :quick-actions="['opinion']"
+    @opinion-saved="reloadReq"
+  />
 </template>
 
 <script setup>
@@ -147,6 +185,13 @@ import CopyId from '@/components/CopyId.vue';
 import AiIntake from '@/components/AiIntake.vue';
 
 const aiChatRef = ref(null);
+
+// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
+const reloadReq = async () => {
+  const row = req.value;
+  if (!row?.key) return;
+  try { const full = await getRequirement(row.key, row.project_id); if (full) req.value = full; } catch { /* request 层已提示 */ }
+};
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['openPlan', 'openCase', 'openRun', 'goBug', 'openAcceptance', 'edit', 'createPlan', 'refresh']);
@@ -176,6 +221,38 @@ const derivedType = (s) => ({
 }[s] || 'info');
 
 const planType = (s) => ({ done: 'success', in_progress: 'primary', planning: 'info', archived: 'info' }[s] || 'info');
+
+// 已实现 / 已归档的需求不再提供「制定计划」，避免把已闭环需求重新拉回未完成
+const canCreatePlan = computed(() => (
+  req.value?.kind === 'requirement' && !['implemented', 'archived'].includes(req.value?.derived_status)
+));
+
+const caseKey = (c) => {
+  const tc = c?.case;
+  if (typeof tc === 'string') return tc;
+  return tc?.id || tc?.name || `#${(c?.index || 0) + 1}`;
+};
+const caseTitle = (c) => {
+  const tc = c?.case;
+  return tc && typeof tc === 'object' ? (tc.title || '') : '';
+};
+const casePayload = (c) => ({
+  planId: c.plan_id,
+  planTitle: c.plan_title,
+  tc: c.case,
+  index: c.index,
+});
+const runType = (s) => ({
+  running: 'warning', queued: 'info', retrying: 'warning', passed: 'success',
+  failed: 'danger', skipped: 'info', error: 'danger',
+}[s] || 'info');
+const formatDateTime = (iso) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 const show = async (row) => {
   isShow.value = true;

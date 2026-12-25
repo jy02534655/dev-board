@@ -50,7 +50,7 @@ import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
-import { ajaxBack, ajaxPostBack } from '@/utils/request';
+import { ajaxBack, ajaxBackAll, ajaxPostBack } from '@/utils/request';
 import { removeLink } from '@/api/link';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 
@@ -84,9 +84,9 @@ const loadTargets = async () => {
   loading.value = true;
   try {
     const [bugList, planList, links] = await Promise.all([
-      ajaxBack('/bugs', { project_id: pid }),
-      ajaxBack('/plans', { project_id: pid }),
-      ajaxBack('/links', { project_id: pid, script_id: script.value.id }),
+      ajaxBackAll('/bugs', { project_id: pid }),
+      ajaxBackAll('/plans', { project_id: pid }),
+      ajaxBackAll('/links', { project_id: pid, script_id: script.value.id }),
     ]);
     bugs.value = Array.isArray(bugList) ? bugList : [];
     plans.value = Array.isArray(planList) ? planList : [];

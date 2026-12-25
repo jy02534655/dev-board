@@ -73,13 +73,22 @@ router.post('/', upload.single('file'), (req, res) => {
 });
 
 router.get('/', (req, res) => {
+  const r = m.listAttachments({
+    projectId: req.query.project_id,
+    ownerType: req.query.owner_type,
+    ownerId: req.query.owner_id,
+    page: req.query.page,
+    limit: req.query.limit,
+  });
   res.json({
     success: true,
-    data: m.listAttachments({
-      projectId: req.query.project_id,
-      ownerType: req.query.owner_type,
-      ownerId: req.query.owner_id,
-    }),
+    data: r.list,
+    total: r.total,
+    page: r.page,
+    page_size: r.page_size,
+    total_pages: r.total_pages,
+    has_more: r.has_more,
+    paginated: r.paginated,
   });
 });
 

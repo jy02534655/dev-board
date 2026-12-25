@@ -29,6 +29,7 @@
     "yes": "是",
     "no": "否",
     "confirm_delete": "确认删除",
+    "detail": "详情",
     "close": "关闭",
     "copyId": "复制编号",
     "copyPath": "复制路径",
@@ -141,7 +142,16 @@
     "manualEdited": "已手动修改，AI 不会覆盖",
     "customInput": "选择或直接输入",
     "forceReady": "就用这些信息生成",
-    "forceReadyPrompt": "（用户要求：就用当前已提供的信息直接生成完整结构化结果，不要再追问）"
+    "forceReadyPrompt": "（用户要求：就用当前已提供的信息直接生成完整结构化结果，不要再追问）",
+    "recordTitle": "AI 助手 · 当前记录问答",
+    "askAi": "AI 问答",
+    "quickOpinion": "生成评审意见",
+    "quickPlanDraft": "生成计划草稿",
+    "quickUpdate": "AI 辅助更新",
+    "askOpinion": "请针对当前记录生成评审意见。",
+    "saveOpinion": "保存为 AI 意见",
+    "opinionSavedTag": "已保存",
+    "opinionEmpty": "意见内容为空，请重试。"
   },
   "file": {
     "syntaxOk": "语法正确"

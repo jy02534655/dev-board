@@ -5,6 +5,7 @@
     "script": "脚本",
     "bug": "关联 Bug",
     "plan": "关联计划",
+    "requirement": "关联需求",
     "kindScript": "脚本执行",
     "kindManual": "人工验证",
     "filter": {

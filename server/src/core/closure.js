@@ -38,27 +38,51 @@ export const REQ_GAP_LABELS = {
 };
 
 // 计划级测试记录统计：plan_id -> { total, passed, last_at, last_status }
-export function planTestStats(entry) {
+// planIds 可选：列表分页后只统计当前页涉及的计划，避免每次请求全表聚合 test_run
+const JSON_ARRAY_EXPR = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END ELSE '[]' END`;
+
+export function planTestStats(entry, planIds = null) {
   const map = {};
+  const scoped = Array.isArray(planIds);
+  if (scoped && !planIds.length) return map;
+  const ph = scoped ? planIds.map(() => '?').join(',') : '';
+  const extra = scoped ? ` AND plan_id IN (${ph})` : '';
+  const params = scoped ? planIds : [];
   for (const r of pAll(entry, `SELECT plan_id, COUNT(*) total,
       COALESCE(SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END), 0) passed,
       MAX(started_at) last_at
-    FROM test_run WHERE plan_id IS NOT NULL GROUP BY plan_id`)) {
+    FROM test_run WHERE plan_id IS NOT NULL${extra} GROUP BY plan_id`, params)) {
     map[r.plan_id] = { total: r.total, passed: r.passed, last_at: r.last_at, last_status: '' };
   }
-  for (const r of pAll(entry, `SELECT plan_id, status FROM test_run WHERE plan_id IS NOT NULL
-      ORDER BY started_at DESC`)) {
-    if (map[r.plan_id] && !map[r.plan_id].last_status) map[r.plan_id].last_status = r.status;
+  // 每个计划取最近一条记录的状态（用窗口函数一次取回，避免按时间全表扫两遍）
+  for (const r of pAll(entry, `SELECT plan_id, status FROM (
+      SELECT plan_id, status,
+        ROW_NUMBER() OVER (PARTITION BY plan_id ORDER BY started_at DESC, id DESC) AS rn
+      FROM test_run WHERE plan_id IS NOT NULL${extra}
+    ) WHERE rn = 1`, params)) {
+    if (map[r.plan_id]) map[r.plan_id].last_status = r.status;
   }
   return map;
 }
 
 // 计划 -> 需求编号反查（来自 requirement.plan_ids，单一权威在需求台账）
-export function planRequirementMap(entry) {
+// planIds 可选：只反查当前页计划关联的需求
+export function planRequirementMap(entry, planIds = null) {
   const map = {};
-  for (const r of pAll(entry, "SELECT id, plan_ids FROM requirement WHERE kind = 'requirement'")) {
+  const scoped = Array.isArray(planIds);
+  if (scoped && !planIds.length) return map;
+  const rows = scoped
+    ? pAll(entry, `SELECT DISTINCT r.id, r.plan_ids FROM requirement r
+        WHERE r.kind = 'requirement' AND r.project_id = ?
+          AND EXISTS (
+            SELECT 1 FROM json_each(${JSON_ARRAY_EXPR('r.plan_ids')}) j
+            WHERE j.value IN (${planIds.map(() => '?').join(',')})
+          )`, [entry.project.id, ...planIds])
+    : pAll(entry, "SELECT id, plan_ids FROM requirement WHERE kind = 'requirement'");
+  for (const r of rows) {
     for (const pid of parseJson(r.plan_ids, [])) {
       if (!pid) continue;
+      if (scoped && !planIds.includes(pid)) continue;
       if (!map[pid]) map[pid] = [];
       if (!map[pid].includes(r.id)) map[pid].push(r.id);
     }

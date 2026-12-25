@@ -104,3 +104,20 @@ export function ajaxDelete(url, params = {}, opts = {}) {
 export function ajaxBackRaw(url, params = {}, opts = {}) {
   return doRequest({ url, method: 'get', params, ...opts });
 }
+
+/**
+ * 按服务端分页逐页拉取并合并为数组（用于下拉候选等确实需要全量的场景）。
+ * 每页都会带 page/limit 参数，并消费 total/has_more 判断是否继续翻页。
+ */
+export async function ajaxBackAll(url, params = {}, { pageSize = 200, maxPages = 100 } = {}) {
+  const out = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await ajaxBackRaw(url, { ...params, page, limit: pageSize });
+    const data = Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.list) ? res.data.list : []);
+    out.push(...data);
+    const total = Number(res?.total ?? out.length);
+    const hasMore = res?.has_more !== undefined ? !!res.has_more : (out.length < total && data.length > 0);
+    if (!hasMore) break;
+  }
+  return out;
+}

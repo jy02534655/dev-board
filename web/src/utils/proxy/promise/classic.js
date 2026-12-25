@@ -8,17 +8,20 @@ export class ClassicProxy extends PromiseProxy {
   /**
    * 读取并处理数据
    */
-  promiseReadDataEnd() {
+  promiseReadDataEnd(seq = this._requestSeq) {
     const me = this;
-    me.readDataEnd()
-      .then(({ data }) => {
+    // 返回 Promise 并吞掉已处理过的失败拒绝，避免产生未处理拒绝
+    return me.readDataEnd(seq)
+      .then((res) => {
+        if (res && res.__stale) return res;
+        const { data } = res;
         me.store.data = data;
         me.loadEnd();
         return { data, total: me.proxy.total };
       })
       .catch((res) => {
-        me.loadEnd(res);
-        return Promise.reject();
+        if (seq === me._requestSeq) me.loadEnd(res);
+        return { data: me.store.data || [], total: me.proxy.total, isError: true };
       });
   }
 

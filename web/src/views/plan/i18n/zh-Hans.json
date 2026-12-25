@@ -48,6 +48,8 @@
     "rawChecklist": "完整清单原文（checklists.md）",
     "rawTestcases": "测试用例原文（testcases.md）",
     "tcNoDetail": "该用例暂无详情（源文档仅列出编号）",
+    "tcDetailTitle": "测试用例详情",
+    "caseOfPlan": "所属计划",
     "card": {
       "summary": "概述",
       "noSummary": "暂无概述",
@@ -56,6 +58,7 @@
       "linkedBugs": "关联 Bug",
       "fromBug": "由 Bug 转需求",
       "fromRequirement": "来源需求",
+      "linkedRequirements": "关联需求",
       "noRequirement": "未关联需求",
       "testRuns": "测试记录",
       "noTestRecord": "无测试记录"

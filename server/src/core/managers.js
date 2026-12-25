@@ -36,16 +36,102 @@ function parseJson(text, fallback) {
   }
 }
 
-// 分页：未传 page/limit 时返回全部（AI/MCP 场景不静默截断）；传了则切片
-function paginate(rows, { page, limit } = {}) {
-  const hasPage = page !== undefined && page !== null && page !== '';
-  const hasLimit = limit !== undefined && limit !== null && limit !== '';
-  if (!hasPage && !hasLimit) return { list: rows, total: rows.length };
+// 分页：未传 page/limit 时返回全部（AI/MCP 场景不静默截断）；传了则下推到 SQL LIMIT/OFFSET
+function hasPagingValue(v) {
+  return v !== undefined && v !== null && v !== '';
+}
+function parsePaging({ page, limit } = {}) {
+  if (!hasPagingValue(page) && !hasPagingValue(limit)) {
+    return { paginated: false, page: 1, limit: null, offset: 0 };
+  }
   const p = Math.max(1, parseInt(page, 10) || 1);
   const l = Math.max(1, parseInt(limit, 10) || 10);
-  const total = rows.length;
-  const start = (p - 1) * l;
-  return { list: rows.slice(start, start + l), total };
+  return { paginated: true, page: p, limit: l, offset: (p - 1) * l };
+}
+
+// 统一分页元数据：保留 list/total 兼容旧调用方，额外返回 page/page_size/total_pages/has_more
+function pageResult(list, total, paging) {
+  const t = Number(total || 0);
+  if (!paging.paginated) {
+    return {
+      list, total: t, page: 1, page_size: t, total_pages: t > 0 ? 1 : 0,
+      has_more: false, paginated: false,
+    };
+  }
+  const totalPages = Math.ceil(t / paging.limit);
+  return {
+    list, total: t, page: paging.page, page_size: paging.limit,
+    total_pages: totalPages, has_more: paging.page < totalPages, paginated: true,
+  };
+}
+
+const compareCreatedDescIdAsc = (a, b) => (
+  String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  || String(a.id || '').localeCompare(String(b.id || ''))
+);
+const compareStartedDescIdAsc = (a, b) => (
+  String(b.started_at || '').localeCompare(String(a.started_at || ''))
+  || String(a.id || '').localeCompare(String(b.id || ''))
+);
+
+// JSON 文本列的安全表达式：坏 JSON / 非数组按 [] 处理，避免 json_each/json_type 抛错
+const jsonArrayExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END ELSE '[]' END`;
+const jsonArrayLenExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN json_array_length(${col}) ELSE 0 END ELSE 0 END`;
+const configTestCaseCountExpr = (alias) => `CASE WHEN json_valid(${alias}.config) THEN CASE WHEN json_type(${alias}.config, '$.test_cases') = 'array' THEN json_array_length(${alias}.config, '$.test_cases') ELSE 0 END ELSE 0 END`;
+
+// 多个项目库（不传 project_id）时的统一 SQL 分页：
+// 单库直接 LIMIT/OFFSET；多库各取前 offset+limit 行按同一排序合并后切片（有界读取，不全表加载）
+function pagedQueryAcross(entries, paging, { whereFor, countSql, selectSql, orderBy, compare }) {
+  const all = [];
+  let total = 0;
+  const single = entries.length === 1;
+  for (const entry of entries) {
+    const { where, params } = whereFor(entry);
+    const wherePart = where ? ` WHERE ${where}` : '';
+    total += (pGet(entry, `${countSql}${wherePart}`, params).c || 0);
+    if (paging.paginated) {
+      if (single) {
+        all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+          [...params, paging.limit, paging.offset]));
+      } else {
+        all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy} LIMIT ?`,
+          [...params, paging.offset + paging.limit]));
+      }
+    } else {
+      all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy}`, params));
+    }
+  }
+  if (!single) {
+    all.sort(compare);
+    if (paging.paginated) {
+      return { list: all.slice(paging.offset, paging.offset + paging.limit), total, paging };
+    }
+  }
+  return { list: all, total, paging };
+}
+
+// 多库按项目库顺序拼接排序（默认 rowid）时的分页：按各库计数定位窗口，只查涉及的项目页
+function pagedConcatAcross(entries, paging, counts, selectFor) {
+  const total = counts.reduce((a, b) => a + b, 0);
+  const out = [];
+  if (!paging.paginated) {
+    for (const entry of entries) out.push(...selectFor(entry, null, null));
+    return { list: out, total, paging };
+  }
+  const needStart = paging.offset;
+  const needEnd = paging.offset + paging.limit;
+  let cum = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const segStart = cum;
+    const segEnd = cum + counts[i];
+    cum = segEnd;
+    const from = Math.max(needStart, segStart);
+    const to = Math.min(needEnd, segEnd);
+    if (from < to) {
+      out.push(...selectFor(entries[i], to - from, from - segStart));
+    }
+  }
+  return { list: out, total, paging };
 }
 
 function escapeLike(term) {
@@ -65,10 +151,7 @@ function applyQ(where, params, q, columns) {
 }
 
 function sortRows(rows) {
-  return rows.sort((a, b) => (
-    String(b.created_at || '').localeCompare(String(a.created_at || ''))
-    || String(a.id || '').localeCompare(String(b.id || ''))
-  ));
+  return rows.sort(compareCreatedDescIdAsc);
 }
 
 const normalizePlan = (r) => (r ? { ...r, config: parseJson(r.config, {}) } : r);
@@ -172,8 +255,12 @@ function withCounts(project) {
 }
 
 export function listProjects({ page, limit } = {}) {
-  const rows = regAll('SELECT * FROM project ORDER BY created_at DESC').map(withCounts);
-  return paginate(rows, { page, limit });
+  const paging = parsePaging({ page, limit });
+  const total = regGet('SELECT COUNT(*) c FROM project').c || 0;
+  const sql = 'SELECT * FROM project ORDER BY created_at DESC, id ASC'
+    + (paging.paginated ? ' LIMIT ? OFFSET ?' : '');
+  const rows = regAll(sql, paging.paginated ? [paging.limit, paging.offset] : []).map(withCounts);
+  return pageResult(rows, total, paging);
 }
 export function getProject(id) {
   const p = regGet('SELECT * FROM project WHERE id = ?', [id]);
@@ -246,35 +333,84 @@ function planEntries(projectId) {
   return listProjectDbs();
 }
 
+// 计划闭环缺口下推到 SQL：依赖 requirement.plan_ids / plan.config / test_run 聚合，
+// 用相关子查询表达，保证 gap 筛选后 LIMIT/OFFSET 与 COUNT 仍然正确。
+const PLAN_GAP_SQL = {
+  no_requirement: `NOT EXISTS (
+    SELECT 1 FROM requirement r
+    WHERE r.project_id = p.project_id AND r.kind = 'requirement'
+      AND EXISTS (
+        SELECT 1 FROM json_each(${jsonArrayExpr('r.plan_ids')}) j
+        WHERE j.value = p.id
+      )
+  )`,
+  no_test_case: `${configTestCaseCountExpr('p')} = 0`,
+  no_test_record: `NOT EXISTS (SELECT 1 FROM test_run tr WHERE tr.project_id = p.project_id AND tr.plan_id = p.id)`,
+  no_pass: `EXISTS (SELECT 1 FROM test_run tr WHERE tr.project_id = p.project_id AND tr.plan_id = p.id)
+    AND NOT EXISTS (SELECT 1 FROM test_run tr2 WHERE tr2.project_id = p.project_id AND tr2.plan_id = p.id AND tr2.status = 'passed')`,
+  last_run_failed: `p.status = 'done' AND (
+    SELECT tr.status FROM test_run tr
+    WHERE tr.project_id = p.project_id AND tr.plan_id = p.id
+    ORDER BY tr.started_at DESC, tr.id DESC LIMIT 1
+  ) = 'failed'`,
+};
+
 export function listPlans({ projectId, q, category, status, priority, gap, page, limit } = {}) {
-  const rows = [];
+  const paging = parsePaging({ page, limit });
   const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
-  for (const entry of planEntries(projectId)) {
-    const where = ['project_id = ?'];
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['p.project_id = ?'];
     const params = [entry.project.id];
-    if (category) { where.push('category = ?'); params.push(category); }
-    if (status) { where.push('status = ?'); params.push(status); }
-    if (priority) { where.push('priority = ?'); params.push(priority); }
-    applyQ(where, params, q, PLAN_SEARCH_COLS);
-    const part = pAll(entry, `SELECT * FROM plan WHERE ${where.join(' AND ')}`, params);
-    // 统计各计划被转需求的 Bug 数（status='transferred' 且 plan_id 指向该计划）
+    if (category) { where.push('p.category = ?'); params.push(category); }
+    if (status) { where.push('p.status = ?'); params.push(status); }
+    if (priority) { where.push('p.priority = ?'); params.push(priority); }
+    applyQ(where, params, q, PLAN_SEARCH_COLS.map((c) => `p.${c}`));
+    if (gapList.length) {
+      const conds = gapList.map((g) => PLAN_GAP_SQL[g]).filter(Boolean);
+      where.push(conds.length ? `(${conds.join(' OR ')})` : '1 = 0');
+    }
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM plan p',
+    selectSql: 'SELECT p.* FROM plan p',
+    orderBy: 'p.created_at DESC, p.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+
+  // 只对当前页计划补充转需求数 / 需求关联 / 测试统计，避免全表聚合
+  const enriched = new Map();
+  const byProject = new Map();
+  for (const row of rawList) {
+    if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
+    byProject.get(row.project_id).push(row);
+  }
+  for (const [pid, rows] of byProject) {
+    const entry = getProjectDb(pid);
+    if (!entry) continue;
+    const ids = rows.map((r) => r.id);
+    const ph = ids.map(() => '?').join(',');
     const transferredCounts = {};
-    for (const r of pAll(entry, "SELECT plan_id, COUNT(*) c FROM bug WHERE status = 'transferred' AND plan_id IS NOT NULL GROUP BY plan_id")) {
+    for (const r of pAll(entry,
+      `SELECT plan_id, COUNT(*) c FROM bug WHERE status = 'transferred' AND plan_id IS NOT NULL AND plan_id IN (${ph}) GROUP BY plan_id`,
+      ids)) {
       transferredCounts[r.plan_id] = r.c;
     }
-    const reqMap = planRequirementMap(entry);
-    const testStats = planTestStats(entry);
-    rows.push(...part.map((row) => slimPlan(
-      row,
-      transferredCounts[row.id] || 0,
-      reqMap[row.id] || [],
-      testStats[row.id] || {},
-    )));
+    const reqMap = planRequirementMap(entry, ids);
+    const testStats = planTestStats(entry, ids);
+    for (const row of rows) {
+      enriched.set(`${pid}:${row.id}`, slimPlan(
+        row,
+        transferredCounts[row.id] || 0,
+        reqMap[row.id] || [],
+        testStats[row.id] || {},
+      ));
+    }
   }
-  const filtered = gapList.length
-    ? rows.filter((r) => gapList.some((g) => (r.closure_gaps || []).includes(g)))
-    : rows;
-  return paginate(sortRows(filtered), { page, limit });
+  const list = rawList.map((row) => enriched.get(`${row.project_id}:${row.id}`) || slimPlan(row));
+  return pageResult(list, total, pg);
 }
 
 export function getPlanCategories({ projectId } = {}) {
@@ -491,25 +627,45 @@ function attachBugMedia(list) {
 }
 
 export function listBugs({ projectId, planId, q, category, status, severity, focus, page, limit } = {}) {
-  const rows = [];
-  for (const entry of planEntries(projectId)) {
-    const where = ['project_id = ?'];
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['b.project_id = ?'];
     const params = [entry.project.id];
-    if (planId) { where.push('plan_id = ?'); params.push(planId); }
-    if (category) { where.push('type = ?'); params.push(category); }
-    if (status) { where.push('status = ?'); params.push(status); }
-    if (severity) { where.push('severity = ?'); params.push(severity); }
+    if (planId) { where.push('b.plan_id = ?'); params.push(planId); }
+    if (category) { where.push('b.type = ?'); params.push(category); }
+    if (status) { where.push('b.status = ?'); params.push(status); }
+    if (severity) { where.push('b.severity = ?'); params.push(severity); }
     if (focus !== undefined && focus !== null && focus !== '') {
       const f = focus === true || focus === 1 || focus === '1' || focus === 'true';
-      where.push('focus = ?'); params.push(f ? 1 : 0);
+      where.push('b.focus = ?'); params.push(f ? 1 : 0);
     }
-    applyQ(where, params, q, BUG_SEARCH_COLS);
-    const part = pAll(entry, `SELECT * FROM bug WHERE ${where.join(' AND ')}`, params).map(normalizeBug);
-    rows.push(...part);
+    applyQ(where, params, q, BUG_SEARCH_COLS.map((c) => `b.${c}`));
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM bug b',
+    selectSql: 'SELECT b.* FROM bug b',
+    orderBy: 'b.created_at DESC, b.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  const list = rawList.map(normalizeBug);
+  attachBugMedia(list);
+  // 卡片直接带出关联计划（编号 + 标题 + 状态），避免只显示计划编号看不出是什么
+  const planCache = new Map();
+  for (const row of list) {
+    if (!row.plan_id) continue;
+    const cacheKey = `${row.project_id}:${row.plan_id}`;
+    if (!planCache.has(cacheKey)) {
+      const entry = getProjectDb(row.project_id);
+      const plan = entry ? pGet(entry, 'SELECT id, title, status FROM plan WHERE id = ?', [row.plan_id]) : null;
+      planCache.set(cacheKey, plan ? { id: plan.id, title: plan.title, status: plan.status } : null);
+    }
+    const plan = planCache.get(cacheKey);
+    if (plan) row.linked_plan = plan;
   }
-  const result = paginate(sortRows(rows), { page, limit });
-  attachBugMedia(result.list);
-  return result;
+  return pageResult(list, total, pg);
 }
 
 export function getBugCategories({ projectId } = {}) {
@@ -653,23 +809,39 @@ export function setBugAiOpinion(id, opinion, projectId) {
 
 // ─── script ───
 export function listScripts({ projectId, q, type, regex, page, limit } = {}) {
-  const rows = [];
-  for (const entry of planEntries(projectId)) {
-    const where = ['project_id = ?'];
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const makeWhere = (entry, alias = 's') => {
+    const where = [`${alias}.project_id = ?`];
     const params = [entry.project.id];
-    applyQ(where, params, q, ['name', 'command', 'type', 'description']);
-    if (type) { where.push('type = ?'); params.push(type); }
-    rows.push(...pAll(entry, `SELECT * FROM script WHERE ${where.join(' AND ')}`, params).map(normalizeScript));
-  }
-  // 意图正则收窄：在 q 模糊匹配基础上，用正则进一步筛（脚本数量增长后贴合「知道想做什么但记不起名字」）
-  let filtered = sortRows(rows);
+    applyQ(where, params, q, ['name', 'command', 'type', 'description'].map((c) => `${alias}.${c}`));
+    if (type) { where.push(`${alias}.type = ?`); params.push(type); }
+    return { where: where.join(' AND '), params };
+  };
+  // 意图正则收窄：正则语义无法直接下推 SQLite，先用 SQL 做 q/type 预筛，再在内存做正则匹配并分页
   if (regex) {
     let re;
-    try { re = new RegExp(regex, 'i'); } catch { return { list: [], total: 0 }; }
-    filtered = filtered.filter((s) => re.test(s.name || '') || re.test(s.command || '') || re.test(s.description || '') || re.test(s.type || ''));
-    return { list: filtered, total: filtered.length }; // 意图搜索返回全量，不截断分页
+    try { re = new RegExp(regex, 'i'); } catch { return pageResult([], 0, paging); }
+    const rows = [];
+    for (const entry of entries) {
+      const w = makeWhere(entry);
+      rows.push(...pAll(entry,
+        `SELECT s.* FROM script s WHERE ${w.where} ORDER BY s.created_at DESC, s.id ASC`, w.params)
+        .map(normalizeScript));
+    }
+    rows.sort(compareCreatedDescIdAsc);
+    const filtered = rows.filter((s) => re.test(s.name || '') || re.test(s.command || '') || re.test(s.description || '') || re.test(s.type || ''));
+    const list = paging.paginated ? filtered.slice(paging.offset, paging.offset + paging.limit) : filtered;
+    return pageResult(list, filtered.length, paging);
   }
-  return paginate(filtered, { page, limit });
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor: (entry) => makeWhere(entry),
+    countSql: 'SELECT COUNT(*) c FROM script s',
+    selectSql: 'SELECT s.* FROM script s',
+    orderBy: 's.created_at DESC, s.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  return pageResult(rawList.map(normalizeScript), total, pg);
 }
 export function getScript(id, projectId) {
   const loc = locate('script', id, projectId);
@@ -747,18 +919,28 @@ function enrichLink(entry, link) {
 }
 
 export function listLinks({ projectId, scriptId, sourceType, sourceId, page, limit } = {}) {
-  const rows = [];
-  for (const entry of planEntries(projectId)) {
-    const where = ['project_id = ?'];
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['l.project_id = ?'];
     const params = [entry.project.id];
-    if (scriptId) { where.push('script_id = ?'); params.push(scriptId); }
-    if (sourceType) { where.push('source_type = ?'); params.push(sourceType); }
-    if (sourceId) { where.push('source_id = ?'); params.push(sourceId); }
-    const part = pAll(entry, `SELECT * FROM link WHERE ${where.join(' AND ')} ORDER BY created_at DESC`, params)
-      .map((l) => enrichLink(entry, l));
-    rows.push(...part);
-  }
-  return paginate(rows, { page, limit });
+    if (scriptId) { where.push('l.script_id = ?'); params.push(scriptId); }
+    if (sourceType) { where.push('l.source_type = ?'); params.push(sourceType); }
+    if (sourceId) { where.push('l.source_id = ?'); params.push(sourceId); }
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM link l',
+    selectSql: 'SELECT l.* FROM link l',
+    orderBy: 'l.created_at DESC, l.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  const list = rawList.map((l) => {
+    const entry = getProjectDb(l.project_id);
+    return entry ? enrichLink(entry, l) : l;
+  });
+  return pageResult(list, total, pg);
 }
 export function createLink(body) {
   const errors = validateLink(body);
@@ -791,8 +973,9 @@ export function deleteLink(id, projectId) {
 // ─── test_run ───
 // includeOutput=false（默认）时列表不下发 output（最长 200KB/条），详情/stream 才取正文
 export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, includeOutput = false, page, limit } = {}) {
-  const rows = [];
-  for (const entry of planEntries(projectId)) {
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
     const where = ['tr.project_id = ?'];
     const params = [entry.project.id];
     if (scriptId) { where.push('tr.script_id = ?'); params.push(scriptId); }
@@ -800,20 +983,39 @@ export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status,
     if (planId) { where.push('tr.plan_id = ?'); params.push(planId); }
     if (kind) { where.push('tr.kind = ?'); params.push(kind); }
     if (status) { where.push('tr.status = ?'); params.push(status); }
-    const selectCols = includeOutput ? 'tr.*' : 'tr.id, tr.project_id, tr.script_id, tr.bug_id, tr.plan_id, tr.kind, tr.status, tr.exit_code, tr.duration_ms, tr.trigger_source, tr.attempt, tr.summary, tr.started_at, tr.finished_at';
-    const part = pAll(entry,
-      `SELECT ${selectCols}, s.name AS script_name, b.title AS bug_title, p.title AS plan_title
+    return { where: where.join(' AND '), params };
+  };
+  const selectCols = includeOutput
+    ? 'tr.*'
+    : 'tr.id, tr.project_id, tr.script_id, tr.bug_id, tr.plan_id, tr.kind, tr.status, tr.exit_code, tr.duration_ms, tr.trigger_source, tr.attempt, tr.summary, tr.started_at, tr.finished_at';
+  const { list, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM test_run tr',
+    selectSql: `SELECT ${selectCols}, s.name AS script_name, b.title AS bug_title, p.title AS plan_title, p.status AS plan_status
        FROM test_run tr
        LEFT JOIN script s ON s.id = tr.script_id
        LEFT JOIN bug b ON b.id = tr.bug_id
-       LEFT JOIN plan p ON p.id = tr.plan_id
-       WHERE ${where.join(' AND ')}
-       ORDER BY tr.started_at DESC`,
-      params);
-    rows.push(...part);
+       LEFT JOIN plan p ON p.id = tr.plan_id`,
+    orderBy: 'tr.started_at DESC, tr.id ASC',
+    compare: compareStartedDescIdAsc,
+  });
+  // 关联需求由计划反查（需求台账 plan_ids 为唯一权威）；只查当前页涉及的计划
+  const plansByProject = new Map();
+  for (const row of list) {
+    if (!row.plan_id) continue;
+    if (!plansByProject.has(row.project_id)) plansByProject.set(row.project_id, new Set());
+    plansByProject.get(row.project_id).add(row.plan_id);
   }
-  rows.sort((a, b) => String(b.started_at || '').localeCompare(String(a.started_at || '')));
-  return paginate(rows, { page, limit });
+  const reqMapCache = new Map();
+  for (const [pid, planSet] of plansByProject) {
+    const entry = getProjectDb(pid);
+    reqMapCache.set(pid, entry ? planRequirementMap(entry, [...planSet]) : {});
+  }
+  for (const row of list) {
+    if (!row.plan_id) continue;
+    row.requirement_ids = (reqMapCache.get(row.project_id) || {})[row.plan_id] || [];
+  }
+  return pageResult(list, total, pg);
 }
 export function getTestRun(id, projectId) {
   const loc = locate('test_run', id, projectId);
@@ -2003,18 +2205,24 @@ function safeUnlink(filePath) {
   try { if (filePath && fs.existsSync(filePath)) fs.unlinkSync(filePath); } catch { /* 忽略 */ }
 }
 
-export function listAttachments({ projectId, ownerType, ownerId } = {}) {
-  const rows = [];
-  for (const entry of planEntries(projectId)) {
+export function listAttachments({ projectId, ownerType, ownerId, page, limit } = {}) {
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
     const where = [];
     const params = [];
-    if (ownerType !== undefined && ownerType !== '') { where.push('owner_type = ?'); params.push(ownerType); }
-    if (ownerId !== undefined && ownerId !== '') { where.push('owner_id = ?'); params.push(ownerId); }
-    const sql = `SELECT * FROM attachment ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC`;
-    rows.push(...pAll(entry, sql, params));
-  }
-  rows.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-  return rows;
+    if (ownerType !== undefined && ownerType !== '') { where.push('a.owner_type = ?'); params.push(ownerType); }
+    if (ownerId !== undefined && ownerId !== '') { where.push('a.owner_id = ?'); params.push(ownerId); }
+    return { where: where.join(' AND '), params };
+  };
+  const { list, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM attachment a',
+    selectSql: 'SELECT a.* FROM attachment a',
+    orderBy: 'a.created_at DESC, a.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  return pageResult(list, total, pg);
 }
 export function getAttachment(id, projectId) {
   const loc = locate('attachment', id, projectId);
@@ -2081,17 +2289,28 @@ const normalizeRequirement = (r) => (r ? {
 } : r);
 
 export function listDocs({ projectId, q, category, page, limit } = {}) {
-  const rows = [];
-  for (const entry of libEntries(projectId)) {
+  const paging = parsePaging({ page, limit });
+  const entries = libEntries(projectId);
+  const parts = entries.map((entry) => {
     const where = ['project_id = ?'];
     const params = [entry.project.id];
     applyQ(where, params, q, ['title', 'path', 'category', 'content']);
     if (category) { where.push('category = ?'); params.push(category); }
-    rows.push(...pAll(entry,
-      `SELECT id, project_id, category, title, path, size, mtime, created_at, updated_at FROM doc WHERE ${where.join(' AND ')} ORDER BY rowid`,
-      params));
-  }
-  return paginate(rows, { page, limit });
+    const whereSql = where.join(' AND ');
+    const count = pGet(entry, `SELECT COUNT(*) c FROM doc WHERE ${whereSql}`, params).c || 0;
+    return { entry, whereSql, params, count };
+  });
+  const partByEntry = new Map(parts.map((p) => [p.entry, p]));
+  const { list, total, paging: pg } = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
+    (entry, lim, off) => {
+      const part = partByEntry.get(entry);
+      const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
+      const params = lim !== null ? [...part.params, lim, off] : part.params;
+      return pAll(entry,
+        `SELECT id, project_id, category, title, path, size, mtime, created_at, updated_at
+         FROM doc WHERE ${part.whereSql} ORDER BY rowid ASC${limSql}`, params);
+    });
+  return pageResult(list, total, pg);
 }
 
 export function getDoc(id, projectId) {
@@ -2110,50 +2329,187 @@ export function getDocCategories(projectId) {
   return { data: [...out.entries()].map(([category, count]) => ({ category, count })) };
 }
 
+// 需求闭环的 SQL CTE：把「计划状态 + 测试统计 → 需求派生状态/缺口判断」下推到 SQLite，
+// 供 listRequirements / listAcceptance / getRequirementSummary 共用。
+// 输出 req_closed：requirement 全列 + 内部字段（_rowid/_plan_count/_acceptance_total/_test_case_total/_test_run_total/_test_passed_total/_derived_status）
+function requirementClosureCte(entry) {
+  const pid = entry.project.id;
+  const planIdsExpr = jsonArrayExpr('r.plan_ids');
+  const sql = `
+WITH plan_stats AS (
+  SELECT p.id, p.status,
+    ${configTestCaseCountExpr('p')} AS test_cases,
+    (SELECT COUNT(*) FROM test_run tr WHERE tr.plan_id = p.id) AS run_total,
+    (SELECT COUNT(*) FROM test_run tr WHERE tr.plan_id = p.id AND tr.status = 'passed') AS run_passed,
+    (SELECT tr.status FROM test_run tr WHERE tr.plan_id = p.id ORDER BY tr.started_at DESC, tr.id DESC LIMIT 1) AS last_status
+  FROM plan p WHERE p.project_id = ?
+),
+req_plan AS (
+  SELECT r.key AS req_key, ps.id AS plan_id, ps.status, ps.test_cases, ps.run_total, ps.run_passed, ps.last_status
+  FROM requirement r
+  JOIN json_each(${planIdsExpr}) j
+  JOIN plan_stats ps ON ps.id = j.value
+  WHERE r.project_id = ?
+),
+req_agg AS (
+  SELECT r.key,
+    COUNT(rp.plan_id) AS plan_count,
+    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' THEN 1 ELSE 0 END), 0) AS active_count,
+    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress_count,
+    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'planning' THEN 1 ELSE 0 END), 0) AS planning_count,
+    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'done' THEN 1 ELSE 0 END), 0) AS done_count,
+    COALESCE(SUM(rp.test_cases), 0) AS test_case_total,
+    COALESCE(SUM(rp.run_total), 0) AS test_run_total,
+    COALESCE(SUM(rp.run_passed), 0) AS test_passed_total,
+    COALESCE(MAX(CASE WHEN rp.last_status = 'failed' THEN 1 ELSE 0 END), 0) AS last_failed
+  FROM requirement r
+  LEFT JOIN req_plan rp ON rp.req_key = r.key
+  WHERE r.project_id = ?
+  GROUP BY r.key
+),
+req_closed AS (
+  SELECT r.*, r.rowid AS _rowid,
+    COALESCE(a.plan_count, 0) AS _plan_count,
+    ${jsonArrayLenExpr('r.acceptance_ids')} AS _acceptance_total,
+    COALESCE(a.test_case_total, 0) AS _test_case_total,
+    COALESCE(a.test_run_total, 0) AS _test_run_total,
+    COALESCE(a.test_passed_total, 0) AS _test_passed_total,
+    CASE
+      WHEN r.archived = 1 THEN 'archived'
+      WHEN COALESCE(a.plan_count, 0) = 0 THEN 'unplanned'
+      WHEN COALESCE(a.active_count, 0) = 0 THEN 'archived'
+      WHEN COALESCE(a.in_progress_count, 0) > 0 THEN 'in_progress'
+      WHEN a.active_count = a.planning_count THEN 'planned'
+      WHEN a.active_count = a.done_count THEN
+        CASE
+          WHEN COALESCE(a.last_failed, 0) = 1 THEN 'test_failed'
+          WHEN COALESCE(a.test_passed_total, 0) > 0 THEN 'implemented'
+          WHEN COALESCE(a.test_run_total, 0) > 0 THEN 'test_failed'
+          ELSE 'pending_test'
+        END
+      ELSE 'partial'
+    END AS _derived_status
+  FROM requirement r LEFT JOIN req_agg a ON a.key = r.key
+  WHERE r.project_id = ?
+)`;
+  return { sql, params: [pid, pid, pid, pid] };
+}
+
+const REQ_GAP_SQL = {
+  no_plan: `_plan_count = 0`,
+  no_test_case: `_plan_count > 0 AND _test_case_total = 0`,
+  no_test_record: `_plan_count > 0 AND _test_run_total = 0`,
+  no_pass: `_test_run_total > 0 AND _test_passed_total = 0`,
+  no_acceptance: `_acceptance_total = 0`,
+  done_without_pass: `_derived_status IN ('pending_test', 'test_failed')`,
+};
+
 // 验收覆盖：验收 → 需求（台账「验收编号」列）→ 计划 → 测试记录 派生
 // covered 已实现 / failed 关联需求测试未通过 / in_progress 需求未实现 / unlinked 没有被任何需求引用
+// 覆盖判定与 coverage 筛选下推 SQL，分页只查当前页验收条目。
 export function listAcceptance({ projectId, q, series, coverage, page, limit } = {}) {
-  const rows = [];
+  const paging = parsePaging({ page, limit });
+  const entries = libEntries(projectId);
   const coverageCounts = {};
-  for (const entry of libEntries(projectId)) {
-    const where = ['project_id = ?'];
+  const coverageList = coverage ? String(coverage).split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const parts = [];
+  for (const entry of entries) {
+    const cte = requirementClosureCte(entry);
+    const where = ['a.project_id = ?'];
     const params = [entry.project.id];
-    applyQ(where, params, q, ['id', 'series', 'section', 'must', 'forbid', 'method', 'status', 'test_file']);
-    if (series) { where.push('series = ?'); params.push(series); }
-    // 本项目的需求派生状态，用于给验收条目判定覆盖情况
-    const planMap = {};
-    for (const p of pAll(entry, 'SELECT id, title, status, priority, config FROM plan')) planMap[p.id] = p;
-    const testStats = planTestStats(entry);
-    const refsByAcc = new Map();
-    for (const r of pAll(entry, "SELECT * FROM requirement WHERE kind = 'requirement'").map(normalizeRequirement)) {
-      const closure = requirementClosure(r, planMap, testStats);
-      for (const akey of (r.acceptance_ids || [])) {
-        if (!refsByAcc.has(akey)) refsByAcc.set(akey, []);
-        refsByAcc.get(akey).push({ id: r.id, derived: closure.derived_status });
+    applyQ(where, params, q, ['id', 'series', 'section', 'must', 'forbid', 'method', 'status', 'test_file'].map((c) => `a.${c}`));
+    if (series) { where.push('a.series = ?'); params.push(series); }
+    const baseSql = `${cte.sql},
+acc_ref AS (
+  SELECT je.value AS acc_key, rc._derived_status AS derived_status
+  FROM req_closed rc, json_each(${jsonArrayExpr('rc.acceptance_ids')}) je
+  WHERE rc.kind = 'requirement' AND rc.project_id = ?
+),
+acc_cov AS (
+  SELECT acc_key,
+    COUNT(*) AS ref_count,
+    MAX(CASE WHEN derived_status = 'implemented' THEN 1 ELSE 0 END) AS has_impl,
+    MIN(CASE WHEN derived_status = 'test_failed' THEN 1 ELSE 0 END) AS all_failed
+  FROM acc_ref GROUP BY acc_key
+),
+acc_rows AS (
+  SELECT a.*, a.rowid AS _rowid,
+    CASE
+      WHEN COALESCE(cc.ref_count, 0) = 0 THEN 'unlinked'
+      WHEN cc.has_impl = 1 THEN 'covered'
+      WHEN cc.all_failed = 1 THEN 'failed'
+      ELSE 'in_progress'
+    END AS _coverage
+  FROM acceptance a
+  LEFT JOIN acc_cov cc ON cc.acc_key = a.key
+  WHERE ${where.join(' AND ')}
+)`;
+    const baseParams = [...cte.params, entry.project.id, ...params];
+    const covCounts = {};
+    for (const r of pAll(entry, `${baseSql} SELECT _coverage AS cov, COUNT(*) c FROM acc_rows GROUP BY _coverage`, baseParams)) {
+      covCounts[r.cov] = r.c;
+      coverageCounts[r.cov] = (coverageCounts[r.cov] || 0) + r.c;
+    }
+    let covWhere = '';
+    let covParams = [];
+    if (coverage) {
+      if (coverageList.length) {
+        covWhere = ` WHERE _coverage IN (${coverageList.map(() => '?').join(',')})`;
+        covParams = coverageList;
+      } else {
+        covWhere = ' WHERE 1 = 0';
       }
     }
-    const accRows = pAll(entry, `SELECT * FROM acceptance WHERE ${where.join(' AND ')} ORDER BY rowid`, params)
-      .map(normalizeAcceptance)
-      .map((a) => {
-        const refs = refsByAcc.get(a.key) || [];
-        let cov = 'unlinked';
-        if (refs.length) {
-          if (refs.some((x) => x.derived === 'implemented')) cov = 'covered';
-          else if (refs.every((x) => x.derived === 'test_failed')) cov = 'failed';
-          else cov = 'in_progress';
-        }
-        coverageCounts[cov] = (coverageCounts[cov] || 0) + 1;
-        return { ...a, requirement_ids: refs.map((x) => x.id), coverage: cov };
-      });
-    rows.push(...accRows);
+    const count = coverage && !coverageList.length
+      ? 0
+      : (pGet(entry, `${baseSql} SELECT COUNT(*) c FROM acc_rows${covWhere}`, [...baseParams, ...covParams]).c || 0);
+    parts.push({ entry, baseSql, baseParams, covWhere, covParams, count });
   }
-  let filtered = rows;
-  if (coverage) {
-    const list = String(coverage).split(',').map((s) => s.trim()).filter(Boolean);
-    filtered = rows.filter((r) => list.includes(r.coverage));
+  const partByEntry = new Map(parts.map((p) => [p.entry, p]));
+  const { list: rawList, total, paging: pg } = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
+    (entry, lim, off) => {
+      const part = partByEntry.get(entry);
+      const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
+      const params = [...part.baseParams, ...part.covParams];
+      if (lim !== null) params.push(lim, off);
+      return pAll(entry,
+        `${part.baseSql} SELECT * FROM acc_rows${part.covWhere} ORDER BY _rowid ASC${limSql}`, params);
+    });
+
+  // 当前页验收条目的关联需求编号（只反查当前页 key，避免全量需求加载）
+  const keysByProject = new Map();
+  for (const row of rawList) {
+    if (!keysByProject.has(row.project_id)) keysByProject.set(row.project_id, new Set());
+    keysByProject.get(row.project_id).add(row.key);
   }
-  const paged = paginate(filtered, { page, limit });
-  return { ...paged, coverage_counts: coverageCounts };
+  const refsByKey = new Map();
+  for (const [pid, keySet] of keysByProject) {
+    const entry = getProjectDb(pid);
+    if (!entry) continue;
+    const keys = [...keySet];
+    const rows = pAll(entry,
+      `SELECT DISTINCT r.id, r.acceptance_ids FROM requirement r
+       WHERE r.kind = 'requirement' AND r.project_id = ?
+         AND EXISTS (
+           SELECT 1 FROM json_each(${jsonArrayExpr('r.acceptance_ids')}) j
+           WHERE j.value IN (${keys.map(() => '?').join(',')})
+         )
+       ORDER BY r.rowid`, [pid, ...keys]);
+    for (const r of rows) {
+      for (const akey of parseJson(r.acceptance_ids, [])) {
+        if (!keySet.has(akey)) continue;
+        const k = `${pid}:${akey}`;
+        if (!refsByKey.has(k)) refsByKey.set(k, []);
+        if (!refsByKey.get(k).includes(r.id)) refsByKey.get(k).push(r.id);
+      }
+    }
+  }
+  const list = rawList.map((raw) => {
+    const { _rowid, _coverage, ...rest } = raw;
+    const a = normalizeAcceptance(rest);
+    return { ...a, requirement_ids: refsByKey.get(`${raw.project_id}:${raw.key}`) || [], coverage: _coverage };
+  });
+  return { ...pageResult(list, total, pg), coverage_counts: coverageCounts };
 }
 
 // 验收编号缺口：需求台账写了编号，但验收清单里没有对应条目（含区间展开、斜杠写法逐个判定）
@@ -2238,55 +2594,155 @@ export function getAcceptanceSeries(projectId) {
 }
 
 const CLOSURE_RANK = { unplanned: 0, test_failed: 1, pending_test: 2, in_progress: 3, partial: 4, planned: 5, implemented: 6, archived: 7 };
+const CLOSURE_SORT_SQL = `CASE _derived_status
+  WHEN 'unplanned' THEN 0 WHEN 'test_failed' THEN 1 WHEN 'pending_test' THEN 2
+  WHEN 'in_progress' THEN 3 WHEN 'partial' THEN 4 WHEN 'planned' THEN 5
+  WHEN 'implemented' THEN 6 WHEN 'archived' THEN 7 ELSE 99 END ASC, id ASC, _rowid ASC`;
+const compareClosureRows = (a, b) => (
+  (CLOSURE_RANK[a._derived_status] ?? 99) - (CLOSURE_RANK[b._derived_status] ?? 99)
+  || String(a.id || '').localeCompare(String(b.id || ''))
+  || (Number(a._rowid || 0) - Number(b._rowid || 0))
+  || String(a.project_id || '').localeCompare(String(b.project_id || ''))
+);
+const stripInternalFields = (row) => {
+  const out = {};
+  for (const [k, v] of Object.entries(row)) if (!k.startsWith('_')) out[k] = v;
+  return out;
+};
+
+// 分页后的需求行只补充当前页涉及的闭环信息（计划状态 + 当前页计划的测试统计）
+function enrichRequirementRows(rawList) {
+  if (!rawList.length) return [];
+  const byProject = new Map();
+  for (const raw of rawList) {
+    if (!byProject.has(raw.project_id)) byProject.set(raw.project_id, []);
+    byProject.get(raw.project_id).push(raw);
+  }
+  const enriched = new Map();
+  for (const [pid, rows] of byProject) {
+    const entry = getProjectDb(pid);
+    const normalized = rows.map((raw) => normalizeRequirement(stripInternalFields(raw)));
+    if (!entry) {
+      for (const r of normalized) enriched.set(`${pid}:${r.key}`, { ...r, ...requirementClosure(r, {}, {}) });
+      continue;
+    }
+    const planIds = [...new Set(normalized.flatMap((r) => (r.plan_ids || []).map(String)))].filter(Boolean);
+    const planMap = {};
+    if (planIds.length) {
+      const rowsPlan = pAll(entry,
+        `SELECT id, title, status, priority, config FROM plan
+         WHERE project_id = ? AND id IN (${planIds.map(() => '?').join(',')})`,
+        [pid, ...planIds]);
+      for (const p of rowsPlan) planMap[p.id] = p;
+    }
+    const testStats = planTestStats(entry, planIds);
+    for (const r of normalized) {
+      enriched.set(`${pid}:${r.key}`, { ...r, ...requirementClosure(r, planMap, testStats) });
+    }
+  }
+  return rawList.map((raw) => enriched.get(`${raw.project_id}:${raw.key}`)).filter(Boolean);
+}
 
 export function listRequirements({ projectId, q, kind, status, gap, derived, sort, page, limit } = {}) {
-  const rows = [];
-  for (const entry of libEntries(projectId)) {
-    const where = ['project_id = ?'];
-    const params = [entry.project.id];
+  const paging = parsePaging({ page, limit });
+  const entries = libEntries(projectId);
+  const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
+  const sortClosure = sort === 'closure';
+  const parts = entries.map((entry) => {
+    const cte = requirementClosureCte(entry);
+    const where = [];
+    const params = [];
     applyQ(where, params, q, ['id', 'title', 'status', 'basis', 'impl_status', 'acceptance_raw', 'related', 'category']);
     if (kind) { where.push('kind = ?'); params.push(kind); }
     if (status) { where.push('status = ?'); params.push(status); }
-    const planMap = {};
-    for (const p of pAll(entry, 'SELECT id, title, status, priority, config FROM plan')) planMap[p.id] = p;
-    const testStats = planTestStats(entry);
-    rows.push(...pAll(entry, `SELECT * FROM requirement WHERE ${where.join(' AND ')} ORDER BY rowid`, params)
-      .map(normalizeRequirement)
-      .map((r) => ({ ...r, ...requirementClosure(r, planMap, testStats) })));
+    if (derived) { where.push('_derived_status = ?'); params.push(derived); }
+    if (gapList.length) {
+      const conds = gapList.map((g) => REQ_GAP_SQL[g]).filter(Boolean);
+      where.push(conds.length ? `(${conds.join(' OR ')})` : '1 = 0');
+    }
+    const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
+    const baseParams = [...cte.params, ...params];
+    const count = pGet(entry, `${cte.sql} SELECT COUNT(*) c FROM req_closed${whereSql}`, baseParams).c || 0;
+    return { entry, baseSql: cte.sql, whereSql, baseParams, count };
+  });
+
+  let rawList = [];
+  let total = 0;
+  if (sortClosure) {
+    const k = paging.offset + paging.limit;
+    for (const part of parts) {
+      total += part.count;
+      const suffix = ` SELECT * FROM req_closed${part.whereSql} ORDER BY ${CLOSURE_SORT_SQL}`;
+      if (paging.paginated && entries.length === 1) {
+        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix} LIMIT ? OFFSET ?`, [...part.baseParams, paging.limit, paging.offset]));
+      } else if (paging.paginated) {
+        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix} LIMIT ?`, [...part.baseParams, k]));
+      } else {
+        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix}`, part.baseParams));
+      }
+    }
+    if (!(paging.paginated && entries.length === 1)) {
+      rawList.sort(compareClosureRows);
+      if (paging.paginated) rawList = rawList.slice(paging.offset, paging.offset + paging.limit);
+    }
+  } else {
+    const partByEntry = new Map(parts.map((p) => [p.entry, p]));
+    const res = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
+      (entry, lim, off) => {
+        const part = partByEntry.get(entry);
+        const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
+        const ps = lim !== null ? [...part.baseParams, lim, off] : part.baseParams;
+        return pAll(entry,
+          `${part.baseSql} SELECT * FROM req_closed${part.whereSql} ORDER BY _rowid ASC${limSql}`, ps);
+      });
+    rawList = res.list;
+    total = res.total;
   }
-  const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
-  let filtered = rows;
-  if (gapList.length) filtered = filtered.filter((r) => gapList.some((g) => (r.gaps || []).includes(g)));
-  if (derived) filtered = filtered.filter((r) => r.derived_status === derived);
-  if (sort === 'closure') {
-    filtered = [...filtered].sort((a, b) => (
-      (CLOSURE_RANK[a.derived_status] ?? 99) - (CLOSURE_RANK[b.derived_status] ?? 99)
-      || String(a.id || '').localeCompare(String(b.id || ''))
-    ));
-  }
-  return paginate(filtered, { page, limit });
+  return pageResult(enrichRequirementRows(rawList), total, paging);
 }
 
-// 需求统计：服务端聚合派生状态与缺口，避免前端为统计再拉一遍全量需求
+// 需求统计：服务端 SQL 聚合派生状态与缺口，不再把全量需求读入内存
+// 返回 { data: { total, derived, gaps, stale_link_count } }
 export function getRequirementSummary({ projectId } = {}) {
-  const rows = [];
-  for (const entry of libEntries(projectId)) {
-    const planMap = {};
-    for (const p of pAll(entry, 'SELECT id, title, status, priority, config FROM plan')) planMap[p.id] = p;
-    const testStats = planTestStats(entry);
-    rows.push(...pAll(entry, "SELECT * FROM requirement WHERE project_id = ? AND kind = 'requirement' ORDER BY rowid", [entry.project.id])
-      .map(normalizeRequirement)
-      .map((r) => ({ ...r, ...requirementClosure(r, planMap, testStats) })));
-  }
   const derived = {};
   const gaps = {};
+  let total = 0;
   let stale = 0;
-  for (const r of rows) {
-    derived[r.derived_status] = (derived[r.derived_status] || 0) + 1;
-    for (const g of (r.gaps || [])) gaps[g] = (gaps[g] || 0) + 1;
-    if ((r.stale_plan_ids || []).length) stale++;
+  for (const entry of libEntries(projectId)) {
+    const cte = requirementClosureCte(entry);
+    for (const r of pAll(entry,
+      `${cte.sql} SELECT _derived_status AS d, COUNT(*) c FROM req_closed WHERE kind = 'requirement' GROUP BY _derived_status`,
+      cte.params)) {
+      derived[r.d] = (derived[r.d] || 0) + r.c;
+      total += r.c;
+    }
+    const gapRow = pGet(entry,
+      `${cte.sql} SELECT
+        COALESCE(SUM(CASE WHEN _plan_count = 0 THEN 1 ELSE 0 END), 0) AS g_no_plan,
+        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_case_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
+        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_run_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_record,
+        COALESCE(SUM(CASE WHEN _test_run_total > 0 AND _test_passed_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_pass,
+        COALESCE(SUM(CASE WHEN _acceptance_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_acceptance,
+        COALESCE(SUM(CASE WHEN _derived_status IN ('pending_test', 'test_failed') THEN 1 ELSE 0 END), 0) AS g_done_without_pass,
+        COALESCE(SUM(CASE WHEN EXISTS (
+          SELECT 1 FROM json_each(${jsonArrayExpr('rc.plan_ids')}) j
+          WHERE NOT EXISTS (SELECT 1 FROM plan p WHERE p.id = j.value AND p.project_id = rc.project_id)
+        ) THEN 1 ELSE 0 END), 0) AS g_stale
+      FROM req_closed rc WHERE rc.kind = 'requirement'`, cte.params);
+    if (gapRow) {
+      const map = {
+        no_plan: gapRow.g_no_plan,
+        no_test_case: gapRow.g_no_test_case,
+        no_test_record: gapRow.g_no_test_record,
+        no_pass: gapRow.g_no_pass,
+        no_acceptance: gapRow.g_no_acceptance,
+        done_without_pass: gapRow.g_done_without_pass,
+      };
+      for (const [key, n] of Object.entries(map)) if (n > 0) gaps[key] = (gaps[key] || 0) + n;
+      stale += gapRow.g_stale || 0;
+    }
   }
-  return { data: { total: rows.length, derived, gaps, stale_link_count: stale } };
+  return { data: { total, derived, gaps, stale_link_count: stale } };
 }
 
 export function getRequirement(key, projectId) {
@@ -2447,10 +2903,16 @@ export function createApproval({ projectId, entity, action, targetId, payload = 
     [id, projectId, entity, action, targetId, JSON.stringify(payload), 'pending', reason, now()]);
   return { data: { id, status: 'pending' } };
 }
-export function listApprovals(projectId) {
+export function listApprovals(projectId, { page, limit } = {}) {
   const { errors, entry } = requireEntryForApproval(projectId);
   if (errors) return { errors };
-  return { list: pAll(entry, "SELECT * FROM approval WHERE project_id = ? ORDER BY created_at DESC", [projectId]) };
+  const paging = parsePaging({ page, limit });
+  const total = pGet(entry, 'SELECT COUNT(*) c FROM approval WHERE project_id = ?', [projectId]).c || 0;
+  const sql = 'SELECT * FROM approval WHERE project_id = ? ORDER BY created_at DESC, id ASC'
+    + (paging.paginated ? ' LIMIT ? OFFSET ?' : '');
+  const params = paging.paginated ? [projectId, paging.limit, paging.offset] : [projectId];
+  const list = pAll(entry, sql, params);
+  return pageResult(list, total, paging);
 }
 export function decideApproval(id, approved, projectId) {
   const { errors, entry } = requireEntryForApproval(projectId);

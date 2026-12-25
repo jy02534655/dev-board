@@ -9,8 +9,7 @@
           @click="onArchive"
         >{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
-        <el-button v-if="bug" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
-        <el-button v-if="bug" @click="openPlanDraft">{{ $t('ai.planDraft') }}</el-button>
+        <el-button v-if="bug" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -201,7 +200,15 @@
     </template>
   </el-dialog>
 
-    <AiOpinion ref="opinionRef" entity="bug" :id="bug?.id || ''" :project-id="bug?.project_id || ''" />
+    <AiIntake
+      ref="aiChatRef"
+      entity="bug"
+      :project-id="bug?.project_id || ''"
+      :record-id="bug?.id || ''"
+      :quick-actions="['opinion', 'planDraft']"
+      @open-plan-draft="openPlanDraft"
+      @opinion-saved="refreshBug"
+    />
 
     <!-- AI 生成计划草稿：确认后建计划并关联本 Bug -->
     <el-dialog v-model="planDraftVisible" :title="$t('ai.planDraftTitle')" width="680px" @close="resetPlanDraft">
@@ -238,13 +245,13 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
-import { ajaxBack, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
-import { verifyBug, removeBug, setBugArchived, editBug } from '@/api/bug';
+import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
+import { verifyBug, removeBug, setBugArchived, editBug, getBug } from '@/api/bug';
 import { addPlan } from '@/api/plan';
 import { getAiPlanDraft } from '@/api/ai';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
-import AiOpinion from '@/components/AiOpinion.vue';
+import AiIntake from '@/components/AiIntake.vue';
 import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -252,7 +259,13 @@ const router = useRouter();
 const emit = defineEmits(['updated', 'edit']);
 
 const bug = ref(null);
-const opinionRef = ref(null);
+const aiChatRef = ref(null);
+
+// 意见保存后刷新详情（ai_opinion 字段会在详情展示）
+const refreshBug = async () => {
+  if (!bug.value) return;
+  try { bug.value = await getBug(bug.value.id, bug.value.project_id); } catch { /* request 层已提示 */ }
+};
 
 // AI 生成计划草稿
 const planDraftVisible = ref(false);
@@ -327,7 +340,7 @@ const loadAttachments = async () => {
   if (!bug.value) return;
   attLoading.value = true;
   try {
-    attachments.value = await ajaxBack('/attachments', { owner_type: 'bug', owner_id: bug.value.id, project_id: bug.value.project_id });
+    attachments.value = await ajaxBackAll('/attachments', { owner_type: 'bug', owner_id: bug.value.id, project_id: bug.value.project_id });
   } catch { attachments.value = []; } finally { attLoading.value = false; }
 };
 
@@ -382,7 +395,7 @@ const loadManualRuns = async () => {
   if (!bug.value) return;
   manualLoading.value = true;
   try {
-    const list = await ajaxBack('/test-runs', { project_id: bug.value.project_id, bug_id: bug.value.id, kind: 'manual' });
+    const list = await ajaxBackAll('/test-runs', { project_id: bug.value.project_id, bug_id: bug.value.id, kind: 'manual' });
     manualRuns.value = Array.isArray(list) ? list : [];
   } catch { manualRuns.value = []; } finally { manualLoading.value = false; }
 };

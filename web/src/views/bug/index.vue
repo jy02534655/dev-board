@@ -114,8 +114,9 @@
                 type="warning"
                 effect="plain"
                 class="clickable"
+                :title="row.plan_id"
                 @click.stop="goToPlan(row.plan_id)"
-              >{{ $t('bug.card.plan') }} → {{ row.plan_id }}</el-tag>
+              >{{ $t('bug.card.plan') }} · {{ planLabel(row) }}</el-tag>
             </div>
 
             <div class="bug-card__footer">
@@ -372,6 +373,13 @@ const statusType = (s) => ({
 const planStatusType = (s) => ({
   planning: 'info', in_progress: 'warning', done: 'success', archived: 'info',
 }[s] || 'info');
+
+// 关联计划展示标题（截断），无标题时退回计划编号；完整编号放 title 提示
+const planLabel = (row) => {
+  const title = row.linked_plan?.title || '';
+  const text = title || row.plan_id || '';
+  return text.length > 18 ? text.slice(0, 18) + '…' : text;
+};
 
 const cleanText = (s) => String(s || '')
   .replace(/\[meta\][\s\S]*$/, '')

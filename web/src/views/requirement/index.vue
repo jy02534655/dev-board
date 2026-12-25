@@ -107,9 +107,15 @@
             <div class="req-card__title" :title="r.title">{{ r.title }}</div>
 
             <div v-if="r.kind === 'requirement'" class="req-card__meta">
-              <span><el-icon><Document /></el-icon>{{ $t('requirement.meta.plans') }} {{ r.plan_count }}</span>
-              <span><el-icon><Document /></el-icon>{{ $t('requirement.meta.testCases') }} {{ r.test_case_total }}</span>
-              <span><el-icon><VideoPlay /></el-icon>{{ $t('requirement.meta.testRuns') }} {{ r.test_passed_total }}/{{ r.test_run_total }}</span>
+              <span class="req-card__meta-link" @click.stop="openClosure(r, 'plans')">
+                <el-icon><Document /></el-icon>{{ $t('requirement.meta.plans') }} {{ r.plan_count }}
+              </span>
+              <span class="req-card__meta-link" @click.stop="openClosure(r, 'testCases')">
+                <el-icon><Document /></el-icon>{{ $t('requirement.meta.testCases') }} {{ r.test_case_total }}
+              </span>
+              <span class="req-card__meta-link" @click.stop="openClosure(r, 'testRuns')">
+                <el-icon><VideoPlay /></el-icon>{{ $t('requirement.meta.testRuns') }} {{ r.test_passed_total }}/{{ r.test_run_total }}
+              </span>
               <span><el-icon><CircleCheck /></el-icon>{{ $t('requirement.meta.acceptance') }} {{ r.acceptance_total }}</span>
               <el-tag v-for="g in r.gaps" :key="g" size="small" type="danger" effect="plain">{{ $t('requirement.gap.' + g) }}</el-tag>
             </div>
@@ -122,9 +128,17 @@
               </div>
               <div class="req-card__actions" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(r)">{{ $t('requirement.detail') }}</el-button>
-                <el-button v-if="r.kind === 'requirement'" size="small" link type="primary" @click="createPlan(r)">{{ $t('requirement.createPlan') }}</el-button>
+                <el-button v-if="canCreatePlan(r)" size="small" link type="primary" @click="createPlan(r)">{{ $t('requirement.createPlan') }}</el-button>
                 <el-button size="small" link type="primary" @click="openEdit(r)">{{ $t('common.edit') }}</el-button>
-                <el-button size="small" link type="danger" @click="onRemove(r)">{{ $t('common.delete') }}</el-button>
+                <el-button v-if="canDelete(r)" size="small" link type="danger" @click="onRemove(r)">{{ $t('common.delete') }}</el-button>
+                <el-button
+                  v-else
+                  size="small"
+                  link
+                  type="warning"
+                  :title="$t('requirement.deleteBlocked')"
+                  @click="onArchive(r)"
+                >{{ r.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}</el-button>
               </div>
             </div>
           </el-card>
@@ -147,19 +161,31 @@
 
     <RequirementDetail
       ref="detailRef"
-      @goPlan="goPlan"
+      @openPlan="openPlanDialog"
+      @openCase="openCaseDialog"
+      @openRun="openRunDrawer"
       @goBug="goBug"
       @openAcceptance="openAcceptance"
       @edit="openEdit"
       @createPlan="createPlan"
     />
+    <ClosureDialog ref="closureRef" @openPlan="openPlanDialog" @openCase="openCaseDialog" @openRun="openRunDrawer" />
+    <PlanDetail
+      ref="planDetailRef"
+      @updated="refreshAfterAction"
+      @deleted="refreshAfterAction"
+      @edit="onPlanEditFromDetail"
+    />
+    <PlanEdit ref="planEditRef" @submitSuccess="refreshAfterAction" />
+    <TestCaseDialog ref="caseRef" />
+    <ExecutionDrawer :run-id="activeRunId" :project-id="currentProjectId" @closed="activeRunId = ''" />
     <LibraryEdit ref="editRef" @submitSuccess="onEdited" />
     <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onDeactivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -167,11 +193,17 @@ import { Plus, Search, MagicStick, Document, VideoPlay, CircleCheck } from '@ele
 import { compositionTableData } from '@/composition/table/Data';
 import {
   getRequirementList, getRequirementSummary, batchArchiveRequirements,
-  cleanupRequirementLinks, addRequirement, removeRequirement,
+  cleanupRequirementLinks, addRequirement, removeRequirement, archiveRequirement,
 } from '@/api/requirement';
+import { getPlan } from '@/api/plan';
 import { useProjectStore } from '@/composition/projectStore';
 import RequirementDetail from './detail.vue';
+import ClosureDialog from './closure.vue';
+import PlanDetail from '@/views/plan/detail.vue';
+import PlanEdit from '@/views/plan/edit.vue';
 import LibraryEdit from '@/views/library/edit.vue';
+import TestCaseDialog from '@/components/TestCaseDialog.vue';
+import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import AiIntake from '@/components/AiIntake.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
@@ -311,6 +343,11 @@ const formatDateTime = (iso) => {
 const detailRef = ref(null);
 const editRef = ref(null);
 const aiIntakeRef = ref(null);
+const closureRef = ref(null);
+const planDetailRef = ref(null);
+const planEditRef = ref(null);
+const caseRef = ref(null);
+const activeRunId = ref('');
 
 const openDetail = (row) => detailRef.value?.show(row);
 const openAdd = () => editRef.value?.show('requirement', null);
@@ -324,7 +361,47 @@ const createPlan = (r) => {
   router.push({ name: 'plans', query: { requirement: r.id, new: '1' } });
 };
 
-const goPlan = (id) => router.push({ name: 'plans', query: { focusPlan: id } });
+// 已实现 / 已归档的需求不再提供「制定计划」：要追加工作应重新打开计划，避免把已闭环需求拉回未完成
+const canCreatePlan = (r) => r.kind === 'requirement' && !['implemented', 'archived'].includes(r.derived_status);
+// 已承接计划或关联 Bug 的需求不能删除：删除会让计划、测试记录与 Bug 失去上游关联，只能归档
+const canDelete = (r) => !(Number(r.plan_count) > 0) && !(r.bug_ids || []).length;
+
+const openClosure = (r, tab) => { closureRef.value?.show(r, tab); };
+
+const openPlanDialog = async (id) => {
+  if (!id) return;
+  try {
+    const full = await getPlan(id, currentProjectId.value || undefined);
+    planDetailRef.value?.showDialogByData(0, full || { id });
+  } catch { /* request 层已提示 */ }
+};
+const onPlanEditFromDetail = (row) => {
+  planDetailRef.value?.hideDialog();
+  planEditRef.value?.showDialogByData(1, row);
+};
+const openCaseDialog = (payload) => { caseRef.value?.show(payload); };
+const openRunDrawer = async (id) => {
+  if (!id) return;
+  activeRunId.value = '';
+  await nextTick();
+  activeRunId.value = id;
+};
+
+const onArchive = async (r) => {
+  await archiveRequirement(r.key, !r.archived, currentProjectId.value);
+  ElMessage.success(t('message.saveSuccess'));
+  refreshAfterAction();
+};
+
+// 页面被 keep-alive 缓存：离开时关掉挂在 body 上的弹窗/抽屉，避免它们盖在新页面上
+onDeactivated(() => {
+  detailRef.value?.hideDialog();
+  closureRef.value?.hide();
+  caseRef.value?.hide();
+  planDetailRef.value?.hideDialog();
+  activeRunId.value = '';
+});
+
 const goBug = (id) => router.push({ name: 'bugs', query: { q: id } });
 const openAcceptance = (key) => router.push({ name: 'library', query: { tab: 'acceptance', q: key } });
 
@@ -396,6 +473,8 @@ onMounted(applyQuery);
 .req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .req-card__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
+.req-card__meta-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.req-card__meta-link:hover { color: var(--el-color-primary); text-decoration: underline; }
 .req-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .req-card__time { font-size: 12px; color: var(--text-tertiary); }
 .req-card__actions { display: flex; gap: 4px; }

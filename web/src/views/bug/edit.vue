@@ -102,7 +102,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
-import { ajaxBack, ajaxPostBack, ajaxPutBack } from '@/utils/request';
+import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxPutBack } from '@/utils/request';
 import { compositionDialogForm } from '@/composition/dialog/Form';
 import { useProjectStore } from '@/composition/projectStore';
 
@@ -137,7 +137,7 @@ const saving = ref(false);
 const plans = ref([]);
 
 const loadPlans = async (pid) => {
-  plans.value = pid ? await ajaxBack('/plans', { project_id: pid }) : [];
+  plans.value = pid ? await ajaxBackAll('/plans', { project_id: pid }) : [];
 };
 
 const {

@@ -66,7 +66,7 @@ import { ref, reactive, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { VideoPlay } from '@element-plus/icons-vue';
-import { ajaxBack } from '@/utils/request';
+import { ajaxBack, ajaxBackAll } from '@/utils/request';
 import { runScript } from '@/api/script';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 
@@ -183,9 +183,9 @@ const showDialogByDataExternal = async (v, data) => {
   form.confirm_note = '';
   try {
     const [bugList, planList, linkList] = await Promise.all([
-      ajaxBack('/bugs', { project_id: data.project_id }),
-      ajaxBack('/plans', { project_id: data.project_id }),
-      ajaxBack('/links', { project_id: data.project_id, script_id: data.id }),
+      ajaxBackAll('/bugs', { project_id: data.project_id }),
+      ajaxBackAll('/plans', { project_id: data.project_id }),
+      ajaxBackAll('/links', { project_id: data.project_id, script_id: data.id }),
     ]);
     bugs.value = Array.isArray(bugList) ? bugList : [];
     plans.value = Array.isArray(planList) ? planList : [];

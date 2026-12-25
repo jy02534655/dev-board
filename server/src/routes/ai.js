@@ -53,7 +53,7 @@ router.post('/config/active', (req, res) => {
 
 // POST /api/ai/extract — { entity, project_id, text, history? }
 router.post('/extract', async (req, res) => {
-  const { entity, project_id, text, history } = req.body || {};
+  const { entity, project_id, text, history, record_id } = req.body || {};
   if (!entity || !['bug', 'requirement', 'plan'].includes(entity)) {
     return res.status(400).json({ success: false, errors: [{ field: 'entity', message: 'entity 只能是 bug / requirement / plan' }] });
   }
@@ -62,10 +62,10 @@ router.post('/extract', async (req, res) => {
   }
   try {
     const r = entity === 'bug'
-      ? await extractBug({ projectId: project_id, text, history })
+      ? await extractBug({ projectId: project_id, text, history, recordId: record_id || null })
       : entity === 'plan'
-        ? await extractPlan({ projectId: project_id, text, history })
-        : await extractRequirement({ projectId: project_id, text, history });
+        ? await extractPlan({ projectId: project_id, text, history, recordId: record_id || null })
+        : await extractRequirement({ projectId: project_id, text, history, recordId: record_id || null });
     if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
     res.json({ success: true, data: r.data, reasoning: r.reasoning || null });
   } catch (e) {

@@ -48,6 +48,8 @@
     "rawChecklist": "Full checklist source (checklists.md)",
     "rawTestcases": "Full test cases source (testcases.md)",
     "tcNoDetail": "No detail available (the source doc only lists the ID)",
+    "tcDetailTitle": "Test case details",
+    "caseOfPlan": "Plan",
     "card": {
       "summary": "Summary",
       "noSummary": "No summary",
@@ -56,6 +58,7 @@
       "linkedBugs": "Linked Bugs",
       "fromBug": "From Bug",
       "fromRequirement": "From requirement",
+      "linkedRequirements": "Requirements",
       "noRequirement": "No requirement",
       "testRuns": "Test records",
       "noTestRecord": "No test record"

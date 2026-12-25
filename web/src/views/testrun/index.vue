@@ -37,7 +37,28 @@
           </el-table-column>
           <el-table-column :label="$t('testrun.bug')" min-width="150" show-overflow-tooltip>
             <template #default="{ row }">
-              <span v-if="row.bug_id">{{ row.bug_title || row.bug_id }}</span>
+              <span v-if="row.bug_id" class="link-text" :title="row.bug_id" @click.stop="goBug(row.bug_id)">{{ row.bug_title || row.bug_id }}</span>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('testrun.plan')" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span v-if="row.plan_id" class="link-text" :title="row.plan_id" @click.stop="goPlan(row.plan_id)">
+                {{ row.plan_title || row.plan_id }}
+              </span>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column :label="$t('testrun.requirement')" min-width="150" show-overflow-tooltip>
+            <template #default="{ row }">
+              <template v-if="(row.requirement_ids || []).length">
+                <span
+                  v-for="rid in row.requirement_ids"
+                  :key="rid"
+                  class="link-text link-text--req"
+                  @click.stop="goRequirement(rid)"
+                >{{ rid }}</span>
+              </template>
               <span v-else class="muted">-</span>
             </template>
           </el-table-column>
@@ -86,8 +107,8 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
@@ -98,6 +119,7 @@ import ExecutionDrawer from '@/components/execution/Drawer.vue';
 const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
 const route = useRoute();
+const router = useRouter();
 
 const statuses = ['running', 'queued', 'retrying', 'passed', 'failed', 'skipped', 'error'];
 const filters = reactive({ status: '', kind: '' });
@@ -137,6 +159,13 @@ onMounted(() => { stopPoll(); ensurePoll(); });
 const activeRunId = ref('');
 const openDrawer = (row) => { activeRunId.value = row.id; };
 const onDrawerClosed = () => { activeRunId.value = ''; };
+// 页面被 keep-alive 缓存：离开时关掉挂在 body 上的执行抽屉
+onDeactivated(() => { activeRunId.value = ''; });
+
+// 关联 Bug / 计划 / 需求都可在列表里直接跳到对应页面定位
+const goBug = (id) => router.push({ name: 'bugs', query: { q: id } });
+const goPlan = (id) => router.push({ name: 'plans', query: { focusPlan: id } });
+const goRequirement = (id) => router.push({ name: 'requirements', query: { q: id } });
 
 // 本页被 keep-alive 缓存，onMounted 只执行一次；深链 ?run= 必须监听 query 才能每次都打开
 watch(() => route.query.run, (run) => {
@@ -162,6 +191,9 @@ const formatTime = (iso) => {
 .filter-bar__select { width: 170px; }
 .sub-id { font-size: 11px; color: var(--text-tertiary); margin-left: 6px; }
 .muted { color: var(--text-tertiary); }
+.link-text { color: var(--el-color-primary); cursor: pointer; }
+.link-text:hover { text-decoration: underline; }
+.link-text--req { margin-right: 6px; }
 .status-closed { color: var(--el-color-success); }
 .status-open { color: var(--el-color-danger); }
 :deep(.el-table__row) { cursor: pointer; }

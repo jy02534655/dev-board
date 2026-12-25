@@ -5,7 +5,7 @@
       <div class="detail-actions">
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
-        <el-button v-if="plan" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
+        <el-button v-if="plan" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -101,34 +101,17 @@
           </el-collapse>
         </el-tab-pane>
 
-        <!-- 测试用例：点击查看详情 -->
+        <!-- 测试用例：点击弹出用例明细 -->
         <el-tab-pane v-if="hasTestCases" name="tests" :label="testCasesTabLabel">
           <div v-if="testCasesNote" class="hint-block">{{ testCasesNote }}</div>
           <div v-if="testCases.length" class="tc-list">
             <el-tag
               v-for="(tc, i) in testCases"
               :key="tcKey(tc, i)"
-              :class="['tc-tag', { 'tc-tag--active': activeTcKey === tcKey(tc, i) }]"
-              :effect="activeTcKey === tcKey(tc, i) ? 'dark' : 'plain'"
-              @click="selectTc(tc, i)"
+              class="tc-tag"
+              effect="plain"
+              @click="openCase(tc, i)"
             >{{ tcKey(tc, i) }}</el-tag>
-          </div>
-
-          <div v-if="activeTc" class="tc-detail">
-            <div class="tc-detail__head">
-              <span class="mono tc-detail__id">{{ activeTcKey }}</span>
-              <span v-if="activeTc.title" class="tc-detail__title">{{ activeTc.title }}</span>
-              <el-button link size="small" class="tc-detail__close" @click="activeTcKey = ''">✕</el-button>
-            </div>
-            <!-- 小节式用例：渲染正文 markdown -->
-            <div v-if="activeTc.detail" class="tc-detail__body md-body markdown-preview skill-preview" v-html="renderMarkdown(activeTc.detail)"></div>
-            <!-- 表格式用例：渲染字段 -->
-            <el-descriptions v-else-if="tcFields.length" :column="1" border size="small">
-              <el-descriptions-item v-for="f in tcFields" :key="f.label" :label="f.label">
-                <span v-html="inlineMd(f.value)"></span>
-              </el-descriptions-item>
-            </el-descriptions>
-            <div v-else class="hint-block">{{ $t('plan.tcNoDetail') }}</div>
           </div>
           <el-collapse v-if="testcasesRaw" v-model="rawPanels" class="raw-collapse">
             <el-collapse-item :title="$t('plan.rawTestcases')" name="tc">
@@ -208,7 +191,9 @@
     </template>
   </el-dialog>
 
-    <AiOpinion ref="opinionRef" entity="plan" :id="plan?.id || ''" :project-id="plan?.project_id || ''" />
+    <AiIntake ref="aiChatRef" entity="plan" :project-id="plan?.project_id || ''" :record-id="plan?.id || ''" :quick-actions="['opinion']" />
+    <TestCaseDialog ref="caseRef" />
+    <ExecutionDrawer :run-id="activeRunId" :project-id="plan?.project_id || ''" @closed="activeRunId = ''" />
 
     <!-- 计划级人工验证：写一条 kind=manual 的 test_run，作为计划完成门槛的证据 -->
     <el-dialog v-model="verifyVisible" :title="$t('plan.closure.recordVerify')" width="480px" append-to-body>
@@ -231,17 +216,18 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
-import { ajaxBack } from '@/utils/request';
+import { ajaxBack, ajaxBackAll } from '@/utils/request';
 import { getPlan, editPlan, removePlan, verifyPlan } from '@/api/plan';
-import { renderMarkdown } from '@/components/file/utils';
 import FilePreview from '@/components/file/preview.vue';
-import AiOpinion from '@/components/AiOpinion.vue';
+import AiIntake from '@/components/AiIntake.vue';
+import TestCaseDialog from '@/components/TestCaseDialog.vue';
+import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import CopyId from '@/components/CopyId.vue';
 
 const router = useRouter();
@@ -249,7 +235,7 @@ const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['closed', 'edit', 'updated', 'deleted']);
 
 const plan = ref(null);
-const opinionRef = ref(null);
+const aiChatRef = ref(null);
 const planBugs = ref([]);
 // 计划级人工验证（写 kind=manual 的 test_run）
 const verifyVisible = ref(false);
@@ -257,8 +243,9 @@ const verifying = ref(false);
 const verifyForm = ref({ result: 'passed', note: '' });
 const hasLastRunFailed = computed(() => (plan.value?.closure_gaps || []).includes('last_run_failed'));
 const activeTab = ref('');
-const activeTcKey = ref('');
 const activeDoc = ref('');
+const caseRef = ref(null);
+const activeRunId = ref('');
 const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
 
 const planStatusType = (s) => ({
@@ -354,21 +341,14 @@ const tcKey = (tc, i) => {
   if (typeof tc === 'string') return tc;
   return tc?.id || tc?.name || `#${i + 1}`;
 };
-const activeTc = computed(() => {
-  if (!activeTcKey.value) return null;
-  const idx = testCases.value.findIndex((tc, i) => tcKey(tc, i) === activeTcKey.value);
-  return idx >= 0 ? testCases.value[idx] : null;
-});
-const tcFields = computed(() => {
-  const tc = activeTc.value;
-  if (!tc || typeof tc !== 'object') return [];
-  return Object.entries(tc)
-    .filter(([k, v]) => k !== 'id' && k !== 'detail' && v !== '' && v !== null && v !== undefined)
-    .map(([k, v]) => ({ label: k, value: String(v) }));
-});
-const selectTc = (tc, i) => {
-  const key = tcKey(tc, i);
-  activeTcKey.value = activeTcKey.value === key ? '' : key;
+// 用例明细走弹窗：不在详情里内嵌展开，避免长用例把页面撑得很长
+const openCase = (tc, i) => {
+  caseRef.value?.show({
+    planId: plan.value?.id || '',
+    planTitle: plan.value?.title || '',
+    tc,
+    index: i,
+  });
 };
 
 // 行内 markdown：转义 HTML 后支持 `code` / **bold** / [text](url)
@@ -383,7 +363,7 @@ const inlineMd = (s) => escapeHtml(s)
 const loadPlanBugs = async () => {
   if (!plan.value) { planBugs.value = []; return; }
   try {
-    const list = await ajaxBack('/bugs', { project_id: plan.value.project_id, plan_id: plan.value.id });
+    const list = await ajaxBackAll('/bugs', { project_id: plan.value.project_id, plan_id: plan.value.id });
     planBugs.value = Array.isArray(list) ? list : [];
   } catch { planBugs.value = []; }
 };
@@ -392,8 +372,8 @@ const resetState = () => {
   plan.value = null;
   planBugs.value = [];
   activeTab.value = '';
-  activeTcKey.value = '';
   activeDoc.value = '';
+  activeRunId.value = '';
 };
 
 const onEdit = () => {
@@ -432,10 +412,11 @@ const goToRequirement = (rid) => {
   router.push({ name: 'requirements', query: { q: rid } });
 };
 
-const openRun = (runId) => {
+const openRun = async (runId) => {
   if (!runId) return;
-  hideDialog();
-  router.push({ name: 'test-runs', query: { run: runId } });
+  activeRunId.value = '';
+  await nextTick();
+  activeRunId.value = runId;
 };
 
 const reloadPlan = async () => {
@@ -488,7 +469,6 @@ const reopenPlan = () => setPlanStatus('in_progress');
 const showDialogByDataExternal = (v, data) => {
   showDialogByData(v, data);
   plan.value = data;
-  activeTcKey.value = '';
   activeDoc.value = docNames.value[0] || '';
   // 默认打开第一个可用的标签页
   activeTab.value = tabs.value[0] || '';
@@ -497,7 +477,9 @@ const showDialogByDataExternal = (v, data) => {
   reloadPlan();
 };
 
-defineExpose({ showDialogByData: showDialogByDataExternal, hideDialog });
+// 关闭详情时一并收起执行抽屉，避免挂在 body 上的抽屉留在新页面上
+const closeAll = () => { activeRunId.value = ''; hideDialog(); };
+defineExpose({ showDialogByData: showDialogByDataExternal, hideDialog: closeAll });
 </script>
 
 <style scoped>

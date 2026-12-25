@@ -19,6 +19,8 @@ export class PromiseProxy extends BaseProxy {
   constructor(store) {
     defaultsDeep(store.proxy, defaultProxy);
     super(store);
+    // 请求序号：并发时只采纳最新一次请求的响应（最新请求胜出，避免翻页/搜索被丢弃）
+    this._requestSeq = 0;
   }
 
   /**
@@ -34,13 +36,15 @@ export class PromiseProxy extends BaseProxy {
    * @description 请求数据并做通用逻辑处理，提供给子代理使用
    * @return {Promise}
    */
-  readDataEnd() {
+  readDataEnd(seq = this._requestSeq) {
     const me = this,
       proxy = me.proxy;
     // 请求数据
     return me
       .promiseReadData(proxy)
       .then((response) => {
+        // 已有更新的请求发出：丢弃过期响应，不改状态、不触发回调
+        if (seq !== me._requestSeq) return { __stale: true, response };
         const { total } = response;
         proxy.total = total;
         // 最大页码
@@ -53,6 +57,7 @@ export class PromiseProxy extends BaseProxy {
         return response;
       })
       .catch((res) => {
+        if (seq !== me._requestSeq) return { __stale: true, error: res };
         // 数据加载结束
         return Promise.reject({
           isError: true,
@@ -72,33 +77,31 @@ export class PromiseProxy extends BaseProxy {
     // 标识当前是否是通过subLoad调用
     // memory代理中用来判断是否从内存中读取数据
     proxy.isSubLoad = isSubLoad;
-    // 如果正在请求数据，不做任何操作，过滤高频请求
-    if (!me.store.isLoading) {
-      // 标识正在请求数据
-      me.store.isLoading = true;
+    // 最新请求胜出：不再因为 isLoading 丢弃翻页/搜索新请求，过期响应由请求序号拦截
+    me.store.isLoading = true;
+    const seq = ++me._requestSeq;
 
-      const { pageSize, page, writerTransform, clearPageParams, beforLoad } = proxy;
-      beforLoad && beforLoad(proxy);
+    const { pageSize, page, writerTransform, clearPageParams, beforLoad } = proxy;
+    beforLoad && beforLoad(proxy);
 
-      let { params = {} } = proxy;
-      if (!clearPageParams) {
-        // 设置分页相关参数
-        set(params, proxy.limitParam, pageSize);
-        set(params, proxy.pageParam, page);
-      }
-
-      // 如果有请求数据前处理请求参数函数，执行它
-      if (isFunction(writerTransform)) {
-        // 有时候需要在请求前处理参数
-        params = writerTransform(params, proxy);
-      }
-
-      // 设置代理参数
-      proxy.params = params;
-      return me.promiseReadDataEnd();
+    let { params = {} } = proxy;
+    // 克隆一份请求参数，避免并发请求互相覆盖分页参数
+    params = { ...params };
+    if (!clearPageParams) {
+      // 设置分页相关参数
+      set(params, proxy.limitParam, pageSize);
+      set(params, proxy.pageParam, page);
     }
-    console.error('上个请求还未结束，当前请求已中断！');
-    return Promise.reject();
+
+    // 如果有请求数据前处理请求参数函数，执行它
+    if (isFunction(writerTransform)) {
+      // 有时候需要在请求前处理参数
+      params = writerTransform(params, proxy);
+    }
+
+    // 设置代理参数
+    proxy.params = params;
+    return me.promiseReadDataEnd(seq);
   }
 
   /**
@@ -120,7 +123,7 @@ export class PromiseProxy extends BaseProxy {
       proxy = me.proxy,
       page = proxy.page;
     // 如果正在加载，终止
-    if (page && !me.store.isLoading) {
+    if (page) {
       proxy.page = page + 1;
       return me.loadByProxy();
     }

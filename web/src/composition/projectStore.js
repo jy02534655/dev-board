@@ -1,6 +1,6 @@
 // projectStore.js — 全局项目状态（单例 reactive，跨页面共享）
 import { ref, computed } from 'vue';
-import { ajaxBack } from '@/utils/request';
+import { ajaxBackAll } from '@/utils/request';
 
 const projects = ref([]);
 const currentProjectId = ref(null);
@@ -12,7 +12,7 @@ export async function loadProjects(force = false) {
   if (_loaded && !force) return;
   loading.value = true;
   try {
-    const list = await ajaxBack('/projects');
+    const list = await ajaxBackAll('/projects', {}, { pageSize: 200 });
     projects.value = Array.isArray(list) ? list : [];
     const saved = localStorage.getItem('devboard-project-id');
     if (saved && projects.value.some((p) => p.id === saved)) {

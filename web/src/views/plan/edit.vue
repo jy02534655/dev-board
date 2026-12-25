@@ -81,8 +81,7 @@ import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { Plus, Delete } from '@element-plus/icons-vue';
-import { ajaxPostBack, ajaxPutBack } from '@/utils/request';
-import { getRequirementList } from '@/api/requirement';
+import { ajaxBackAll, ajaxPostBack, ajaxPutBack } from '@/utils/request';
 import { setPlanRequirements } from '@/api/plan';
 import { compositionDialogForm } from '@/composition/dialog/Form';
 import { useProjectStore } from '@/composition/projectStore';
@@ -121,8 +120,8 @@ const pendingRequirement = ref('');
 const loadRequirements = async (pid) => {
   if (!pid) { requirements.value = []; return; }
   try {
-    const res = await getRequirementList({ project_id: pid, kind: 'requirement' });
-    requirements.value = (res?.data || []).map((r) => ({ id: r.id, title: r.title }));
+    const rows = await ajaxBackAll('/requirements', { project_id: pid, kind: 'requirement' });
+    requirements.value = rows.map((r) => ({ id: r.id, title: r.title }));
   } catch { requirements.value = []; }
 };
 

@@ -2,16 +2,16 @@
  * 项目管理相关 API
  * 列表接口返回 { success, data: list, total }（供数据代理解析），CRUD 返回解包后的 data
  */
-import { ajaxBack, ajaxBackRaw, ajaxPostBack, ajaxPutBack, ajaxDeleteBack } from '@/utils/request';
+import { ajaxBackRaw, ajaxBackAll, ajaxPostBack, ajaxPutBack, ajaxDeleteBack } from '@/utils/request';
 
 /** 获取项目列表（分页） */
 export function getProjectList(params = {}) {
   return ajaxBackRaw('/projects', params);
 }
 
-/** 获取全部项目（不分页，供项目选择器使用） */
+/** 获取全部项目（逐页拉取，供项目选择器使用） */
 export function getAllProjects() {
-  return ajaxBack('/projects');
+  return ajaxBackAll('/projects', {}, { pageSize: 200 });
 }
 
 /** 新增项目 */

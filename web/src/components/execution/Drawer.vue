@@ -1,6 +1,6 @@
 <!-- Drawer.vue — 执行详情抽屉：SSE 实时日志 + 摘要 + 对比 + 重放 -->
 <template>
-  <el-drawer v-model="visible" :title="titleText" size="56%" direction="rtl" @close="onClose">
+  <el-drawer v-model="visible" :title="titleText" size="56%" direction="rtl" append-to-body @close="onClose">
     <div class="exec-drawer">
       <!-- 摘要条 -->
       <div class="exec-summary">
@@ -87,7 +87,13 @@ const logHtml = computed(() => {
 });
 
 watch(() => props.runId, (id) => {
-  if (!id) return;
+  if (!id) {
+    // 外部把 runId 置空（关闭 / 页面切走）：抽屉同步收起，避免留下一个空标题的悬浮层
+    visible.value = false;
+    cancelStream?.();
+    cancelStream = null;
+    return;
+  }
   visible.value = true;
   lines.value = [];
   summary.value = {};

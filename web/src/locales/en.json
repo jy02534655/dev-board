@@ -29,6 +29,7 @@
     "yes": "Yes",
     "no": "No",
     "confirm_delete": "Confirm Delete",
+    "detail": "Details",
     "close": "Close",
     "copyId": "Copy ID",
     "copyPath": "Copy path",
@@ -141,7 +142,16 @@
     "manualEdited": "Edited manually; AI will not overwrite",
     "customInput": "Pick or type a custom value",
     "forceReady": "Generate with what I have",
-    "forceReadyPrompt": "(User request: generate the complete structured result from the information already provided; do not ask more questions)"
+    "forceReadyPrompt": "(User request: generate the complete structured result from the information already provided; do not ask more questions)",
+    "recordTitle": "AI Assistant · Record Q&A",
+    "askAi": "Ask AI",
+    "quickOpinion": "Generate review opinion",
+    "quickPlanDraft": "Generate plan draft",
+    "quickUpdate": "AI assisted update",
+    "askOpinion": "Please generate a review opinion for this record.",
+    "saveOpinion": "Save as AI opinion",
+    "opinionSavedTag": "Saved",
+    "opinionEmpty": "Opinion was empty, please retry."
   },
   "file": {
     "syntaxOk": "Syntax OK"

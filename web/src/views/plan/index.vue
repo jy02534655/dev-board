@@ -80,6 +80,19 @@
 
             <div v-if="summaryOf(row)" class="plan-card__summary">{{ summaryOf(row) }}</div>
 
+            <div v-if="(row.requirement_ids || []).length" class="plan-card__reqs">
+              <span class="plan-card__reqs-label">{{ $t('plan.card.linkedRequirements') }}</span>
+              <el-tag
+                v-for="rid in row.requirement_ids"
+                :key="rid"
+                size="small"
+                type="success"
+                effect="plain"
+                class="plan-card__req-tag"
+                @click.stop="goRequirement(rid)"
+              >{{ rid }}</el-tag>
+            </div>
+
             <div class="plan-card__meta">
               <span v-if="checklistOf(row)">
                 <el-icon><Document /></el-icon>{{ $t('plan.card.checklistCount') }} {{ checklistOf(row) }}
@@ -141,7 +154,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted } from 'vue';
+import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
@@ -267,6 +280,12 @@ const openDetail = async (row) => {
   } catch { /* 错误已由 request 层提示 */ }
 };
 
+// 关联需求直接展示编号，点击回到需求台账按编号定位
+const goRequirement = (rid) => {
+  if (!rid) return;
+  router.push({ name: 'requirements', query: { q: rid } });
+};
+
 // AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿
 const applyAiPlan = async (data) => {
   if (!Array.isArray(data.requirement_ids) || !data.requirement_ids.length) {
@@ -319,6 +338,9 @@ const clearFocusQuery = () => {
 };
 
 const onDetailClosed = () => { highlightId.value = ''; };
+
+// 页面被 keep-alive 缓存：离开时关掉全屏详情，避免再次进入时还停在旧弹窗
+onDeactivated(() => { detailRef.value?.hideDialog(); });
 
 const onDataChanged = () => {
   dataStore.refresh({ state: 1 });
@@ -400,6 +422,9 @@ const formatDateTime = (iso) => {
 .plan-card__title-row { display: flex; align-items: flex-start; gap: 2px; margin-bottom: 8px; }
 .plan-card__title { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .plan-card__summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-card__reqs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.plan-card__reqs-label { font-size: 12px; color: var(--text-secondary); }
+.plan-card__req-tag { cursor: pointer; }
 .plan-card__meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .plan-card__meta span { display: flex; align-items: center; gap: 4px; }
 .plan-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

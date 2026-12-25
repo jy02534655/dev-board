@@ -11,8 +11,7 @@
     <template #footer>
       <div class="detail-actions">
         <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
-        <el-button v-if="type === 'requirement' && req" @click="opinionRef?.show()">{{ $t('ai.opinion') }}</el-button>
-        <el-button v-if="type === 'requirement' && req" @click="updateRef?.show()">{{ $t('ai.updateTitle') }}</el-button>
+        <el-button v-if="type === 'requirement' && req" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -131,7 +130,15 @@
     </template>
   </el-dialog>
 
-    <AiOpinion ref="opinionRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" />
+    <AiIntake
+      ref="aiChatRef"
+      entity="requirement"
+      :project-id="req?.project_id || ''"
+      :record-id="req?.key || ''"
+      :quick-actions="['opinion', 'update']"
+      @open-update="openAiUpdate"
+      @opinion-saved="refreshReq"
+    />
     <AiUpdate ref="updateRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" @updated="onReqAiUpdated" />
 </template>
 
@@ -141,10 +148,10 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';
-import AiOpinion from '@/components/AiOpinion.vue';
+import AiIntake from '@/components/AiIntake.vue';
 import CopyId from '@/components/CopyId.vue';
 import AiUpdate from '@/components/AiUpdate.vue';
-import { updateRequirement } from '@/api/library';
+import { updateRequirement, getRequirement } from '@/api/library';
 
 const { t } = useI18n({ useScope: 'global' });
 defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq']);
@@ -153,9 +160,16 @@ const type = ref('doc');
 const doc = ref(null);
 const acc = ref(null);
 const req = ref(null);
-const opinionRef = ref(null);
+const aiChatRef = ref(null);
 const updateRef = ref(null);
 const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
+
+const openAiUpdate = () => { updateRef.value?.show(); };
+// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
+const refreshReq = async () => {
+  if (!req.value) return;
+  try { req.value = await getRequirement(req.value.key, req.value.project_id); } catch { /* request 层已提示 */ }
+};
 
 const dialogTitle = computed(() => {
   if (type.value === 'doc') return t('lib.docDetail');
