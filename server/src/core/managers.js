@@ -554,9 +554,18 @@ export function deletePlan(id, projectId) {
   const loc = locate('plan', id, projectId);
   if (loc.errors) return { errors: loc.errors };
   const { entry } = loc;
+  let transferred = [];
   entry.db.exec('BEGIN');
   try {
-    // 关联 Bug 与测试记录的计划引用置空，避免悬挂引用
+    // 仅因该计划转为 transferred 的 Bug：计划被删后回落到 open，避免留下 plan_id 为空的非法 transferred 状态
+    transferred = pAll(entry, "SELECT id FROM bug WHERE plan_id = ? AND status = 'transferred'", [id]);
+    if (transferred.length) {
+      const ph = transferred.map(() => '?').join(',');
+      pRun(entry,
+        `UPDATE bug SET status = 'open', plan_id = NULL, updated_at = ? WHERE id IN (${ph})`,
+        [now(), ...transferred.map((r) => r.id)]);
+    }
+    // 其它关联 Bug 与测试记录的计划引用置空，避免悬挂引用
     pRun(entry, 'UPDATE bug SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, 'UPDATE test_run SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, "DELETE FROM link WHERE source_type = 'plan' AND source_id = ?", [id]);
@@ -566,7 +575,7 @@ export function deletePlan(id, projectId) {
     entry.db.exec('ROLLBACK');
     throw err;
   }
-  return { data: { deleted: true } };
+  return { data: { deleted: true, released_bugs: transferred.map((r) => r.id) } };
 }
 
 // ─── bug ───
@@ -752,7 +761,12 @@ export function updateBug(id, body) {
     const plan = pGet(entry, 'SELECT id FROM plan WHERE id = ?', [next.plan_id]);
     if (!plan) return { errors: [{ field: 'plan_id', message: '关联计划不存在' }] };
   }
-  if (next.status === 'transferred' && !next.plan_id) {
+  // 仅在本次请求试图进入/维持无效 transferred（显式改成 transferred，或把 transferred Bug 的 plan_id 清空）时拒绝；
+  // 已有 transferred 但 plan_id 为空的存量异常记录允许其它字段部分更新，避免被“冻结”。
+  const entersTransferred = body.status === 'transferred' && existing.status !== 'transferred';
+  const clearsPlanForTransferred = body.plan_id !== undefined && !next.plan_id
+    && (body.status === 'transferred' || (body.status === undefined && existing.status === 'transferred'));
+  if ((entersTransferred || clearsPlanForTransferred) && !next.plan_id) {
     return { errors: [{ field: 'plan_id', message: 'status 为 transferred 时 plan_id 必填' }] };
   }
   next.updated_at = now();

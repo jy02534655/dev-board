@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import * as m from '../server/src/core/managers.js';
 import * as lw from '../server/src/core/libraryWrite.js';
+import { getProjectDb, pRun } from '../server/src/core/db.js';
 import { linkPlanRequirements } from '../server/src/core/closure.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-fix-'));
@@ -183,6 +184,29 @@ const reqFree = await lw.createRequirement({ project_id: pid, id: 'FIX-REQ-002',
 ok('需求：未关联需求创建成功', !reqFree.errors, JSON.stringify(reqFree.errors || {}));
 const delFree = m.deleteRequirement('FIX-REQ-002', pid);
 ok('需求：未关联计划时可删除', !delFree.errors, JSON.stringify(delFree.errors || {}));
+
+// ── 7. 删除计划不破坏 transferred 不变量（P0-2） ──
+const planB = m.createPlan({ project_id: pid, title: '删计划转需求回归', status: 'planning', requirement_ids: ['FIX-REQ-001'] });
+ok('P0-2：创建承接计划', !planB.errors && !!planB.data?.id, JSON.stringify(planB.errors || {}));
+const bugTrans = m.createBug({ project_id: pid, plan_id: planB.data.id, title: '转需求 Bug', status: 'transferred', severity: 'normal' });
+ok('P0-2：创建 transferred Bug', !bugTrans.errors && !!bugTrans.data?.id, JSON.stringify(bugTrans.errors || {}));
+const delPlanB = m.deletePlan(planB.data.id, pid);
+ok('P0-2：删除计划返回受影响 Bug', !delPlanB.errors && (delPlanB.data?.released_bugs || []).includes(bugTrans.data.id), JSON.stringify(delPlanB));
+const bugAfterDel = m.getBug(bugTrans.data.id, pid).data;
+ok('P0-2：transferred Bug 回落 open 且 plan_id 置空', bugAfterDel.status === 'open' && bugAfterDel.plan_id === null, JSON.stringify({ status: bugAfterDel.status, plan_id: bugAfterDel.plan_id }));
+const updAfterDel = m.updateBug(bugTrans.data.id, { title: '转需求 Bug 改标题' });
+ok('P0-2：删计划后 Bug 可正常更新', !updAfterDel.errors && updAfterDel.data?.title === '转需求 Bug 改标题', JSON.stringify(updAfterDel.errors || {}));
+const reTrans = m.updateBug(bugTrans.data.id, { status: 'transferred' });
+ok('P0-2：重新改成 transferred 无 plan_id 仍被拒', !!reTrans.errors && reTrans.errors[0]?.field === 'plan_id', JSON.stringify(reTrans));
+
+// 存量异常数据（transferred 且 plan_id 为空）：非状态字段部分更新不应被冻结
+const entryB = getProjectDb(pid);
+const legacyBugId = 'bug_legacy_transferred_null';
+pRun(entryB, "INSERT INTO bug (id, project_id, title, status, severity, created_at) VALUES (?, ?, ?, 'transferred', 'normal', ?)", [legacyBugId, pid, '存量异常Bug', new Date().toISOString()]);
+const legacyUpd = m.updateBug(legacyBugId, { title: '存量异常Bug 已改' });
+ok('P0-2：存量 transferred+NULL 部分更新不被冻结', !legacyUpd.errors && legacyUpd.data?.title === '存量异常Bug 已改', JSON.stringify(legacyUpd.errors || {}));
+const legacyClear = m.updateBug(legacyBugId, { plan_id: null });
+ok('P0-2：存量 transferred+NULL 显式清空 plan_id 仍被拒', !!legacyClear.errors && legacyClear.errors[0]?.field === 'plan_id', JSON.stringify(legacyClear));
 
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
