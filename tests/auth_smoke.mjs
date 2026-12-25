@@ -1,12 +1,26 @@
 // tests/auth_smoke.mjs — 令牌模式鉴权冒烟：读写统一鉴权、health 公开、Bearer/查询参数/Cookie 三种方式
 import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
-const PORT = Number(process.env.DEVBOARD_AUTH_TEST_PORT || 5198);
+// 选一个真正空闲的端口：固定端口被其他实例占用时，健康检查会探到占用者，鉴权断言全部误判
+const pickFreePort = async (start) => {
+  for (let p = start; p < start + 20; p++) {
+    const free = await new Promise((res) => {
+      const s = net.createServer();
+      s.once('error', () => res(false));
+      s.once('listening', () => s.close(() => res(true)));
+      s.listen(p, '127.0.0.1');
+    });
+    if (free) return p;
+  }
+  throw new Error('找不到空闲测试端口');
+};
+const PORT = Number(process.env.DEVBOARD_AUTH_TEST_PORT) || await pickFreePort(5198);
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const TOKEN = 'auth-smoke-token-123456';
 let pass = 0, fail = 0;
@@ -22,6 +36,7 @@ const server = spawn(process.execPath, ['src/index.js'], {
 });
 let up = false;
 for (let i = 0; i < 60; i++) {
+  if (server.exit !== null) { console.error('令牌模式服务启动失败：子进程已退出（常见原因：端口被占用导致 EADDRINUSE）'); process.exit(1); }
   try {
     const r = await fetch(`${BASE}/health`);
     if (r.ok) { up = true; break; }
