@@ -10,6 +10,7 @@ router.get('/', (req, res) => {
     q: req.query.q,
     type: req.query.type,
     regex: req.query.regex,
+    includeLatestRun: req.query.include_latest_run === '1' || req.query.include_latest_run === 'true',
     page: req.query.page,
     limit: req.query.limit,
   });

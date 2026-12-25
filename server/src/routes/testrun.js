@@ -12,6 +12,7 @@ router.get('/', (req, res) => {
     planId: req.query.plan_id,
     kind: req.query.kind,
     status: req.query.status,
+    sessionId: req.query.session_id,
     includeOutput: req.query.include_output === '1' || req.query.include_output === 'true',
     page: req.query.page,
     limit: req.query.limit,

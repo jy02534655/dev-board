@@ -386,7 +386,7 @@ export function validateLink(body, { partial = false } = {}) {
   return errors;
 }
 
-const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode', 'confirm', 'confirm_note', 'trigger_source', 'trigger_actor', 'profile', 'idempotency_key'];
+const RUN_OPTION_FIELDS = ['params', 'bug_id', 'plan_id', 'mode', 'confirm', 'confirm_note', 'trigger_source', 'trigger_actor', 'profile', 'idempotency_key', 'session_id'];
 const RUN_TRIGGER_SOURCES = ['manual', 'mcp', 'api', 'ui', 'webhook', 'schedule', 'replay'];
 const MANUAL_VERIFY_FIELDS = [
   'project_id', 'bug_id', 'result', 'note', 'target_status', 'plan_id', ...META_FIELDS,
@@ -437,6 +437,9 @@ export function validateScriptRunOptions(body = {}) {
     if (body[k] !== undefined && body[k] !== null && (!isNonEmptyString(body[k]) || body[k].length > 200)) {
       errors.push({ field: k, message: `${k} 必须为不超过 200 字的非空字符串` });
     }
+  }
+  if (body.session_id !== undefined && body.session_id !== null && (!isString(body.session_id) || body.session_id.length > 128)) {
+    errors.push({ field: 'session_id', message: 'session_id 必须为不超过 128 字的字符串（同一 Agent 会话内多次调用共享）' });
   }
   return errors;
 }

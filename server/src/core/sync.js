@@ -1,0 +1,228 @@
+// core/sync.js — 云端同步：SyncManager + 可插拔 SyncProvider
+// 协议（v1 快照式）：本地导出 SYNC_TABLES → push → pull → 按 updated_at/created_at 做 LWW 合并写回
+// 冲突策略：最后写入胜出（updated_at 比较，缺省回退 created_at）；同步状态持久化在 sync_state
+// Provider 首批：http（通用 HTTP 网关，D1 Worker / Fly.io / 自建 VPS 共用协议）、turso（libSQL 嵌入式副本）
+import { pAll, pGet, pRun, now } from './db.js';
+
+// 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
+export const SYNC_TABLES = ['plan', 'bug', 'script', 'link', 'test_run', 'attachment', 'doc', 'acceptance', 'requirement'];
+
+const providers = new Map();
+export function registerProvider(name, impl) {
+  if (!name || !impl) throw new Error('Provider 需要 name 与 impl');
+  providers.set(name, impl);
+}
+export function listProviders() {
+  return [...providers.keys()];
+}
+export function getProvider(name) {
+  return providers.get(name) || null;
+}
+
+function parseJson(text, fallback) {
+  try {
+    const v = JSON.parse(text);
+  return v === null || v === undefined ? fallback : v;
+  } catch { return fallback; }
+}
+
+function getState(entry) {
+  return pGet(entry, 'SELECT * FROM sync_state WHERE project_id = ?', [entry.project.id]);
+}
+
+function saveState(entry, patch) {
+  const cur = getState(entry) || {
+    project_id: entry.project.id, provider: '', config: '{}', cursor: '',
+    last_sync_at: null, last_status: '', last_error: '', updated_at: now(),
+  };
+  const next = { ...cur, ...patch, updated_at: now() };
+  pRun(entry,
+    `INSERT INTO sync_state (project_id, provider, config, cursor, last_sync_at, last_status, last_error, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(project_id) DO UPDATE SET provider=excluded.provider, config=excluded.config,
+       cursor=excluded.cursor, last_sync_at=excluded.last_sync_at, last_status=excluded.last_status,
+       last_error=excluded.last_error, updated_at=excluded.updated_at`,
+    [next.project_id, next.provider, typeof next.config === 'string' ? next.config : JSON.stringify(next.config || {}),
+      next.cursor, next.last_sync_at, next.last_status, next.last_error, next.updated_at]);
+  return next;
+}
+
+// 导出参与同步的表（直接从项目库读，不依赖注册库，便于单测）
+export function exportForSync(entry) {
+  const tables = {};
+  for (const t of SYNC_TABLES) tables[t] = pAll(entry, `SELECT * FROM ${t}`);
+  return { data: { meta: { project_id: entry.project.id, exported_at: now() }, tables } };
+}
+
+function readTable(entry, table) {
+  return pAll(entry, `SELECT * FROM ${table}`);
+}
+
+// LWW 合并：同 id 取 updated_at/created_at 较新者；本地独有保留、远端独有合入
+function mergeTable(localRows, remoteRows) {
+  const map = new Map(localRows.map((r) => [r.id, r]));
+  let remoteWins = 0;
+  let localWins = 0;
+  for (const remote of remoteRows) {
+    if (!remote || !remote.id) continue;
+    const local = map.get(remote.id);
+    if (!local) { map.set(remote.id, remote); continue; }
+    const lt = String(local.updated_at || local.created_at || '');
+    const rt = String(remote.updated_at || remote.created_at || '');
+    if (rt > lt) { map.set(remote.id, remote); remoteWins++; }
+    else localWins++;
+  }
+  return { rows: [...map.values()], remoteWins, localWins };
+}
+
+// 把合并结果写回本地（全表替换式：本地 ∪ 远端，按 LWW 取胜）
+function applyMerged(entry, merged) {
+  const db = entry.db;
+  db.exec('BEGIN');
+  try {
+    const written = {};
+    for (const t of SYNC_TABLES) {
+      const rows = merged[t];
+      if (!rows || !rows.length) continue;
+      db.exec(`DELETE FROM ${t}`);
+      for (const row of rows) {
+        const cols = Object.keys(row);
+        if (!cols.length) continue;
+        db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+          .run(...cols.map((c) => row[c]));
+      }
+      written[t] = rows.length;
+    }
+    db.exec('COMMIT');
+    return written;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+// 统一同步入口
+export async function syncProject(entry, { providerName } = {}) {
+  const state = getState(entry);
+  const name = providerName || state?.provider;
+  if (!name || !providers.has(name)) {
+    return {
+      errors: [{
+        field: 'provider',
+        message: `未配置同步后端（已注册：${listProviders().join(' / ') || '无'}；先调 PUT /api/sync/config 配置）`,
+      }],
+    };
+  }
+  const provider = providers.get(name);
+  const config = parseJson(state?.config, {});
+  try {
+    // 1. push 本地全量
+    const pushData = exportForSync(entry);
+    if (pushData.errors) return pushData;
+    const pushRes = await provider.push(entry.project.id, pushData.data, config);
+    // 2. pull 远端
+    const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
+    const remoteTables = (pullRes && pullRes.tables) || {};
+    // 3. LWW 合并
+    const merged = {};
+    const stats = { remoteWins: 0, localWins: 0, added: 0 };
+    for (const t of SYNC_TABLES) {
+      const local = readTable(entry, t);
+      const m = mergeTable(local, remoteTables[t] || []);
+      merged[t] = m.rows;
+      stats.remoteWins += m.remoteWins;
+      stats.localWins += m.localWins;
+      stats.added += m.rows.length - local.length;
+    }
+    const written = applyMerged(entry, merged);
+    const nextCursor = (pullRes && pullRes.cursor) || state?.cursor || '';
+    const st = saveState(entry, {
+      provider: name, cursor: nextCursor, last_sync_at: now(), last_status: 'ok', last_error: '',
+    });
+    return {
+      data: {
+        provider: name,
+        pushed: pushRes?.pushed ?? null,
+        pulled: pullRes?.pulled ?? null,
+        written,
+        stats,
+        state: { provider: st.provider, cursor: st.cursor, last_sync_at: st.last_sync_at, last_status: st.last_status },
+      },
+    };
+  } catch (err) {
+    saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
+    return { errors: [{ field: 'provider', message: `同步失败：${String(err.message || err).slice(0, 300)}` }] };
+  }
+}
+
+// ─── Provider：http（通用 HTTP 网关） ───
+// 协议：POST {endpoint} body {project_id, tables} → 远端存储；GET {endpoint}/pull?project_id=&cursor= → {tables, cursor}
+// Cloudflare D1 Worker / Fly.io / 自建 VPS 实现同样协议即可复用
+registerProvider('http', {
+  capabilities: () => ({ auto: false, incremental: false, protocol: 'http-snapshot' }),
+  async push(projectId, payload, config = {}) {
+    const endpoint = String(config.endpoint || '').trim();
+    if (!/^https?:\/\//.test(endpoint)) {
+      throw new Error('http provider 需要配置 endpoint（形如 https://your-gateway/sync）');
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    const token = String(config.token || '');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ project_id: projectId, tables: payload.tables }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`远端拒绝 push：${res.status} ${text.slice(0, 200)}`);
+    }
+    const body = await res.json().catch(() => ({}));
+    return { pushed: body.pushed ?? (payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0) };
+  },
+  async pull(projectId, cursor, config = {}) {
+    const endpoint = String(config.endpoint || '').trim();
+    if (!/^https?:\/\//.test(endpoint)) {
+      throw new Error('http provider 需要配置 endpoint（形如 https://your-gateway/sync）');
+    }
+    const url = new URL(endpoint + '/pull');
+    url.searchParams.set('project_id', projectId);
+    if (cursor) url.searchParams.set('cursor', cursor);
+    const headers = {};
+    const token = String(config.token || '');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`远端拒绝 pull：${res.status} ${text.slice(0, 200)}`);
+    }
+    const body = await res.json().catch(() => ({}));
+    return { tables: body.tables || {}, cursor: body.cursor || '', pulled: body.pulled ?? 0 };
+  },
+});
+
+// ─── Provider：turso（libSQL 嵌入式副本） ───
+// 需要 @libsql/client 与账号 token（config.tursoUrl / config.token）；未安装包或未配置时不可用
+registerProvider('turso', {
+  capabilities: () => ({ auto: true, incremental: true, protocol: 'libsql-replica' }),
+  async push(projectId, payload, config = {}) {
+    const { createClient } = await import('@libsql/client');
+    const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
+    await client.execute(`CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+    await client.execute(`INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
+      [projectId, JSON.stringify(payload), now()]);
+    const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
+    await client.close();
+    return { pushed: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+  },
+  async pull(projectId, cursor, config = {}) {
+    const { createClient } = await import('@libsql/client');
+    const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
+    const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
+    await client.close();
+    if (!row.rows?.length) return { tables: {}, cursor: '', pulled: 0 };
+    const payload = JSON.parse(row.rows[0][0]);
+    return { tables: payload.tables || {}, cursor: '', pulled: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+  },
+});

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Regression (run_all.mjs)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22.5+（数据层依赖 node:sqlite）
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3（回归脚本依赖）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Install backend deps
+        run: cd server && npm install
+
+      - name: Install frontend deps
+        run: cd web && npm install
+
+      - name: Build frontend（UI 冒烟需要 web/dist）
+        run: cd web && npm run build
+
+      - name: Run full regression
+        run: cd server && npm test

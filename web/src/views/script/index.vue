@@ -72,7 +72,7 @@
         <div v-else class="card-grid">
           <el-card v-for="row in dataStore.data" :key="row.id" shadow="hover" class="script-card">
             <div class="script-card__header">
-              <span class="script-card__id mono">{{ row.id }}</span>
+              <span class="script-card__id mono">{{ row.id }}<CopyId :text="row.id" /></span>
               <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
             </div>
             <div class="script-card__title" :title="row.name">{{ row.name }}</div>
@@ -84,6 +84,11 @@
             <div class="script-card__meta">
               <span>{{ $t('script.timeout') }}: {{ row.timeout }}s</span>
               <span v-if="hasParams(row)" class="script-card__params mono" :title="paramsText(row)">{{ paramsText(row) }}</span>
+              <span v-if="row.latest_run" class="script-card__latest">
+                <el-tag size="small" :type="latestRunTag(row.latest_run.status)" effect="plain">{{ row.latest_run.status }}</el-tag>
+                <span>{{ latestRunText(row.latest_run) }}</span>
+              </span>
+              <span v-else class="script-card__latest script-card__latest--none">{{ $t('script.latestRunNone') }}</span>
             </div>
             <div class="script-card__footer">
               <div class="script-card__actions card-actions-row" @click.stop>
@@ -133,6 +138,7 @@ import ScriptEdit from './edit.vue';
 import ScriptLink from './link.vue';
 import ScriptRun from './run.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const dialogCtrl = compositionDialogContainer();
@@ -156,6 +162,7 @@ const buildParams = () => ({
   q: filters.q.trim() || undefined,
   type: filters.type || undefined,
   regex: filters.regex.trim() || undefined,
+  include_latest_run: true,
 });
 
 const search = () => { if (currentProjectId.value) dataStore.loadByParams(buildParams()); };
@@ -182,6 +189,14 @@ const typeTag = (tp) => ({
 const hasParams = (row) => row.params && typeof row.params === 'object' && Object.keys(row.params).length > 0;
 const paramsText = (row) => {
   try { return JSON.stringify(row.params || {}); } catch { return ''; }
+};
+const latestRunTag = (status) => ({
+  passed: 'success', failed: 'danger', running: 'warning', queued: 'warning', skipped: 'info', error: 'danger', retrying: 'warning',
+}[status] || 'info');
+const latestRunText = (run) => {
+  const dur = run.duration_ms != null ? ` · ${(run.duration_ms / 1000).toFixed(1)}s` : '';
+  const at = run.started_at ? ` · ${run.started_at.slice(0, 16).replace('T', ' ')}` : '';
+  return `${dur}${at}`;
 };
 
 const onRun = (row) => { runRef.value?.showDialogByData(0, row); };
@@ -222,7 +237,7 @@ const onRemove = (row) => {
 .filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
 .script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.script-card__id { font-size: 12px; color: var(--text-secondary); }
+.script-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .script-card__desc {
   background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--el-color-primary);
@@ -235,8 +250,10 @@ const onRemove = (row) => {
   border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; margin-bottom: 8px;
   word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.script-card__meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--text-tertiary); margin-bottom: 10px; }
+.script-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--text-tertiary); margin-bottom: 10px; }
 .script-card__params { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-card__latest { display: inline-flex; align-items: center; gap: 6px; }
+.script-card__latest--none { color: var(--text-tertiary); }
 .script-card__footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; }
 .script-card__actions { display: flex; gap: 4px; }
 </style>

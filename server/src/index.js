@@ -13,7 +13,10 @@ import templateRoutes from './routes/template.js';
 import aiRoutes from './routes/ai.js';
 import approvalRoutes from './routes/approval.js';
 import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } from './routes/library.js';
+import backupRoutes from './routes/backup.js';
+import syncRoutes from './routes/sync.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
+import { startAutoBackup } from './core/backup.js';
 
 const app = express();
 const PORT = process.env.PORT || 5180;
@@ -93,6 +96,10 @@ app.use('/api/docs', docsRouter);
 app.use('/api/acceptance', acceptanceRouter);
 app.use('/api/requirements', requirementsRouter);
 app.use('/api/library', librarySyncRouter);
+// 备份/恢复：/api/backup、/api/backups、/api/backups/restore、/api/export、/api/import
+app.use('/api', backupRoutes);
+// 云端同步：/api/sync/providers、/api/sync/state、/api/sync/config、POST /api/sync
+app.use('/api/sync', syncRoutes);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {
@@ -120,6 +127,11 @@ app.use((err, _req, res, _next) => {
 
 reconcileRunningRuns();
 startScheduleTick();
+// 自动备份：默认 30 分钟一次，仅对自上次快照后有写入的项目库生成快照（DEVBOARD_BACKUP_INTERVAL_MS=0 可关闭）
+startAutoBackup({
+  intervalMs: Number(process.env.DEVBOARD_BACKUP_INTERVAL_MS) || undefined,
+  keep: Number(process.env.DEVBOARD_BACKUP_KEEP) || undefined,
+});
 
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
 const server = app.listen(PORT, HOST, () => {

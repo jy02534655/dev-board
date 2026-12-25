@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS test_run (
   max_attempts INTEGER NOT NULL DEFAULT 1,
   params_json TEXT NOT NULL DEFAULT '{}',
   env_fingerprint TEXT NOT NULL DEFAULT '{}',
+  session_id TEXT NOT NULL DEFAULT '',
   summary     TEXT NOT NULL DEFAULT '',
   log_path    TEXT NOT NULL DEFAULT '',
   started_at  TEXT NOT NULL,
@@ -235,6 +236,29 @@ CREATE TABLE IF NOT EXISTS change_log (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_changelog_entity ON change_log(entity, entity_key);
+-- 云端同步：outbox（v1 用快照式同步，保留表结构供后续增量）+ 状态 + 冲突记录
+CREATE TABLE IF NOT EXISTS sync_state (
+  project_id   TEXT PRIMARY KEY,
+  provider     TEXT NOT NULL DEFAULT '',
+  config       TEXT NOT NULL DEFAULT '{}',
+  cursor       TEXT NOT NULL DEFAULT '',
+  last_sync_at TEXT,
+  last_status  TEXT NOT NULL DEFAULT '',
+  last_error   TEXT NOT NULL DEFAULT '',
+  updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_conflicts (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  entity      TEXT NOT NULL,
+  entity_key  TEXT NOT NULL,
+  entity_id   TEXT NOT NULL,
+  local_version  INTEGER NOT NULL,
+  remote_version INTEGER NOT NULL,
+  payload     TEXT NOT NULL DEFAULT '{}',
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sync_conflicts_entity ON sync_conflicts(entity, entity_key);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }
@@ -261,6 +285,7 @@ function ensureSchema(db) {
   ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
 }
+export { ensureSchema };
 
 // 迁移资料表：老库补 client_request_id 幂等键列（新建库已在 PROJECT_SCHEMA 中包含）
 function migrateLibraryClientRequestId(db) {
@@ -423,8 +448,8 @@ function migrateTestRun(db) {
           finished_at TEXT,
           client_request_id TEXT
         );
-        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, script_snapshot, started_at, finished_at, client_request_id)
-          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, COALESCE(${src('script_snapshot')}, '{}'), started_at, finished_at, client_request_id
+        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, script_snapshot, params_json, env_fingerprint, session_id, started_at, finished_at, client_request_id)
+          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, COALESCE(${src('script_snapshot')}, '{}'), COALESCE(${src('params_json')}, '{}'), COALESCE(${src('env_fingerprint')}, '{}'), COALESCE(${src('session_id')}, ''), started_at, finished_at, client_request_id
           FROM test_run;
         DROP TABLE test_run;
         ALTER TABLE test_run_new RENAME TO test_run;
@@ -451,6 +476,7 @@ CREATE INDEX IF NOT EXISTS idx_run_project ON test_run(project_id);
 CREATE INDEX IF NOT EXISTS idx_run_script ON test_run(script_id);
 CREATE INDEX IF NOT EXISTS idx_run_bug ON test_run(bug_id);
 CREATE INDEX IF NOT EXISTS idx_run_plan ON test_run(plan_id);
+CREATE INDEX IF NOT EXISTS idx_run_session ON test_run(session_id);
 `);
 }
 

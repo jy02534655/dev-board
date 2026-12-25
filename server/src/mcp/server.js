@@ -483,6 +483,8 @@ server.tool(
       .describe('显式确认：执行脚本会启动本地子进程，必须传 confirm=true 才会触发，防止无人工介入时误执行'),
     confirm_note: z.string().max(500).optional()
       .describe('人工复核说明（gate=confirm 的高风险脚本必填，说明为何执行）'),
+    session_id: z.string().max(128).optional()
+      .describe('同一 Agent 会话/任务的标识：同一次工作里多次调用共享同一个 session_id，便于按会话聚合调用链（建议传，如任务编号或 UUID）'),
   },
   async (args) => {
     if (args.confirm !== true) return fail('执行脚本需要显式确认', [{ field: 'confirm', message: '请传 confirm=true 以确认启动本地子进程执行脚本' }]);
@@ -498,6 +500,7 @@ server.tool(
     if (args.profile !== undefined) opts.profile = args.profile;
     if (args.confirm !== undefined) opts.confirm = args.confirm;
     if (args.confirm_note !== undefined) opts.confirm_note = args.confirm_note;
+    if (args.session_id !== undefined) opts.session_id = args.session_id;
     const r = m.runScript(args.script_id, opts);
     if (r.errors) return fail('执行触发被拒绝', r.errors);
     return ok(r.data);
@@ -507,7 +510,7 @@ server.tool(
 // ─── 测试记录 / 人工验证 ───
 server.tool(
   'list_test_runs',
-  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status 过滤。默认不返回 output（瘦身），需要正文请用 get_execution_logs。',
+  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤（session_id 聚合同一 Agent 会话的调用链）。默认不返回 output（瘦身），需要正文请用 get_execution_logs。',
   {
     ...projectFilter,
     script_id: z.string().optional(),
@@ -515,6 +518,7 @@ server.tool(
     plan_id: z.string().optional(),
     kind: z.enum(['script', 'manual']).optional(),
     status: z.string().optional(),
+    session_id: z.string().optional().describe('按会话聚合：只返回该 session_id 的执行记录（Agent 工作链追踪）'),
     ...pageParams,
   },
   async (args) => listResult(m.listTestRuns({
@@ -524,6 +528,7 @@ server.tool(
     planId: args.plan_id,
     kind: args.kind,
     status: args.status,
+    sessionId: args.session_id,
     page: args.page,
     limit: args.limit,
   })),

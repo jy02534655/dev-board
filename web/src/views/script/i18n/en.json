@@ -34,6 +34,7 @@
     "runConfirmNotePlaceholder": "Why are you running this high-risk script? (required, recorded in the run log)",
     "runConfirmNoteRequired": "Please provide a manual review note",
     "run": "Run",
+    "latestRunNone": "Never run",
     "runConfirm": "Run script \"{name}\"?",
     "runStarted": "Execution triggered. Check Test Runs for progress.",
     "runQueued": "Another run is active in this project, so this run is queued (position {pos}) and starts automatically when the previous one finishes.",

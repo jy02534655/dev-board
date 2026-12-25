@@ -34,6 +34,8 @@
     "runConfirmNotePlaceholder": "说明为何执行此高风险脚本（必填，将记入执行记录）",
     "runConfirmNoteRequired": "请填写人工复核理由",
     "run": "执行",
+    "latestRunNone": "未执行",
+    "latestRunNone": "未执行",
     "runConfirm": "确认执行脚本「{name}」？",
     "runStarted": "已触发执行，可到「测试记录」查看进度",
     "runQueued": "同项目已有任务在运行，本次已排队（第 {pos} 位），前一个结束后自动开始",

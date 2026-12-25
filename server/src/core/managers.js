@@ -216,12 +216,28 @@ function ambiguousMatchError(id, matches) {
 }
 const locError = (loc) => ({ errors: loc.errors, ...(loc.ambiguous ? { ambiguous: true } : {}) });
 
+// 实体不存在时的行动导向提示：告诉调用方去哪拿合法 ID（AI/Agent 据此可自行纠正）
+const ENTITY_LIST_HINTS = {
+  plan: '可用 list_plans 获取合法计划编号',
+  bug: '可用 list_bugs 获取合法 Bug 编号',
+  script: '可用 list_scripts 获取合法脚本编号',
+  test_run: '可用 list_test_runs 获取合法执行记录编号',
+  link: '可用 list_links 获取合法关联编号',
+  doc: '可用 list_docs 获取合法文档编号',
+  acceptance: '可用 list_acceptance 获取合法验收编号',
+  requirement: '可用 list_requirements 获取合法需求编号',
+};
+function notFoundError(table, id) {
+  const hint = ENTITY_LIST_HINTS[table] ? `（${ENTITY_LIST_HINTS[table]}）` : '';
+  return { errors: [{ field: 'id', message: `记录 ${id} 不存在${hint}` }], notFound: true };
+}
+
 function locate(table, id, projectId) {
   if (projectId) {
     const entry = getProjectDb(projectId);
     if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
     const row = pGet(entry, `SELECT * FROM ${table} WHERE id = ?`, [id]);
-    if (!row) return { errors: [{ field: 'id', message: '记录不存在' }], notFound: true };
+    if (!row) return notFoundError(table, id);
     return { entry, row };
   }
   const matches = [];
@@ -231,7 +247,7 @@ function locate(table, id, projectId) {
   }
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) return ambiguousMatchError(id, matches);
-  return { errors: [{ field: 'id', message: '记录不存在' }], notFound: true };
+  return notFoundError(table, id);
 }
 
 function requireEntry(projectId) {
@@ -847,7 +863,25 @@ export function setBugAiOpinion(id, opinion, projectId) {
 }
 
 // ─── script ───
-export function listScripts({ projectId, q, type, regex, page, limit } = {}) {
+// 脚本卡片「最近一次执行」：一次窗口函数查询拿当前页脚本各自的最新 run（仅取展示需要的列）
+function latestRunsForScripts(entry, scriptIds) {
+  const ids = [...new Set(scriptIds.filter(Boolean))];
+  if (!ids.length) return new Map();
+  const placeholders = ids.map(() => '?').join(',');
+  const rows = pAll(entry,
+    `SELECT id, script_id, status, duration_ms, started_at, finished_at
+       FROM (
+         SELECT tr.id, tr.script_id, tr.status, tr.duration_ms, tr.started_at, tr.finished_at,
+                ROW_NUMBER() OVER (PARTITION BY tr.script_id ORDER BY tr.started_at DESC, tr.id DESC) AS rn
+         FROM test_run tr WHERE tr.script_id IN (${placeholders})
+       ) WHERE rn = 1`,
+    ids);
+  const map = new Map();
+  for (const r of rows) map.set(r.script_id, { id: r.id, status: r.status, duration_ms: r.duration_ms, started_at: r.started_at, finished_at: r.finished_at });
+  return map;
+}
+
+export function listScripts({ projectId, q, type, regex, includeLatestRun = false, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = planEntries(projectId);
   const makeWhere = (entry, alias = 's') => {
@@ -880,7 +914,22 @@ export function listScripts({ projectId, q, type, regex, page, limit } = {}) {
     orderBy: 's.created_at DESC, s.id ASC',
     compare: compareCreatedDescIdAsc,
   });
-  return pageResult(rawList.map(normalizeScript), total, pg);
+  const list = rawList.map(normalizeScript);
+  if (includeLatestRun) {
+    // 按项目聚合当前页脚本的最近一次执行（只查涉及的项目库）
+    const byProject = new Map();
+    for (const s of list) {
+      if (!byProject.has(s.project_id)) byProject.set(s.project_id, []);
+      byProject.get(s.project_id).push(s.id);
+    }
+    for (const [pid, ids] of byProject) {
+      const entry = getProjectDb(pid);
+      if (!entry) continue;
+      const latest = latestRunsForScripts(entry, ids);
+      for (const s of list) if (s.project_id === pid) s.latest_run = latest.get(s.id) || null;
+    }
+  }
+  return pageResult(list, total, pg);
 }
 export function getScript(id, projectId) {
   const loc = locate('script', id, projectId);
@@ -1011,7 +1060,7 @@ export function deleteLink(id, projectId) {
 
 // ─── test_run ───
 // includeOutput=false（默认）时列表不下发 output（最长 200KB/条），详情/stream 才取正文
-export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, includeOutput = false, page, limit } = {}) {
+export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, sessionId, includeOutput = false, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
@@ -1022,11 +1071,12 @@ export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status,
     if (planId) { where.push('tr.plan_id = ?'); params.push(planId); }
     if (kind) { where.push('tr.kind = ?'); params.push(kind); }
     if (status) { where.push('tr.status = ?'); params.push(status); }
+    if (sessionId) { where.push('tr.session_id = ?'); params.push(sessionId); }
     return { where: where.join(' AND '), params };
   };
   const selectCols = includeOutput
     ? 'tr.*'
-    : 'tr.id, tr.project_id, tr.script_id, tr.bug_id, tr.plan_id, tr.kind, tr.status, tr.exit_code, tr.duration_ms, tr.trigger_source, tr.attempt, tr.summary, tr.started_at, tr.finished_at';
+    : 'tr.id, tr.project_id, tr.script_id, tr.bug_id, tr.plan_id, tr.kind, tr.status, tr.exit_code, tr.duration_ms, tr.trigger_source, tr.attempt, tr.summary, tr.session_id, tr.started_at, tr.finished_at';
   const { list, total, paging: pg } = pagedQueryAcross(entries, paging, {
     whereFor,
     countSql: 'SELECT COUNT(*) c FROM test_run tr',
@@ -1061,13 +1111,13 @@ export function getTestRun(id, projectId) {
   if (loc.errors) return locError(loc);
   return { data: loc.row };
 }
-function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running', scriptSnapshot = null, triggerSource = 'manual', triggerActor = '', attempt = 1, maxAttempts = 1, paramsJson = '{}', envFingerprint = null, clientRequestId = null }) {
+function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running', scriptSnapshot = null, triggerSource = 'manual', triggerActor = '', attempt = 1, maxAttempts = 1, paramsJson = '{}', envFingerprint = null, sessionId = '', clientRequestId = null }) {
   const id = genId('run');
   pRun(entry,
-    'INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, script_snapshot, trigger_source, trigger_actor, attempt, max_attempts, params_json, env_fingerprint, started_at, client_request_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO test_run (id, project_id, script_id, bug_id, plan_id, kind, status, script_snapshot, trigger_source, trigger_actor, attempt, max_attempts, params_json, env_fingerprint, session_id, started_at, client_request_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [id, entry.project.id, scriptId, bugId, planId, kind, status, scriptSnapshot ? JSON.stringify(scriptSnapshot) : '{}',
       triggerSource, triggerActor, attempt, maxAttempts, paramsJson,
-      envFingerprint ? JSON.stringify(envFingerprint) : '{}', now(), clientRequestId || null]);
+      envFingerprint ? JSON.stringify(envFingerprint) : '{}', String(sessionId || ''), now(), clientRequestId || null]);
   cleanupOldLogs(entry.logsDir);
   return pGet(entry, 'SELECT * FROM test_run WHERE id = ?', [id]);
 }
@@ -1449,8 +1499,8 @@ function busyRuns(entry, scriptId = null) {
   return pAll(entry, `SELECT id, script_id, status FROM test_run WHERE ${where.join(' AND ')} ORDER BY started_at`, params);
 }
 
-function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason, scriptSnapshot = null }) {
-  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped', scriptSnapshot });
+function skipRun(entry, { scriptId, bugId, planId, cmdHeader, reason, scriptSnapshot = null, sessionId = '' }) {
+  const run = createTestRun(entry, { scriptId, bugId, planId, kind: 'script', status: 'skipped', scriptSnapshot, sessionId });
   try {
     const snap = scriptSnapshot ? `[script-snapshot] ${JSON.stringify(scriptSnapshot)}\n` : '';
     const output = `${snap}${cmdHeader}\n[已跳过] ${reason}`;
@@ -1745,7 +1795,7 @@ export function runScript(scriptId, options = {}) {
   if (options.bug_id !== undefined) {
     bugId = options.bug_id || null;
     if (bugId && !pGet(entry, 'SELECT id FROM bug WHERE id = ?', [bugId])) {
-      return { errors: [{ field: 'bug_id', message: '关联 Bug 不存在' }] };
+      return { errors: [{ field: 'bug_id', message: `关联 Bug 不存在（可用 list_bugs 获取合法 Bug 编号）` }] };
     }
   } else {
     const link = pGet(entry, "SELECT source_id FROM link WHERE script_id = ? AND source_type = 'bug' ORDER BY created_at LIMIT 1", [scriptId]);
@@ -1757,7 +1807,7 @@ export function runScript(scriptId, options = {}) {
   if (options.plan_id !== undefined) {
     planId = options.plan_id || null;
     if (planId && !pGet(entry, 'SELECT id FROM plan WHERE id = ?', [planId])) {
-      return { errors: [{ field: 'plan_id', message: '关联计划不存在' }] };
+      return { errors: [{ field: 'plan_id', message: `关联计划不存在（可用 list_plans 获取合法计划编号）` }] };
     }
   } else {
     const bugRow = bugId ? pGet(entry, 'SELECT plan_id FROM bug WHERE id = ?', [bugId]) : null;
@@ -1772,7 +1822,7 @@ export function runScript(scriptId, options = {}) {
     const busy = sameScript[0];
     return {
       data: skipRun(entry, {
-        scriptId, bugId, planId, cmdHeader, scriptSnapshot: storedSnapshot,
+        scriptId, bugId, planId, cmdHeader, scriptSnapshot: storedSnapshot, sessionId: options.session_id || '',
         reason: `同一脚本已有${busy.status === 'queued' ? '排队' : '运行'}中的执行（${busy.id}），按门禁互斥约束本次跳过；如需排队等待请传 mode="wait"`,
       }),
     };
@@ -1790,6 +1840,7 @@ export function runScript(scriptId, options = {}) {
     scriptId, bugId, planId, kind: 'script', status: queued ? 'queued' : 'running', scriptSnapshot: storedSnapshot,
     triggerSource, triggerActor: options.trigger_actor || '', attempt: 1, maxAttempts,
     paramsJson: JSON.stringify(redactParams(params, secretKeys)), envFingerprint,
+    sessionId: options.session_id || '',
     clientRequestId: options.idempotency_key || null,
   });
   const job = {
@@ -2054,6 +2105,7 @@ export function replayRun(runId, { confirm = false, params: suppliedParams = nul
     confirm_note: `重放执行记录 ${runId}`,
     trigger_source: 'replay',
     trigger_actor: 'replay',
+    session_id: run.session_id || undefined,
   });
 }
 

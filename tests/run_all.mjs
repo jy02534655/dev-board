@@ -84,6 +84,15 @@ try {
   // 4.1 评审修复项回归（脱敏/通知/重试互斥/触发幂等）
   await runStep('修复项回归', process.execPath, ['tests/fix_regress.mjs']);
 
+  // 4.1.5 备份快照轮转单元（直连 core/backup.js）
+  await runStep('备份单元', process.execPath, ['tests/backup_unit.mjs']);
+
+  // 4.1.6 备份/恢复 + session_id + 脚本最近执行 + ID 错误引导（HTTP 冒烟）
+  await runStep('备份冒烟', process.execPath, ['tests/backup_smoke.mjs'], { DEVBOARD_BASE: BASE, DEVBOARD_TMP: TMP });
+
+  // 4.1.7 云端同步协议单元（mock Provider + LWW）
+  await runStep('同步单元', process.execPath, ['tests/sync_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 
