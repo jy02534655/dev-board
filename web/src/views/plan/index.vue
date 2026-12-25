@@ -129,6 +129,9 @@
                 <el-button size="small" link type="primary" @click="openAiAdjust(row)">
                   <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
                 </el-button>
+                <el-button size="small" link :type="row.status === 'archived' ? 'warning' : 'info'" @click="onArchivePlan(row)">
+                  {{ row.status === 'archived' ? $t('plan.unarchive') : $t('plan.archive') }}
+                </el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
               </div>
             </div>
@@ -313,6 +316,27 @@ const onAiAdjusted = async ({ data }) => {
   });
   ElMessage.success(t('message.saveSuccess'));
   onDataChanged();
+};
+
+// 归档 / 取消归档：归档时记住原状态，取消归档时恢复，避免 done 计划被降级成 planning
+const onArchivePlan = async (row) => {
+  const archived = row.status === 'archived';
+  try {
+    if (archived) {
+      const full = await getPlan(row.id, row.project_id);
+      const from = full?.config?.archived_from || 'planning';
+      await editPlan({ id: row.id, project_id: row.project_id, status: from, config: { archived_from: '' } });
+    } else {
+      await editPlan({
+        id: row.id,
+        project_id: row.project_id,
+        status: 'archived',
+        config: { archived_from: row.status || 'planning' },
+      });
+    }
+    ElMessage.success(t('message.saveSuccess'));
+    onDataChanged();
+  } catch { /* 错误已由 request 层提示 */ }
 };
 
 // AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿

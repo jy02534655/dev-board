@@ -40,6 +40,8 @@
     "created": "创建时间",
     "updated": "更新时间",
     "detail": "详情",
+    "archive": "归档",
+    "unarchive": "取消归档",
     "detailTitle": "计划详情",
     "addTitle": "新增计划",
     "editTitle": "编辑计划",

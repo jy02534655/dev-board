@@ -6,6 +6,9 @@
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
         <el-button v-if="plan" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
+        <el-button v-if="plan" :type="plan.status === 'archived' ? 'warning' : 'info'" plain @click="onArchive">
+          {{ plan.status === 'archived' ? $t('plan.unarchive') : $t('plan.archive') }}
+        </el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -480,6 +483,31 @@ const setPlanStatus = async (status) => {
   if (!plan.value) return;
   try {
     await editPlan({ id: plan.value.id, project_id: plan.value.project_id, status });
+    await reloadPlan();
+    ElMessage.success(t('message.saveSuccess'));
+    emit('updated');
+  } catch (e) {
+    const errs = e?.response?.data?.errors;
+    ElMessage.error(Array.isArray(errs) && errs.length ? errs.map((x) => x.message).join('；') : (e?.message || t('message.fieldError')));
+  }
+};
+
+// 归档 / 取消归档：归档时把原状态记进 config.archived_from，取消归档恢复原状态
+const onArchive = async () => {
+  if (!plan.value) return;
+  const archived = plan.value.status === 'archived';
+  try {
+    if (archived) {
+      const from = config.value.archived_from || 'planning';
+      await editPlan({ id: plan.value.id, project_id: plan.value.project_id, status: from, config: { archived_from: '' } });
+    } else {
+      await editPlan({
+        id: plan.value.id,
+        project_id: plan.value.project_id,
+        status: 'archived',
+        config: { archived_from: plan.value.status || 'planning' },
+      });
+    }
     await reloadPlan();
     ElMessage.success(t('message.saveSuccess'));
     emit('updated');

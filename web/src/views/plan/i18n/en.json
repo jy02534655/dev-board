@@ -40,6 +40,8 @@
     "created": "Created",
     "updated": "Updated",
     "detail": "Detail",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
     "detailTitle": "Plan Detail",
     "addTitle": "Add Plan",
     "editTitle": "Edit Plan",
