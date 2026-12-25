@@ -1,4 +1,4 @@
-# tests/rest_regress.py — REST 全量回归（隔离临时项目 + 临时端口，真实库仅只读校验）
+# tests/rest_regress.py — REST 全量回归（隔离临时项目 + 临时端口；真实项目校验由 DEVBOARD_CHECK_REAL=1 显式开启）
 # 用法：DEVBOARD_BASE=http://127.0.0.1:5180/api DEVBOARD_TMP=<dir> python tests/rest_regress.py
 import json, urllib.request, urllib.error, urllib.parse, os, time, shutil, sys, tempfile
 
@@ -42,7 +42,7 @@ pid = r['data']['id']
 check('创建项目即建 .dev-board 目录', os.path.isdir(os.path.join(TMP, '.dev-board')))
 st, r = call('POST', '/projects', {'name': '重复路径', 'path': TMP})
 check('重复路径被拒绝', st == 400, r)
-st, r = call('POST', '/projects', {'name': '不存在目录', 'path': r'E:\游戏\dev-board\.temp\no-such-dir-xyz'})
+st, r = call('POST', '/projects', {'name': '不存在目录', 'path': os.path.join(TMP, 'no-such-dir-xyz')})
 check('不存在目录被拒绝', st == 400, r)
 
 # 2. 需求（创建计划前必须先录入需求，计划需关联 requirement_ids）
@@ -165,32 +165,37 @@ check('删除计划2', st == 200, r)
 st, r = call('DELETE', f'/projects/{pid}')
 check('删除项目（保留 .dev-board）', st == 200 and os.path.isdir(os.path.join(TMP, '.dev-board')), r)
 
-# 7. 真实项目只读校验（存在性 + 统计量级，不锁死精确计数）
-st, r = call('GET', '/projects')
-real = [p for p in r['data'] if p['name'] == '我的传奇']
-check('真实项目存在且统计量级正确', bool(real) and real[0]['planCount'] >= 100 and real[0]['bugCount'] >= 100 and real[0]['scriptCount'] >= 13, real)
-st, r = call('GET', '/links', params={'project_id': real[0]['id']})
-check('真实项目悬挂关联已清理', st == 200 and r['total'] == 0, r)
-
-# 8. 资料库（doc / acceptance / requirement）只读校验
-rpid = real[0]['id']
-st, r = call('GET', '/docs', params={'project_id': rpid, 'limit': 5})
-check('资料-文档列表分页', st == 200 and r['total'] >= 100 and len(r['data']) == 5 and 'content' not in r['data'][0], r.get('total'))
-st, r = call('GET', '/docs/categories', params={'project_id': rpid})
-check('资料-文档分类带 success', st == 200 and len(r.get('data') or []) >= 7, r.get('data'))
-doc_id = None
-st, r = call('GET', '/docs', params={'project_id': rpid, 'q': 'PRD'})
-doc_id = r['data'][0]['id'] if r['data'] else None
-st, r = call('GET', f'/docs/{doc_id}', params={'project_id': rpid})
-check('资料-文档详情含全文', st == 200 and len(r['data']['content']) > 10000, len(r['data'].get('content', '')))
-st, r = call('GET', '/acceptance', params={'project_id': rpid, 'series': 'B'})
-check('资料-验收系列筛选', st == 200 and r['total'] >= 14 and all(x['series'] == 'B' for x in r['data']), r.get('total'))
-st, r = call('GET', '/acceptance/A1', params={'project_id': rpid})
-check('资料-验收详情按 key', st == 200 and r['data']['id'] == 'A1' and 'test_file' in r['data'], r['data'].get('key'))
-st, r = call('GET', '/requirements', params={'project_id': rpid, 'kind': 'pending'})
-check('资料-需求类型筛选', st == 200 and r['total'] >= 0, r.get('total'))
-st, r = call('GET', '/requirements/MAP-001', params={'project_id': rpid})
-check('资料-需求详情含互链', st == 200 and isinstance(r['data']['acceptance_ids'], list) and isinstance(r['data']['plan_ids'], list), r['data'].get('acceptance_ids'))
+# 7/8. 真实项目只读校验（可选：默认关闭，DEVBOARD_CHECK_REAL=1 时校验本机真实项目）
+CHECK_REAL = os.environ.get('DEVBOARD_CHECK_REAL') == '1'
+if CHECK_REAL:
+    st, r = call('GET', '/projects')
+    real = [p for p in r['data'] if p['name'] == '我的传奇']
+    check('真实项目存在且统计量级正确', bool(real) and real[0]['planCount'] >= 100 and real[0]['bugCount'] >= 100 and real[0]['scriptCount'] >= 13, real)
+    if real:
+        st, r = call('GET', '/links', params={'project_id': real[0]['id']})
+        check('真实项目悬挂关联已清理', st == 200 and r['total'] == 0, r)
+        rpid = real[0]['id']
+        st, r = call('GET', '/docs', params={'project_id': rpid, 'limit': 5})
+        check('资料-文档列表分页', st == 200 and r['total'] >= 100 and len(r['data']) == 5 and 'content' not in r['data'][0], r.get('total'))
+        st, r = call('GET', '/docs/categories', params={'project_id': rpid})
+        check('资料-文档分类带 success', st == 200 and len(r.get('data') or []) >= 7, r.get('data'))
+        doc_id = None
+        st, r = call('GET', '/docs', params={'project_id': rpid, 'q': 'PRD'})
+        doc_id = r['data'][0]['id'] if r['data'] else None
+        st, r = call('GET', f'/docs/{doc_id}', params={'project_id': rpid})
+        check('资料-文档详情含全文', st == 200 and len(r['data']['content']) > 10000, len(r['data'].get('content', '')))
+        st, r = call('GET', '/acceptance', params={'project_id': rpid, 'series': 'B'})
+        check('资料-验收系列筛选', st == 200 and r['total'] >= 14 and all(x['series'] == 'B' for x in r['data']), r.get('total'))
+        st, r = call('GET', '/acceptance/A1', params={'project_id': rpid})
+        check('资料-验收详情按 key', st == 200 and r['data']['id'] == 'A1' and 'test_file' in r['data'], r['data'].get('key'))
+        st, r = call('GET', '/requirements', params={'project_id': rpid, 'kind': 'pending'})
+        check('资料-需求类型筛选', st == 200 and r['total'] >= 0, r.get('total'))
+        st, r = call('GET', '/requirements/MAP-001', params={'project_id': rpid})
+        check('资料-需求详情含互链', st == 200 and isinstance(r['data']['acceptance_ids'], list) and isinstance(r['data']['plan_ids'], list), r['data'].get('acceptance_ids'))
+    else:
+        print('SKIP 资料库真实项目只读校验（未找到真实项目）')
+else:
+    print('SKIP 真实项目只读校验（默认关闭；设置 DEVBOARD_CHECK_REAL=1 可开启）')
 
 # 清理临时项目（避免注册库残留导致下次 path 冲突）
 call('DELETE', f'/projects/{pid}', {'project_id': pid})

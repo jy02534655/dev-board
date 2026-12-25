@@ -4,6 +4,8 @@ import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +26,9 @@ const pickFreePort = async (start) => {
 const PORT = Number(process.env.DEVBOARD_TEST_PORT) || await pickFreePort(5199);
 const BASE = `http://127.0.0.1:${PORT}/api`;
 const TMP = path.join(__dirname, '.tmp-test-data');
+// 隔离注册库数据目录：每次测试新建 temp 目录，并通过 DEVBOARD_DATA_DIR 传给服务与各测试子进程
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'devboard-test-data-'));
+process.env.DEVBOARD_DATA_DIR = DATA_DIR;
 
 // Windows 下只 kill 直接子进程可能留下孙进程占端口，按进程树强杀
 const stopServer = (proc) => {
@@ -46,7 +51,7 @@ const runStep = (name, cmd, args, env = {}) => {
 console.log(`=== 启动服务 :${PORT} ===`);
 const server = spawn(process.execPath, ['src/index.js'], {
   cwd: path.join(ROOT, 'server'),
-  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1' },
+  env: { ...process.env, PORT: String(PORT), HOST: '127.0.0.1', DEVBOARD_DATA_DIR: DATA_DIR },
   stdio: ['ignore', 'inherit', 'inherit'],
 });
 let serverUp = false;
@@ -98,6 +103,7 @@ try {
   }
 } finally {
   stopServer(server);
+  try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch { /* Windows 文件锁，忽略 */ }
 }
 
 console.log(`\n${failures === 0 ? 'ALL PASS' : `FAILED: ${failures} 步`}`);

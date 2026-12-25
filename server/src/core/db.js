@@ -1,7 +1,7 @@
 // db.js — 数据访问层：注册库（项目登记）+ 每项目独立本地数据库
 //
 // 存储约定（本地优先，数据不进 git）：
-//   - 注册库：<dev-board>/server/data/registry.db   仅存 project 表（项目名 / 项目路径）
+//   - 注册库：<dev-board>/server/data/registry.db（可用 DEVBOARD_DATA_DIR 覆盖，供测试隔离）   仅存 project 表（项目名 / 项目路径）
 //   - 项目库：<项目目录>/.dev-board/dev-board.db     每个项目独立一个 SQLite，随项目本地存放
 //   - 附件：  <项目目录>/.dev-board/uploads/
 // 项目目录下的 .dev-board/ 应加入该项目的 .gitignore（本地数据，不提交）
@@ -11,7 +11,10 @@ import path from 'node:path';
 import fs from 'node:fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, '../../data');
+// 测试可通过 DEVBOARD_DATA_DIR 指定隔离数据目录，避免写真实 server/data/registry.db
+const DATA_DIR = process.env.DEVBOARD_DATA_DIR
+  ? path.resolve(process.env.DEVBOARD_DATA_DIR)
+  : path.resolve(__dirname, '../../data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // ─── 注册库 ───

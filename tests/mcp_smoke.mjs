@@ -48,6 +48,8 @@ const { StdioClientTransport } = await import(sdk('client/stdio.js'));
 
 const transport = new StdioClientTransport({
   command: process.execPath, args: ['src/mcp/server.js'], cwd: SERVER,
+  // 透传隔离数据目录等环境变量给 MCP 子进程（SDK 默认会裁剪 env）
+  env: Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined)),
 });
 const client = new Client({ name: 'mcp-smoke', version: '1.0' });
 

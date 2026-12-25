@@ -4,11 +4,12 @@ process.env.DEVBOARD_AI_BASE_URL = 'http://stub.local/v1';
 process.env.DEVBOARD_AI_API_KEY = 'stub-key';
 process.env.DEVBOARD_AI_MODEL = 'stub-model';
 
-import { askStructured, extractRequirement, extractBug } from '../server/src/core/ai.js';
-import * as m from '../server/src/core/managers.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+// 必须在写入 stub 环境变量后再动态导入 ai.js（ESM 静态 import 会先于本模块体求值）
+const { askStructured, extractRequirement, extractBug } = await import('../server/src/core/ai.js');
+const m = await import('../server/src/core/managers.js');
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
@@ -72,7 +73,7 @@ const r6 = await extractBug({ projectId: proj.data.id, text: '这个 Bug 关联�
 ok('记录问答不报错', r6.ok === true, JSON.stringify(r6).slice(0, 160));
 const sentText = JSON.stringify(capturedBody?.messages || []);
 ok('注入当前记录上下文', sentText.includes('【当前记录') && sentText.includes('登录后崩溃') && sentText.includes('这个 Bug 关联的计划是什么状态？'), sentText.slice(-300));
-ok('记录上下文含详情页提示', sentText.includes('详情页提问'), sentText.slice(-300));
+ok('记录上下文含详情页提示', sentText.includes('详情页对话'), sentText.slice(-300));
 try { m.deleteProject(proj.data.id); } catch { /* ignore */ }
 try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* Windows 文件锁，忽略 */ }
 
