@@ -44,8 +44,8 @@ def gen_run_id():
 
 
 def now_iso():
-    """ISO 时间戳，与 dev-board now() 格式一致。"""
-    return time.strftime("%Y-%m-%dT%H:%M:%S.", time.localtime()) + "%03dZ" % (int(time.time() * 1000) % 1000)
+    """ISO 时间戳（UTC，与 dev-board now() 格式一致）。"""
+    return time.strftime("%Y-%m-%dT%H:%M:%S.", time.gmtime()) + "%03dZ" % (int(time.time() * 1000) % 1000)
 
 
 def try_rest_api(args):
