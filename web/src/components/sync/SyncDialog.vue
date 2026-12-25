@@ -43,7 +43,7 @@
         <div class="sync-help">
           <p v-if="form.provider === 'turso'">{{ $t('sync.helpTurso') }}</p>
           <p v-else-if="form.provider === 'cloudflare'">{{ $t('sync.helpCloudflare') }}</p>
-          <p v-else-if="form.provider === 'http'">{{ $t('sync.helpHttp') }}</p>
+          <p v-else-if="form.provider === 'http'">{{ $t('sync.helpHttp') }}<br><span class="sync-warn">{{ $t('sync.untestedWarn') }}</span></p>
         </div>
       </el-form-item>
 
@@ -54,38 +54,6 @@
         </el-button>
       </el-form-item>
     </el-form>
-
-    <el-divider content-position="left">{{ $t('sync.savedConfig') }}</el-divider>
-    <el-descriptions :column="1" border size="small" v-if="savedSummary">
-      <el-descriptions-item :label="$t('sync.provider')">
-        <el-tag v-if="savedSummary.provider" size="small" effect="plain">{{ savedSummary.provider }}</el-tag>
-        <span v-else class="muted">{{ $t('sync.notConfigured') }}</span>
-      </el-descriptions-item>
-      <el-descriptions-item :label="$t('sync.endpoint')">
-        <span v-if="savedSummary.endpoint || savedSummary.tursoUrl" class="mono">{{ savedSummary.endpoint || savedSummary.tursoUrl }}</span>
-        <span v-else-if="savedSummary.accountId" class="mono">{{ savedSummary.accountId }} / {{ savedSummary.databaseId }}</span>
-        <span v-else class="muted">—</span>
-      </el-descriptions-item>
-      <el-descriptions-item :label="$t('sync.token')">
-        <span v-if="savedSummary.token">{{ $t('sync.tokenConfigured') }}</span>
-        <span v-else class="muted">{{ $t('sync.tokenPlaceholder') }}</span>
-      </el-descriptions-item>
-    </el-descriptions>
-
-    <el-divider content-position="left">{{ $t('sync.state') }}</el-divider>
-    <el-descriptions :column="1" border size="small" v-loading="stateLoading">
-      <el-descriptions-item :label="$t('sync.provider')">
-        {{ state.provider || $t('sync.notConfigured') }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="$t('sync.lastSync')">
-        {{ state.last_sync_at ? formatTime(state.last_sync_at) : $t('sync.never') }}
-      </el-descriptions-item>
-      <el-descriptions-item :label="$t('sync.lastStatus')">
-        <el-tag v-if="state.last_status" size="small" :type="stateTagType">{{ stateTagText }}</el-tag>
-        <span v-else>—</span>
-        <span v-if="state.last_error" class="sync-error">{{ state.last_error }}</span>
-      </el-descriptions-item>
-    </el-descriptions>
 
     <div v-if="lastResult" class="sync-result">
       <el-tag size="small" type="success">{{ $t('sync.resultOk') }}</el-tag>
@@ -102,6 +70,7 @@ import { Refresh } from '@element-plus/icons-vue';
 import { getSyncProviders, getSyncState, saveSyncConfig, syncNow } from '@/api/sync';
 
 const { t } = useI18n({ useScope: 'global' });
+const emit = defineEmits(['synced']);
 
 const isShow = ref(false);
 const projectId = ref('');
@@ -119,7 +88,8 @@ const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: ''
 const providerLabel = (name) => {
   const cap = providers.value.find((p) => p.name === name)?.capabilities || {};
   const extra = cap.auto ? ` · ${t('sync.capAuto')}` : ` · ${t('sync.capManual')}`;
-  return `${name}${extra}`;
+  const warn = name === 'http' ? ` · ${t('sync.untestedWarn')}` : '';
+  return `${name}${extra}${warn}`;
 };
 const onProviderChange = () => { lastResult.value = null; };
 const tokenPlaceholder = computed(() => (tokenConfigured.value ? t('sync.tokenConfigured') : t('sync.tokenPlaceholder')));
@@ -191,19 +161,19 @@ const onSave = async () => {
   await runWithMinLoading(saving, async () => {
     try {
       const config = {};
-      if (form.value.provider === 'http') {
-        config.endpoint = form.value.config.endpoint.trim();
-        if (form.value.config.token) config.token = form.value.config.token;
-      } else if (form.value.provider === 'cloudflare') {
-        config.accountId = form.value.config.accountId.trim();
-        config.databaseId = form.value.config.databaseId.trim();
-        if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
-      } else {
-        config.tursoUrl = form.value.config.tursoUrl.trim();
-        if (form.value.config.token) config.token = form.value.config.token;
-      }
-      await saveSyncConfig(projectId.value, form.value.provider, config, form.value.syncIntervalMin || null);
-      ElMessage.success(t('message.saveSuccess'));
+    if (form.value.provider === 'http') {
+      config.endpoint = form.value.config.endpoint.trim();
+      if (form.value.config.token) config.token = form.value.config.token;
+    } else if (form.value.provider === 'cloudflare') {
+      config.accountId = form.value.config.accountId.trim();
+      config.databaseId = form.value.config.databaseId.trim();
+      if (form.value.config.apiToken) config.apiToken = form.value.config.apiToken;
+    } else {
+      config.tursoUrl = form.value.config.tursoUrl.trim();
+      if (form.value.config.token) config.token = form.value.config.token;
+    }
+    await saveSyncConfig(projectId.value, form.value.provider, config, form.value.syncIntervalMin || null);
+    ElMessage.success(t('message.saveSuccess'));
       tokenConfigured.value = Object.prototype.hasOwnProperty.call(config, 'token') || Object.prototype.hasOwnProperty.call(config, 'apiToken');
       await loadState();
     } catch { /* 错误已由 request 层提示 */ }
@@ -216,6 +186,7 @@ const onSyncNow = async () => {
       const r = await syncNow(projectId.value, form.value.provider);
       lastResult.value = r;
       ElMessage.success(t('sync.syncDone'));
+      emit('synced');
       await loadState();
     } catch { /* 错误已由 request 层提示 */ }
   });
@@ -235,6 +206,7 @@ defineExpose({
 .sync-error { margin-left: 8px; font-size: 12px; color: var(--el-color-danger); }
 .sync-result { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .muted { color: var(--text-tertiary); font-size: 12px; }
+.sync-warn { color: var(--el-color-danger); font-weight: 600; }
 /* 按钮固定最小宽度：loading spinner 出现/消失时不改变按钮宽度，避免跳动 */
 .sync-form .el-button { min-width: 96px; }
 </style>

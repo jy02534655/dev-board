@@ -1,4 +1,4 @@
-<!-- index.vue — 云端同步：全部项目卡片网格 + 全部同步 -->
+<!-- index.vue — 云端同步：全部项目卡片网格 + 全部同步 + 同步记录 -->
 <template>
   <div class="page-view">
     <div class="page-section">
@@ -15,7 +15,7 @@
 
       <div v-loading="loading">
         <BrandEmpty v-if="projects.length === 0 && !loading" :text="$t('sync.allProjects')" :hint="$t('project.emptyHint')" />
-        <div v-else class="card-grid sync-grid">
+        <div v-else class="card-grid">
           <el-card v-for="p in projects" :key="p.id" shadow="hover" class="sync-card">
             <div class="sync-card__head">
               <span class="sync-card__name" :title="p.name">{{ p.name }}</span>
@@ -26,23 +26,24 @@
               <div class="sync-row">
                 <span class="sync-row__label">{{ $t('sync.provider') }}</span>
                 <el-tag v-if="states[p.id]?.provider" size="small" effect="plain">{{ states[p.id].provider }}</el-tag>
-                <span v-else class="muted">{{ $t('sync.notConfigured') }}</span>
+                <el-tag v-else size="small" type="info" effect="plain">{{ $t('sync.notConfigured') }}</el-tag>
               </div>
               <div class="sync-row">
                 <span class="sync-row__label">{{ $t('sync.lastSync') }}</span>
-                <span>{{ states[p.id]?.last_sync_at ? formatFull(states[p.id].last_sync_at) : $t('sync.never') }}</span>
+                <span class="sync-row__value">{{ states[p.id]?.last_sync_at ? formatFull(states[p.id].last_sync_at) : $t('sync.never') }}</span>
               </div>
               <div class="sync-row">
                 <span class="sync-row__label">{{ $t('sync.lastStatus') }}</span>
                 <el-tag v-if="states[p.id]?.last_status" size="small" :type="tagType(states[p.id].last_status)">{{ tagText(states[p.id].last_status) }}</el-tag>
-                <span v-else class="muted">—</span>
+                <el-tag v-else size="small" type="info" effect="plain">—</el-tag>
               </div>
             </div>
             <div v-if="states[p.id]?.last_error" class="sync-card__error">{{ states[p.id].last_error }}</div>
             <div class="sync-card__footer">
+              <el-button size="small" link type="primary" @click="openLog(p.id)">{{ $t('sync.openLog') }}</el-button>
               <el-button v-if="states[p.id]?.provider" size="small" type="success" :loading="syncingId === p.id" @click="syncOne(p)">
-                <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
-              </el-button>
+                  <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
+                </el-button>
               <el-button size="small" type="primary" @click="openDialog(p.id)">{{ $t('sync.openSettings') }}</el-button>
             </div>
           </el-card>
@@ -50,7 +51,8 @@
       </div>
     </div>
 
-    <SyncDialog ref="dialogRef" />
+    <SyncDialog ref="dialogRef" @synced="load" />
+    <SyncLogDialog ref="logRef" />
   </div>
 </template>
 
@@ -63,6 +65,7 @@ import { getAllProjects } from '@/api/project';
 import { getSyncState, syncNow } from '@/api/sync';
 import { useProjectStore } from '@/composition/projectStore';
 import SyncDialog from '@/components/sync/SyncDialog.vue';
+import SyncLogDialog from '@/components/sync/SyncLogDialog.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -75,6 +78,7 @@ const loading = ref(false);
 const syncingAll = ref(false);
 const syncingId = ref('');
 const dialogRef = ref(null);
+const logRef = ref(null);
 
 const tagType = (status) => ({ ok: 'success', error: 'danger', configured: 'info' }[status] || 'info');
 const tagText = (status) => ({ ok: t('sync.tagOk'), error: t('sync.tagError'), configured: t('sync.tagConfigured') }[status] || status);
@@ -98,8 +102,9 @@ const load = async () => {
 };
 
 const openDialog = (pid) => { dialogRef.value?.showDialog(pid); };
+const openLog = (pid) => { logRef.value?.showDialog(pid); };
 
-// 单项目立即同步（已配置项目的卡片按钮）
+// 单项目立即同步（卡片按钮）
 const syncOne = async (p) => {
   syncingId.value = p.id;
   try {
@@ -132,14 +137,14 @@ onMounted(load);
 </script>
 
 <style scoped>
-.sync-grid { margin-bottom: 8px; }
-.sync-card { display: flex; flex-direction: column; min-height: 168px; }
+.sync-card { display: flex; flex-direction: column; }
 .sync-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .sync-card__name { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .sync-card__id { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; }
 .sync-card__rows { display: flex; flex-direction: column; gap: 8px; }
 .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .sync-row__label { color: var(--text-tertiary); flex: none; }
+.sync-row__value { text-align: right; }
 .sync-card__error {
   font-size: 12px; color: var(--el-color-danger); line-height: 1.5;
   margin-top: 10px; padding: 6px 8px; border-radius: 4px;
@@ -147,6 +152,6 @@ onMounted(load);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   word-break: break-all;
 }
-.sync-card__footer { display: flex; align-items: center; justify-content: flex-end; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
-.muted { color: var(--text-tertiary); font-size: 12px; }
+.sync-card__footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
+.sync-card__footer .el-button + .el-button { margin-left: 0; }
 </style>

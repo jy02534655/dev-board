@@ -115,6 +115,17 @@ export async function syncProject(entry, { providerName } = {}) {
   }
   const provider = providers.get(name);
   const config = parseJson(state?.config, {});
+  const startedAtMs = Date.now();
+  const logSync = (status, extra = {}) => {
+    try {
+      pRun(entry,
+        `INSERT INTO sync_log (id, project_id, provider, status, pushed, pulled, duration_ms, error, started_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [`log_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.project.id, name,
+          status, extra.pushed ?? null, extra.pulled ?? null, Date.now() - startedAtMs,
+          String(extra.error || '').slice(0, 500), new Date(startedAtMs).toISOString(), now()]);
+    } catch { /* 日志写入失败不阻塞同步结果 */ }
+  };
   try {
     // 1. push 本地全量
     const pushData = exportForSync(entry);
@@ -139,6 +150,7 @@ export async function syncProject(entry, { providerName } = {}) {
     const st = saveState(entry, {
       provider: name, cursor: nextCursor, last_sync_at: now(), last_status: 'ok', last_error: '',
     });
+    logSync('ok', { pushed: pushRes?.pushed ?? null, pulled: pullRes?.pulled ?? null });
     return {
       data: {
         provider: name,
@@ -151,6 +163,7 @@ export async function syncProject(entry, { providerName } = {}) {
     };
   } catch (err) {
     saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
+    logSync('error', { error: String(err.message || err).slice(0, 500) });
     return { errors: [{ field: 'provider', message: `同步失败：${String(err.message || err).slice(0, 300)}` }] };
   }
 }
@@ -279,7 +292,7 @@ registerProvider('turso', {
 });
 
 // ─── Provider：cloudflare（Cloudflare D1 REST API） ───
-// 协议：D1 REST API POST /sql 执行 SQL；数据以 JSON blob 存 sync_blob 表
+// 协议：D1 REST API POST /query 执行 SQL；数据以 JSON blob 存 sync_blob 表
 // 配置：accountId / databaseId / apiToken（D1 API Token，需 D1 权限）
 // 免费额度：5 GB 存储 / 500 万行读/天 / 10 万行写/天
 async function d1Query(endpoint, headers, sql, params = []) {
@@ -299,7 +312,7 @@ registerProvider('cloudflare', {
     if (!accountId || !databaseId || !apiToken) {
       throw new Error('cloudflare provider 需要配置 accountId / databaseId / apiToken');
     }
-    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/sql`;
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
     await d1Query(endpoint, headers, 'CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     await d1Query(endpoint, headers,
@@ -313,11 +326,12 @@ registerProvider('cloudflare', {
     if (!accountId || !databaseId || !apiToken) {
       throw new Error('cloudflare provider 需要配置 accountId / databaseId / apiToken');
     }
-    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/sql`;
+    const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
     const result = await d1Query(endpoint, headers, 'SELECT payload FROM sync_blob WHERE project_id = ?', [projectId]);
-    if (!result?.results?.length) return { tables: {}, cursor: '', pulled: 0 };
-    const payload = JSON.parse(result.results[0].payload);
+    const rows = result?.result?.[0]?.results || [];
+    if (!rows.length) return { tables: {}, cursor: '', pulled: 0 };
+    const payload = JSON.parse(rows[0].payload);
     const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
     return { tables: payload.tables || {}, cursor: '', pulled: count };
   },

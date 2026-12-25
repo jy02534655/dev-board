@@ -260,6 +260,20 @@ CREATE TABLE IF NOT EXISTS sync_conflicts (
   created_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sync_conflicts_entity ON sync_conflicts(entity, entity_key);
+-- 同步记录：每次同步（成功/失败）落一条，供前端分页查看与清除
+CREATE TABLE IF NOT EXISTS sync_log (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  provider    TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT '',
+  pushed      INTEGER,
+  pulled      INTEGER,
+  duration_ms INTEGER,
+  error       TEXT NOT NULL DEFAULT '',
+  started_at  TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sync_log_project ON sync_log(project_id, started_at DESC);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }

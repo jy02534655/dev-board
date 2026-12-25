@@ -88,6 +88,11 @@ r = await sync.syncProject(entry, { providerName: 'mock' });
 const bug1b = db.prepare('SELECT * FROM bug WHERE id = ?').get('bug-1');
 check('本地较新 → 本地保留', bug1b.title === '本地改的', JSON.stringify(bug1b));
 
+// 6. sync_log：每次同步落一条记录
+const logRows = db.prepare('SELECT * FROM sync_log ORDER BY started_at DESC').all();
+check('同步后写 sync_log 记录', logRows.length >= 3 && logRows[0].status === 'ok' && logRows[0].pushed != null,
+  `rows=${logRows.length} first=${JSON.stringify(logRows[0] || {})}`);
+
 db.close();
 fs.rmSync(tmp, { recursive: true, force: true });
 
