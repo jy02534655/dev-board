@@ -31,10 +31,10 @@ const BUG_FIELDS = [
 const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', 'schedule', 'retry_policy', 'notify', 'params_schema', 'profiles', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
 const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...META_FIELDS];
-const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', ...META_FIELDS];
+const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', 'allow_duplicate_key', ...META_FIELDS];
 const REQUIREMENT_FIELDS = [
   'project_id', 'id', 'kind', 'section', 'category', 'title', 'type', 'status', 'basis',
-  'impl_status', 'acceptance_raw', 'related', 'extra', ...META_FIELDS,
+  'impl_status', 'acceptance_raw', 'related', 'extra', 'allow_duplicate_key', ...META_FIELDS,
 ];
 
 function isNonEmptyString(v) {
@@ -490,6 +490,9 @@ export function validateAcceptance(body, { partial = false } = {}) {
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
+  if (body.allow_duplicate_key !== undefined && typeof body.allow_duplicate_key !== 'boolean') {
+    errors.push({ field: 'allow_duplicate_key', message: 'allow_duplicate_key 必须为布尔值' });
+  }
   if (body.id !== undefined && body.id !== null && body.id !== '' && !/^[A-Za-z0-9.-]+$/.test(body.id)) {
     errors.push({ field: 'id', message: '验收编号 id 只允许字母、数字、点、短横线（如 A22 / ELEM-1）' });
   }
@@ -515,6 +518,9 @@ export function validateRequirement(body, { partial = false } = {}) {
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  if (body.allow_duplicate_key !== undefined && typeof body.allow_duplicate_key !== 'boolean') {
+    errors.push({ field: 'allow_duplicate_key', message: 'allow_duplicate_key 必须为布尔值' });
   }
   if (!partial && typeof body.id === 'string' && /[\r\n|]/.test(body.id)) {
     errors.push({ field: 'id', message: '编号 id 不能包含换行或竖线' });

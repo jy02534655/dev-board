@@ -54,6 +54,16 @@ function fieldError(field, message, notFound = false) {
 function errMessage(e) {
   return e && e.message ? e.message : String(e);
 }
+// P2-1：默认要求编号唯一；allow_duplicate_key=true 时保留旧行为（同步脚本静默加 __2 后缀）
+function checkDuplicateKey(table, entry, id, excludeKey = null, allow = false) {
+  if (allow) return null;
+  const pid = entry.project.id;
+  const conflict = excludeKey
+    ? pGet(entry, `SELECT key FROM ${table} WHERE project_id = ? AND key <> ? AND (key = ? OR id = ?) LIMIT 1`, [pid, excludeKey, id, id])
+    : pGet(entry, `SELECT key FROM ${table} WHERE project_id = ? AND (key = ? OR id = ?) LIMIT 1`, [pid, id, id]);
+  if (!conflict) return null;
+  return fieldError('id', `编号 ${id} 已存在，请使用唯一编号或改名`);
+}
 function parseJson(text, fallback) {
   try {
     const v = JSON.parse(text);
@@ -845,6 +855,8 @@ export async function createAcceptance(body) {
     try {
       const dup = findByClientRequestId(entry, 'acceptance', body.client_request_id);
       if (dup) return { data: normalizeAcceptance(dup) };
+      const keyConflict = checkDuplicateKey('acceptance', entry, body.id, null, body.allow_duplicate_key === true);
+      if (keyConflict) return keyConflict;
 
       const srcFile = path.join(entry.project.path, 'docs', '验收清单.md');
       const oldText = fs.existsSync(srcFile) ? fs.readFileSync(srcFile, 'utf8') : '';
@@ -892,6 +904,10 @@ export async function updateAcceptance(key, body) {
     try {
       if (body.client_request_id && body.client_request_id === existing.client_request_id) {
         return { data: normalizeAcceptance(existing) };
+      }
+      if (body.id !== undefined && body.id !== existing.id) {
+        const keyConflict = checkDuplicateKey('acceptance', entry, body.id, key, body.allow_duplicate_key === true);
+        if (keyConflict) return keyConflict;
       }
       const srcFile = path.join(entry.project.path, 'docs', '验收清单.md');
       if (!fs.existsSync(srcFile)) return fieldError('source', '源文件 docs/验收清单.md 不存在，无法回写');
@@ -950,6 +966,8 @@ export async function createRequirement(body) {
     try {
       const dup = findByClientRequestId(entry, 'requirement', body.client_request_id);
       if (dup) return { data: normalizeRequirement(dup) };
+      const keyConflict = checkDuplicateKey('requirement', entry, body.id, null, body.allow_duplicate_key === true);
+      if (keyConflict) return keyConflict;
 
       const srcFile = path.join(entry.project.path, 'docs', '需求台账.md');
       const oldText = fs.existsSync(srcFile) ? fs.readFileSync(srcFile, 'utf8') : '';
@@ -1005,6 +1023,10 @@ export async function updateRequirement(key, body) {
     try {
       if (body.client_request_id && body.client_request_id === existing.client_request_id) {
         return { data: normalizeRequirement(existing) };
+      }
+      if (body.id !== undefined && body.id !== existing.id) {
+        const keyConflict = checkDuplicateKey('requirement', entry, body.id, key, body.allow_duplicate_key === true);
+        if (keyConflict) return keyConflict;
       }
       const srcFile = path.join(entry.project.path, 'docs', '需求台账.md');
       if (!fs.existsSync(srcFile)) return fieldError('source', '源文件 docs/需求台账.md 不存在，无法回写');

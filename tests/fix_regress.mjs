@@ -251,6 +251,20 @@ const scopedAcc1 = m.getAcceptance(accA1.data.key, pid);
 const scopedAcc2 = m.getAcceptance(accA2.data.key, pid2);
 ok('P1-3：指定 project_id 后各读各项目验收条目', !scopedAcc1.errors && !scopedAcc2.errors && scopedAcc1.data?.must === 'P1-3 验收一' && scopedAcc2.data?.must === 'P1-3 验收二', JSON.stringify({ p1: scopedAcc1.errors || scopedAcc1.data?.must, p2: scopedAcc2.errors || scopedAcc2.data?.must }));
 
+// ── 10. 编号冲突默认报错，allow_duplicate_key 保留旧后缀行为（P2-1） ──
+const dupReq1 = await lw.createRequirement({ project_id: pid, id: 'DUP-REQ-1', title: '重复编号需求1', kind: 'requirement', basis: '回归' });
+ok('P2-1：需求首次创建成功', !dupReq1.errors && dupReq1.data?.key === 'DUP-REQ-1', JSON.stringify(dupReq1.errors || dupReq1.data?.key));
+const dupReq2 = await lw.createRequirement({ project_id: pid, id: 'DUP-REQ-1', title: '重复编号需求2', kind: 'requirement', basis: '回归' });
+ok('P2-1：同项目重复需求编号默认报错', !!dupReq2.errors && dupReq2.errors[0]?.field === 'id' && String(dupReq2.errors[0]?.message).includes('编号 DUP-REQ-1 已存在'), JSON.stringify(dupReq2));
+const dupReqAllow = await lw.createRequirement({ project_id: pid, id: 'DUP-REQ-1', title: '重复编号需求3', kind: 'requirement', basis: '回归', allow_duplicate_key: true });
+ok('P2-1：需求 allow_duplicate_key=true 沿用 __2 后缀', !dupReqAllow.errors && dupReqAllow.data?.key === 'DUP-REQ-1__2', JSON.stringify(dupReqAllow.errors || dupReqAllow.data?.key));
+const dupAcc1 = await lw.createAcceptance({ project_id: pid, id: 'A910', section: '1. 基础验收', must: '重复编号验收1' });
+ok('P2-1：验收首次创建成功', !dupAcc1.errors && dupAcc1.data?.key === 'A910', JSON.stringify(dupAcc1.errors || dupAcc1.data?.key));
+const dupAcc2 = await lw.createAcceptance({ project_id: pid, id: 'A910', section: '1. 基础验收', must: '重复编号验收2' });
+ok('P2-1：同项目重复验收编号默认报错', !!dupAcc2.errors && dupAcc2.errors[0]?.field === 'id' && String(dupAcc2.errors[0]?.message).includes('编号 A910 已存在'), JSON.stringify(dupAcc2));
+const dupAccAllow = await lw.createAcceptance({ project_id: pid, id: 'A910', section: '1. 基础验收', must: '重复编号验收3', allow_duplicate_key: true });
+ok('P2-1：验收 allow_duplicate_key=true 沿用 __2 后缀', !dupAccAllow.errors && dupAccAllow.data?.key === 'A910__2', JSON.stringify(dupAccAllow.errors || dupAccAllow.data?.key));
+
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
 
