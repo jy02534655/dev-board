@@ -19,6 +19,29 @@ router.post('/config', (req, res) => {
   res.json({ success: true, data: next });
 });
 
+// GET /api/desktop-agent/clients — 枚举当前打开的窗口（进程名 + 窗口名），供下拉直接选
+router.get('/clients', (_req, res) => {
+  const ps = 'Get-Process | Where-Object { $_.MainWindowTitle -ne "" } | Select-Object Id,ProcessName,MainWindowTitle | ConvertTo-Json -Compress';
+  const child = spawn('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { err += d; });
+  child.on('error', () => res.status(500).json({ success: false, errors: [{ field: 'clients', message: '枚举窗口失败' }] }));
+  child.on('close', () => {
+    try {
+      const raw = String(out).trim();
+      const arr = raw ? JSON.parse(raw) : [];
+      const list = (Array.isArray(arr) ? arr : [arr])
+        .filter((x) => x && x.MainWindowTitle)
+        .map((x) => ({ pid: x.Id, process: x.ProcessName, title: String(x.MainWindowTitle) }))
+        .filter((x) => x.title);
+      res.json({ success: true, data: list });
+    } catch {
+      res.status(500).json({ success: false, errors: [{ field: 'clients', message: '解析窗口列表失败' }] });
+    }
+  });
+});
+
 // POST /api/desktop-agent/dispatch/:id — 发送即自动投递：认领草稿 → 后台投递到目标客户端 → 回写
 // body: { project_id, client, content }；异步 spawn dispatch.mjs，立即返回
 router.post('/dispatch/:id', (req, res) => {

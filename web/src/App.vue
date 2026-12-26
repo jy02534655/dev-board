@@ -41,7 +41,7 @@
             clearable
             @change="onTargetClientChange"
           >
-            <el-option v-for="c in targetClientOptions" :key="c" :label="c" :value="c" />
+            <el-option v-for="c in clientOptions" :key="c" :label="c" :value="c" />
           </el-select>
           <el-button size="small" :icon="Key" text :title="$t('common.tokenTitle')" @click="configToken">{{ $t('common.token') }}</el-button>
         </div>
@@ -107,7 +107,7 @@ import { setLocale } from '@/i18n';
 import { useProjectStore } from '@/composition/projectStore';
 import { getAuthToken, setAuthToken } from '@/utils/request';
 import AiChatFab from '@/components/AiChatFab.vue';
-import { targetClient, loadTargetClient, saveTargetClient } from '@/composition/desktopAgent';
+import { targetClient, clientOptions, loadTargetClient, loadClientOptions, saveTargetClient } from '@/composition/desktopAgent';
 
 const route = useRoute();
 const { locale } = useI18n({ useScope: 'global' });
@@ -131,12 +131,11 @@ const themeOptions = [
 const theme = ref('light');
 
 // 桌面驱动：目标 AI 客户端窗口标题（顶部导航下拉切换，发送即自动投递到该客户端）
-const targetClientOptions = ref([]);
 const onTargetClientChange = async (val) => {
   const title = String(val || '').trim();
   await saveTargetClient(title);
-  if (title && !targetClientOptions.value.includes(title)) {
-    targetClientOptions.value = [title, ...targetClientOptions.value];
+  if (title && !clientOptions.value.includes(title)) {
+    clientOptions.value = [title, ...clientOptions.value];
   }
 };
 
@@ -234,9 +233,7 @@ onMounted(async () => {
   applyTheme(saved);
   await loadProjects();
   await loadTargetClient();
-  if (targetClient.value && !targetClientOptions.value.includes(targetClient.value)) {
-    targetClientOptions.value = [targetClient.value, ...targetClientOptions.value];
-  }
+  await loadClientOptions();
   // 首次使用令牌模式时，用令牌换取 HttpOnly Cookie（供图片/EventSource/日志新窗口复用）
   if (getAuthToken()) { try { await fetch('/api/projects', { headers: { Authorization: `Bearer ${getAuthToken()}` } }); } catch { /* ignore */ } }
 });

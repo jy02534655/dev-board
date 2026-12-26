@@ -75,6 +75,9 @@ if %errorlevel%==0 (
 ) else (
   echo   - 后台启动桌面驱动（Windows-MCP streamable-http，127.0.0.1:8000）...
   start /b "desktop-agent-mcp" cmd /c "uvx windows-mcp serve --transport streamable-http --port 8000"
+  rem 启动后汇报当前打开的 AI 客户端（进程名 + 窗口名），便于配置目标客户端
+  echo   - 当前打开的 AI 客户端窗口：
+  powershell -NoProfile -Command "Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, MainWindowTitle | Format-Table -AutoSize" 2>nul
 )
 
 echo.

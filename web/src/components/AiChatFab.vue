@@ -28,7 +28,7 @@
           clearable
           @change="onTargetClientChange"
         >
-          <el-option v-for="c in targetClientOptions" :key="c" :label="c" :value="c" />
+          <el-option v-for="c in clientOptions" :key="c" :label="c" :value="c" />
         </el-select>
       </div>
 
@@ -88,7 +88,7 @@ import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import { aiChatContext, aiChatOpen } from '@/composition/aiChat';
 import { getInbox, createInbox } from '@/api/inbox';
 import { dispatchInbox } from '@/api/desktopAgent';
-import { targetClient, saveTargetClient } from '@/composition/desktopAgent';
+import { targetClient, clientOptions, saveTargetClient, loadClientOptions } from '@/composition/desktopAgent';
 import { useProjectStore } from '@/composition/projectStore';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -101,13 +101,11 @@ const input = ref('');
 const streaming = ref(false);
 const boxRef = ref(null);
 const inbox = ref([]);
-// 目标客户端临时切换：对话框内下拉，选项 = 当前已配置 + 本对话框用过的
-const targetClientOptions = ref([]);
 const onTargetClientChange = async (val) => {
   const title = String(val || '').trim();
   await saveTargetClient(title);
-  if (title && !targetClientOptions.value.includes(title)) {
-    targetClientOptions.value = [title, ...targetClientOptions.value];
+  if (title && !clientOptions.value.includes(title)) {
+    clientOptions.value = [title, ...clientOptions.value];
   }
 };
 
@@ -115,9 +113,7 @@ const ctx = aiChatContext;
 
 const open = () => {
   visible.value = true;
-  if (targetClient.value && !targetClientOptions.value.includes(targetClient.value)) {
-    targetClientOptions.value = [targetClient.value, ...targetClientOptions.value];
-  }
+  loadClientOptions();
   loadInbox();
 };
 const onClose = () => { /* 保持 messages */ };
