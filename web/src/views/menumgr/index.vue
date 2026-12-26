@@ -50,7 +50,7 @@
 
 <script setup>
 import { ref, onMounted, markRaw } from 'vue';
-import { Rank, Folder, Tickets, Collection, Warning, Reading, PriceTag, Cpu, VideoPlay, Share, Key, Setting, Menu } from '@element-plus/icons-vue';
+import { Rank, Folder, Tickets, Collection, Warning, Reading, PriceTag, Cpu, VideoPlay, Share, Key, Setting, Menu, Files } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 
@@ -58,7 +58,7 @@ const { t } = useI18n();
 
 const DEFAULT_NAV_ORDER = [
   'projects', 'requirements', 'plans', 'bugs', 'library',
-  'categories', 'scripts', 'test-runs', 'sync', 'constraints',
+  'categories', 'test-groups', 'scripts', 'test-runs', 'sync', 'constraints',
   'ai-config', 'menu-manage',
 ];
 
@@ -69,6 +69,7 @@ const ALL_NAV_ITEMS = {
   bugs:        { route: 'bugs',        icon: markRaw(Warning),    i18nKey: 'nav.bugs' },
   library:     { route: 'library',     icon: markRaw(Reading),    i18nKey: 'nav.library' },
   categories:  { route: 'categories',  icon: markRaw(PriceTag),   i18nKey: 'nav.categories' },
+  'test-groups': { route: 'test-groups', icon: markRaw(Files), i18nKey: 'nav.testGroups' },
   scripts:     { route: 'scripts',     icon: markRaw(Cpu),        i18nKey: 'nav.scripts' },
   'test-runs': { route: 'test-runs',  icon: markRaw(VideoPlay),  i18nKey: 'nav.testRuns' },
   sync:        { route: 'sync',        icon: markRaw(Share),      i18nKey: 'nav.cloudSync' },
