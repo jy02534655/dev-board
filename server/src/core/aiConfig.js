@@ -1,5 +1,6 @@
 // core/aiConfig.js — AI 多模型配置存储（默认 server/config/ai-config.json）
-// 结构：{ active: '<id>', models: [{ id, name, base_url, api_key, model }] }
+// 结构：{ active: '<id>', models: [{ id, name, base_url, api_key, model, provider }] }
+// provider: 'openai'（默认，chat/completions + Bearer）| 'anthropic'（/v1/messages + x-api-key）
 // 未配置或未填完整时回退到环境变量（DEVBOARD_AI_BASE_URL / DEVBOARD_AI_API_KEY / DEVBOARD_AI_MODEL）。
 // DEVBOARD_CONFIG_DIR 可重定向配置目录：回归/长测用隔离目录，避免写入真实配置与 API Key。
 import fs from 'node:fs';
@@ -10,7 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CONFIG_DIR = process.env.DEVBOARD_CONFIG_DIR || path.join(__dirname, '..', '..', 'config');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'ai-config.json');
 
-const DEFAULT = { active: 'default', models: [{ id: 'default', name: '默认模型', base_url: '', api_key: '', model: '' }] };
+const DEFAULT = { active: 'default', models: [{ id: 'default', name: '默认模型', base_url: '', api_key: '', model: '', provider: 'openai' }] };
 
 function ensureFile() {
   try {
@@ -63,6 +64,7 @@ export function upsertModel(model) {
     base_url: String(model.base_url || '').trim().replace(/\/+$/, ''),
     api_key: String(model.api_key || '').trim(),
     model: String(model.model || '').trim(),
+    provider: model.provider === 'anthropic' ? 'anthropic' : 'openai',
   };
   if (idx >= 0) cfg.models[idx] = clean; else cfg.models.push(clean);
   if (!cfg.active) cfg.active = id;

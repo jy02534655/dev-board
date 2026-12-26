@@ -42,3 +42,8 @@ export function getAiPlanDraft(payload) {
 export function getAiUpdateDraft(payload) {
   return ajaxPostBack('/ai/update-draft', payload);
 }
+
+/** 统一 AI 入口：自由对话 { messages, project_id, history } → { reply } */
+export function chatWithAi(payload) {
+  return ajaxPostBack('/ai/chat', payload);
+}

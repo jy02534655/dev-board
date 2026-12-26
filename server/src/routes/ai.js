@@ -1,6 +1,6 @@
 // routes/ai.js — AI 辅助录入 + AI 意见 + 多模型配置
 import { Router } from 'express';
-import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, generateUpdateDraft, aiConfigured } from '../core/ai.js';
+import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, generateUpdateDraft, aiConfigured, askChat } from '../core/ai.js';
 import * as cfg from '../core/aiConfig.js';
 import * as m from '../core/managers.js';
 
@@ -38,6 +38,7 @@ router.post('/config', (req, res) => {
       base_url: String(mm.base_url || '').trim().replace(/\/+$/, ''),
       api_key: mm.api_key === '***' || mm.api_key === undefined ? (existing?.api_key || '') : String(mm.api_key || '').trim(),
       model: String(mm.model || '').trim(),
+      provider: mm.provider === 'anthropic' ? 'anthropic' : 'openai',
     };
   });
   const next = cfg.saveConfig({ active: body.active, models });
@@ -129,6 +130,25 @@ router.post('/update-draft', async (req, res) => {
     const r = await generateUpdateDraft({ entity, record, instruction: String(instruction || ''), history });
     if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
     res.json({ success: true, data: r.data, reasoning: r.reasoning || null });
+  } catch (e) {
+    res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
+  }
+});
+
+// POST /api/ai/chat — 统一 AI 入口：自由对话（支持 history + project_id 上下文注入）
+router.post('/chat', async (req, res) => {
+  const { messages, project_id, history } = req.body || {};
+  if (!Array.isArray(messages) || !messages.length) {
+    return res.status(400).json({ success: false, errors: [{ field: 'messages', message: 'messages 必须是非空数组' }] });
+  }
+  const text = messages[messages.length - 1]?.content || '';
+  if (!String(text).trim()) {
+    return res.status(400).json({ success: false, errors: [{ field: 'messages', message: '最后一条消息不能为空' }] });
+  }
+  try {
+    const r = await askChat({ projectId: project_id, text, history: Array.isArray(history) ? history : [] });
+    if (!r.ok) return res.status(502).json({ success: false, errors: [{ field: 'ai', message: r.message }] });
+    res.json({ success: true, data: { reply: r.data?.reply || '', reasoning: r.reasoning || null } });
   } catch (e) {
     res.status(500).json({ success: false, errors: [{ field: 'ai', message: e?.message || 'AI 调用失败' }] });
   }
