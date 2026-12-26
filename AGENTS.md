@@ -113,7 +113,7 @@ cd server && npm test              # 自动起临时端口 5199 + 临时数据�
 <!-- dev-board:constraints:start -->
 ## 通用硬约束（dev-board 自动写入，请勿手改本块）
 
-> 版本：c4301b7f5dfd ｜ 来源：dev-board `docs/项目硬约束.md`。
+> 版本：eee4755f6a7f ｜ 来源：dev-board `docs/项目硬约束.md`。
 > 本块由 dev-board 维护；修改规则请改 dev-board 源文件后执行约束同步，不要直接编辑块内内容。
 
 ## 一、门禁互斥：先查是否已有门禁在跑，有就等待或跳过
