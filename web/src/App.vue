@@ -87,9 +87,6 @@
           <el-icon v-if="!refreshing"><Refresh /></el-icon>
         </el-button>
       </el-tooltip>
-
-      <!-- 统一 AI 入口：左侧浮动按钮 + 流式对话框 -->
-      <AiChatFab />
     </div>
   </el-config-provider>
 </template>
@@ -99,15 +96,13 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Setting, Key, Refresh, Share, PriceTag, Menu as MenuIcon } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Key, Refresh, Share, PriceTag, Menu as MenuIcon } from '@element-plus/icons-vue';
 import { useActiveRefresher } from '@/composition/table/pageRefresh';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
 import { useProjectStore } from '@/composition/projectStore';
 import { getAuthToken, setAuthToken } from '@/utils/request';
-import AiChatFab from '@/components/AiChatFab.vue';
-import { targetClient, clientOptions, loadTargetClient, loadClientOptions, saveTargetClient } from '@/composition/desktopAgent';
 
 const route = useRoute();
 const { locale } = useI18n({ useScope: 'global' });
@@ -176,7 +171,7 @@ const applyTheme = (val) => {
 const DEFAULT_NAV_ORDER = [
   'projects', 'requirements', 'plans', 'bugs', 'library',
   'categories', 'scripts', 'test-runs', 'sync', 'constraints',
-  'ai-config', 'menu-manage',
+  'menu-manage',
 ];
 
 const ALL_NAV_ITEMS = {
@@ -190,7 +185,6 @@ const ALL_NAV_ITEMS = {
   'test-runs': { route: 'test-runs',  icon: VideoPlay,  i18nKey: 'nav.testRuns' },
   sync:        { route: 'sync',        icon: Share,      i18nKey: 'nav.cloudSync' },
   constraints: { route: 'constraints', icon: Key,        i18nKey: 'nav.constraints' },
-  'ai-config': { route: 'ai-config',   icon: Setting,    i18nKey: 'nav.aiConfig' },
   'menu-manage':{ route: 'menu-manage',icon: MenuIcon,   i18nKey: 'nav.menuManage' },
 };
 

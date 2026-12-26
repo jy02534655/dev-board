@@ -817,35 +817,6 @@ server.tool(
   async (args) => libWriteResult(await lw.syncLibrary({ projectId: args.project_id })),
 );
 
-// ─── 收件箱（插件化架构 B：agent 主动拉取对话产生的待处理消息） ───
-server.tool(
-  'poll_inbox',
-  '拉取收件箱里的待处理消息（对话产生、等待 agent 处理的需求/计划/Bug 草稿）。返回 pending 消息列表。',
-  { project_id: projectIdSchema },
-  async (args) => {
-    const r = m.listInbox({ project_id: args.project_id, status: 'pending' });
-    return r.errors ? fail('拉取收件箱失败', r.errors) : ok(r.data);
-  },
-);
-server.tool(
-  'claim_inbox',
-  '认领一条收件箱消息（agent 开始处理，防止重复认领）。返回认领状态。',
-  { id: idSchema, claimed_by: z.string().optional().describe('认领者标识') },
-  async (args) => {
-    const r = m.claimInbox(args.id, args.claimed_by || 'agent');
-    return r.errors ? fail('认领失败', r.errors) : ok(r.data);
-  },
-);
-server.tool(
-  'reply_inbox',
-  '回写收件箱消息的处理结果（处理完成后调用，消息状态置为 done）。',
-  { id: idSchema, result: z.string().describe('处理结果（Markdown/JSON）') },
-  async (args) => {
-    const r = m.replyInbox(args.id, args.result);
-    return r.errors ? fail('回写失败', r.errors) : ok(r.data);
-  },
-);
-
 // ─── 资源：录入模板（MCP resource，AI 可直接读取） ───
 for (const entity of ['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement']) {
   server.resource(

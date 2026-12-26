@@ -21,7 +21,6 @@ import {
 } from './closure.js';
 import { initProjectConstraints } from './constraints.js';
 import { recordChangeLog } from './libraryWrite.js';
-import { broadcast } from './wsHub.js';
 
 // ─── 通用辅助 ───
 function genId(prefix) {
@@ -3107,56 +3106,4 @@ export function decideApproval(id, approved, projectId) {
   pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?',
     [approved ? 'approved' : 'rejected', now(), id]);
   return { data: { approved, status: approved ? 'approved' : 'rejected', result: result.data } };
-}
-
-// ─── 收件箱（插件化架构 B：对话产生的待处理消息，agent 通过 MCP 主动拉取） ───
-export function createInboxMessage({ project_id, entity, entity_id = '', title = '', content = '' }) {
-  const entry = getProjectDb(project_id);
-  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
-  if (!entity) return { errors: [{ field: 'entity', message: 'entity 必填' }] };
-  const id = genId('inbox');
-  pRun(entry, 'INSERT INTO inbox (id, project_id, entity, entity_id, title, content, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    [id, project_id, entity, String(entity_id || ''), String(title || ''), String(content || ''), 'pending', now()]);
-  broadcast({ type: 'inbox:new', project_id, id, status: 'pending' });
-  return { data: { id, status: 'pending' } };
-}
-
-export function listInbox({ project_id, status = 'pending' } = {}) {
-  const entry = project_id ? getProjectDb(project_id) : null;
-  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
-  const rows = status
-    ? pAll(entry, 'SELECT * FROM inbox WHERE project_id = ? AND status = ? ORDER BY created_at DESC LIMIT 100', [project_id, status])
-    : pAll(entry, 'SELECT * FROM inbox WHERE project_id = ? ORDER BY created_at DESC LIMIT 100', [project_id]);
-  return { data: rows };
-}
-
-export function claimInbox(id, claimed_by = '') {
-  const entry = getProjectDbByInboxId(id);
-  if (!entry) return { errors: [{ field: 'id', message: '消息不存在' }] };
-  const row = pGet(entry, 'SELECT * FROM inbox WHERE id = ?', [id]);
-  if (!row) return { errors: [{ field: 'id', message: '消息不存在' }] };
-  if (row.status !== 'pending') return { errors: [{ field: 'id', message: `消息已被 ${row.claimed_by || '他人'} 认领` }] };
-  pRun(entry, 'UPDATE inbox SET status = ?, claimed_by = ?, claimed_at = ? WHERE id = ?', ['claimed', claimed_by, now(), id]);
-  broadcast({ type: 'inbox:updated', project_id: row.project_id, id, status: 'claimed' });
-  return { data: { id, status: 'claimed' } };
-}
-
-export function replyInbox(id, result = '') {
-  const entry = getProjectDbByInboxId(id);
-  if (!entry) return { errors: [{ field: 'id', message: '消息不存在' }] };
-  const row = pGet(entry, 'SELECT * FROM inbox WHERE id = ?', [id]);
-  if (!row) return { errors: [{ field: 'id', message: '消息不存在' }] };
-  if (row.status !== 'claimed') return { errors: [{ field: 'id', message: '消息未认领，无法回写' }] };
-  pRun(entry, 'UPDATE inbox SET status = ?, result = ?, updated_at = ? WHERE id = ?', ['done', String(result || ''), now(), id]);
-  broadcast({ type: 'inbox:updated', project_id: row.project_id, id, status: 'done', result: String(result || '') });
-  return { data: { id, status: 'done', result: String(result || '') } };
-}
-
-// 通过 inbox id 反查项目库
-function getProjectDbByInboxId(id) {
-  for (const e of listProjectDbs()) {
-    const row = pGet(e, 'SELECT project_id FROM inbox WHERE id = ?', [id]);
-    if (row) return getProjectDb(row.project_id);
-  }
-  return null;
 }

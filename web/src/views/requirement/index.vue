@@ -71,6 +71,8 @@
         <span class="batch-bar__text">{{ $t('requirement.selected', { n: selected.length }) }}</span>
         <el-button size="small" type="primary" plain :loading="batchBusy" @click="batchArchive(true)">{{ $t('requirement.archive') }}</el-button>
         <el-button size="small" plain :loading="batchBusy" @click="batchArchive(false)">{{ $t('requirement.unarchive') }}</el-button>
+        <el-button size="small" type="success" plain :loading="promptBusy" @click="generatePrompt('mergePlan')">{{ $t('requirement.promptMergePlan') }}</el-button>
+        <el-button size="small" type="success" plain :loading="promptBusy" @click="generatePrompt('archiveMeta')">{{ $t('requirement.promptArchiveMeta') }}</el-button>
         <el-button size="small" link @click="clearSelection">{{ $t('requirement.clearSelection') }}</el-button>
       </div>
 
@@ -249,6 +251,7 @@ const syncQuery = () => {
 const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
 const selected = ref([]);
 const batchBusy = ref(false);
+const promptBusy = ref(false);
 const cleaning = ref(false);
 
 const dataStore = compositionTableData({
@@ -301,6 +304,22 @@ const toggleSelect = (key) => {
   selected.value = selected.value.includes(key)
     ? selected.value.filter((k) => k !== key)
     : [...selected.value, key];
+};
+
+// 复制能力增强：勾选多条需求 → 一键生成标准 Prompt 并复制
+const generatePrompt = async (type) => {
+  if (!selected.value.length) return;
+  promptBusy.value = true;
+  const items = dataStore.data.filter((r) => selected.value.includes(r.key));
+  let text = '';
+  if (type === 'mergePlan') {
+    text = `请为以下 ${items.length} 条需求合并建立一个开发计划：\n${items.map((r) => `- [${r.id}] ${r.title}${r.category ? '（' + r.category + '）' : ''}`).join('\n')}`;
+  } else if (type === 'archiveMeta') {
+    text = `请将以下 ${items.length} 条元需求/决策/异常归档处理：\n${items.map((r) => `- [${r.id}] ${r.title}`).join('\n')}`;
+  }
+  try { await navigator.clipboard.writeText(text); ElMessage.success(t('requirement.promptCopied')); }
+  catch { ElMessage.error(t('requirement.promptCopyFailed')); }
+  finally { promptBusy.value = false; }
 };
 const clearSelection = () => { selected.value = []; };
 const batchArchive = async (archived) => {
@@ -497,7 +516,8 @@ registerPageRefresher(search);
 
 <style scoped>
 .req-subtitle { font-size: 12px; color: var(--text-secondary); margin: -2px 0 10px; }
-.closure-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.closure-strip { display: flex; flex-wrap: nowrap; gap: 8px; margin-bottom: 10px; overflow-x: auto; padding-bottom: 2px; }
+.closure-strip::-webkit-scrollbar { height: 4px; }
 .closure-cell {
   min-width: 96px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg-card, #fff); cursor: pointer; display: flex; flex-direction: column; gap: 2px;

@@ -1,6 +1,10 @@
 {
   "bug": {
     "title": "Bug 管理",
+    "selected": "已选 {n} 条",
+    "promptSummarize": "生成汇总 Prompt",
+    "promptCopied": "Prompt 已复制到剪贴板",
+    "promptCopyFailed": "复制失败，请手动选择",
     "titleLabel": "标题",
     "allProjects": "全部项目",
     "severityLabel": "严重度",

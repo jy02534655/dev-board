@@ -11,8 +11,6 @@ const routes = [
   { path: '/library', name: 'library', component: () => import('@/views/library/index.vue'), meta: { title: '资料' } },
   { path: '/categories', name: 'categories', component: () => import('@/views/category/index.vue'), meta: { title: '分类管理' } },
   { path: '/constraints', name: 'constraints', component: () => import('@/views/constraints/index.vue'), meta: { title: '约束管理' } },
-  { path: '/ai-config', name: 'ai-config', component: () => import('@/views/ai/index.vue'), meta: { title: 'AI 设置' } },
-  { path: '/sync', name: 'sync', component: () => import('@/views/sync/index.vue'), meta: { title: '云端同步' } },
   { path: '/menu-manage', name: 'menu-manage', component: () => import('@/views/menumgr/index.vue'), meta: { title: '菜单管理' } },
 ];
 

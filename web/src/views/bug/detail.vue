@@ -9,7 +9,6 @@
           @click="onArchive"
         >{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
-        <el-button v-if="bug" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>
@@ -213,32 +212,6 @@
     />
 
     <!-- AI 生成计划草稿：确认后建计划并关联本 Bug -->
-    <el-dialog v-model="planDraftVisible" :title="$t('ai.planDraftTitle')" width="680px" @close="resetPlanDraft">
-      <div class="ai-hint">{{ $t('ai.planDraftHint') }}</div>
-      <el-form label-width="90px" :model="planDraft">
-        <el-form-item :label="$t('ai.fields.title')">
-          <el-input v-model="planDraft.title" />
-        </el-form-item>
-        <el-form-item :label="$t('ai.fields.category')">
-          <el-input v-model="planDraft.category" />
-        </el-form-item>
-        <el-form-item :label="$t('ai.fields.priority')">
-          <el-select v-model="planDraft.priority" clearable>
-            <el-option v-for="p in ['P0', 'P1', 'P2', 'P3']" :key="p" :label="p" :value="p" />
-          </el-select>
-        </el-form-item>
-        <el-form-item :label="$t('ai.fields.summary')">
-          <el-input v-model="planDraft.summary" type="textarea" :rows="3" />
-        </el-form-item>
-        <el-form-item :label="$t('ai.fields.acceptance')">
-          <el-input v-model="planDraft.acceptance" type="textarea" :rows="3" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="planDraftVisible = false">{{ $t('common.cancel') }}</el-button>
-        <el-button type="primary" :loading="planSaving" @click="confirmPlanDraft">{{ $t('ai.confirmCreate') }}</el-button>
-      </template>
-    </el-dialog>
 </template>
 
 <script setup>
@@ -249,84 +222,16 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
 import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
 import { verifyBug, removeBug, setBugArchived, editBug, getBug, addBug } from '@/api/bug';
-import { addPlan } from '@/api/plan';
-import { getAiPlanDraft } from '@/api/ai';
-import { compositionDialogBase } from '@/composition/dialog/Base';
-import FilePreview from '@/components/file/preview.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import CopyId from '@/components/CopyId.vue';
+import { addPlan } from '@/api/plan';import { compositionDialogBase } from '@/composition/dialog/Base';
+import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
 const emit = defineEmits(['updated', 'edit']);
 
-const bug = ref(null);
-const aiChatRef = ref(null);
-
-// 意见保存后刷新详情（ai_opinion 字段会在详情展示）
-const refreshBug = async () => {
-  if (!bug.value) return;
-  try { bug.value = await getBug(bug.value.id, bug.value.project_id); } catch { /* request 层已提示 */ }
-};
-
-// AI 录入新 Bug（与列表页同一创建链路，成功后通知列表刷新）
-const applyAiBug = async (data) => {
-  await addBug({
-    project_id: bug.value?.project_id,
-    title: data.title || '(未命名问题)',
-    type: data.type || '',
-    severity: data.severity || 'normal',
-    description: data.description || '',
-    steps: data.steps || '',
-    expected: data.expected || '',
-    actual: data.actual || '',
-    code_location: data.code_location || '',
-    env: data.env || '',
-    status: 'open',
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  emit('updated');
-};
-
-// AI 生成计划草稿
-const planDraftVisible = ref(false);
-const planSaving = ref(false);
-const planDraft = reactive({ title: '', category: '', priority: '', summary: '', acceptance: '' });
-const openPlanDraft = async () => {
-  if (!bug.value) return;
+const bug = ref(null);// AI 生成计划草稿const planSaving = ref(false);
+const planDraft = reactive({ title: '', category: '', priority: '', summary: '', acceptance: '' });const resetPlanDraft = () => {
   Object.assign(planDraft, { title: '', category: '', priority: '', summary: '', acceptance: '' });
-  planDraftVisible.value = true;
-  try {
-    const data = await getAiPlanDraft({ project_id: bug.value.project_id, bug_id: bug.value.id });
-    Object.assign(planDraft, {
-      title: data?.title || bug.value.title || '',
-      category: data?.category || bug.value.type || '',
-      priority: data?.priority || '',
-      summary: data?.summary || '',
-      acceptance: data?.acceptance || '',
-    });
-  } catch { /* 错误已由 request 层提示 */ }
-};
-const resetPlanDraft = () => {
-  Object.assign(planDraft, { title: '', category: '', priority: '', summary: '', acceptance: '' });
-};
-const confirmPlanDraft = async () => {
-  if (!planDraft.title.trim()) return ElMessage.warning(t('ai.fields.title'));
-  planSaving.value = true;
-  try {
-    const created = await addPlan({
-      project_id: bug.value.project_id,
-      title: planDraft.title,
-      category: planDraft.category,
-      priority: planDraft.priority,
-      status: 'planning',
-      config: { summary: planDraft.summary, acceptance: planDraft.acceptance },
-    });
-    // 关联本 Bug 到新计划
-    if (created?.id) await editBug({ id: bug.value.id, project_id: bug.value.project_id, plan_id: created.id });
-    ElMessage.success(t('ai.planCreated'));
-    planDraftVisible.value = false;
-  } catch { /* 错误已由 request 层提示 */ } finally { planSaving.value = false; }
 };
 const attachments = ref([]);
 const attLoading = ref(false);

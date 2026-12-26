@@ -1,6 +1,5 @@
 // index.js — Express 入口：挂载路由 + 统一 JSON 错误处理（默认仅本机访问）
 import express from 'express';
-import http from 'node:http';
 import crypto from 'node:crypto';
 import projectRoutes from './routes/project.js';
 import planRoutes from './routes/plan.js';
@@ -11,7 +10,6 @@ import testRunRoutes from './routes/testrun.js';
 import attachmentRoutes from './routes/attachment.js';
 import fileRoutes from './routes/files.js';
 import templateRoutes from './routes/template.js';
-import aiRoutes from './routes/ai.js';
 import approvalRoutes from './routes/approval.js';
 import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } from './routes/library.js';
 import backupRoutes from './routes/backup.js';
@@ -19,9 +17,6 @@ import syncRoutes from './routes/sync.js';
 import categoryRoutes from './routes/category.js';
 import eventsRoutes from './routes/events.js';
 import summaryRoutes from './routes/summary.js';
-import inboxRoutes from './routes/inbox.js';
-import desktopAgentRoutes from './routes/desktopAgent.js';
-import { initWs } from './core/wsHub.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -98,23 +93,15 @@ app.use('/api/test-runs', testRunRoutes);
 app.use('/api/attachments', attachmentRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/templates', templateRoutes);
-app.use('/api/ai', aiRoutes);
+app.use('/api/events', eventsRoutes);
+app.use('/api/summary', summaryRoutes);
 app.use('/api/approvals', approvalRoutes);
 app.use('/api/docs', docsRouter);
 app.use('/api/acceptance', acceptanceRouter);
 app.use('/api/requirements', requirementsRouter);
 app.use('/api/library', librarySyncRouter);
-// 备份/恢复：/api/backup、/api/backups、/api/backups/restore、/api/export、/api/import
 app.use('/api', backupRoutes);
-// 云端同步：/api/sync/providers、/api/sync/state、/api/sync/config、POST /api/sync
 app.use('/api/sync', syncRoutes);
-// 分类管理：/api/categories（列出 / 重命名 / 删除）
-app.use('/api/categories', categoryRoutes);
-// 插件化架构：事件出口（SSE）+ 摘要接口（规则汇总 + 未读/已处理状态）
-app.use('/api/events', eventsRoutes);
-app.use('/api/summary', summaryRoutes);
-app.use('/api/inbox', inboxRoutes);
-app.use('/api/desktop-agent', desktopAgentRoutes);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {
@@ -150,10 +137,8 @@ startAutoBackup({
 // 定时同步：每分钟检查已配置且间隔到期的项目（DEVBOARD_SYNC_TICK_MS=0 关闭）
 startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
 
-const httpServer = http.createServer(app);
-initWs(httpServer);
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
-httpServer.listen(PORT, HOST, () => {
-  const actualPort = httpServer.address()?.port || PORT;
+app.listen(PORT, HOST, () => {
+  const actualPort = app.server ? app.server.address()?.port || PORT : PORT;
   console.log(`dev-board server listening on http://${HOST}:${actualPort}`);
 });

@@ -1,6 +1,10 @@
 {
   "bug": {
     "title": "Bug Tracking",
+    "selected": "Selected {n}",
+    "promptSummarize": "Generate Summarize Prompt",
+    "promptCopied": "Prompt copied to clipboard",
+    "promptCopyFailed": "Copy failed, please copy manually",
     "titleLabel": "Title",
     "allProjects": "All Projects",
     "severityLabel": "Severity",
