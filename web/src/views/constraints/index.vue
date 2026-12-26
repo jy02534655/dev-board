@@ -203,6 +203,11 @@
     <!-- 权威约束原文弹窗 -->
     <el-dialog v-model="sourceDialog.visible" :title="sourceDialog.title" width="760px" top="6vh" destroy-on-close>
       <div class="cons-md" v-html="sourceDialog.html"></div>
+      <template #footer>
+        <div class="detail-actions">
+          <el-button @click="sourceDialog.visible = false">{{ $t('common.close') }}</el-button>
+        </div>
+      </template>
     </el-dialog>
   </div>
 </template>

@@ -40,6 +40,11 @@
       />
     </div>
     <div v-else class="log-empty">{{ $t('sync.logEmpty') }}</div>
+    <template #footer>
+      <div class="detail-actions">
+        <el-button @click="isShow = false">{{ $t('common.close') }}</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 

@@ -12,6 +12,11 @@
         {{ $t('sync.conflictFound', { n: conflictCount }) }}
       </div>
     </div>
+    <template #footer>
+      <div class="detail-actions">
+        <el-button :disabled="running" @click="isShow = false">{{ $t('common.close') }}</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 

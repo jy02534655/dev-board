@@ -34,6 +34,11 @@
       <!-- 对比结果 -->
       <el-dialog v-model="compareVisible" :title="$t('testrun.compareResult')" width="720px" append-to-body>
         <pre class="exec-diff">{{ compareText }}</pre>
+        <template #footer>
+          <div class="detail-actions">
+            <el-button @click="compareVisible = false">{{ $t('common.close') }}</el-button>
+          </div>
+        </template>
       </el-dialog>
     </div>
   </el-drawer>

@@ -72,6 +72,12 @@
       </el-form-item>
     </el-form>
 
+    <template #footer>
+      <div class="detail-actions">
+        <el-button @click="isShow = false">{{ $t('common.close') }}</el-button>
+      </div>
+    </template>
+
     <div v-if="lastResult" class="sync-result">
       <el-tag size="small" :type="lastResult.restored ? 'warning' : 'success'">{{ lastResult.restored ? $t('sync.resultRestored') : $t('sync.resultOk') }}</el-tag>
       <span>{{ lastResult.restored

@@ -33,13 +33,14 @@
       </div>
     </div>
 
-    <!-- 组详情：组内用例 -->
-    <el-dialog v-model="detailVisible" :title="detailGroup?.name || $t('testGroup.casesTitle')" width="760px" @close="detailCases = []">
+    <!-- 组详情：组内用例（固定标题 + 底部操作栏，中间滚动） -->
+    <el-dialog v-model="detailVisible" class="detail-dialog" :fullscreen="true" :show-close="false" :title="detailGroup?.name || $t('testGroup.casesTitle')" @close="detailCases = []">
       <div class="tg-cases">
         <div class="tg-cases__head">
           <span>{{ $t('testGroup.casesTitle') }}</span>
           <el-button size="small" type="primary" @click="openCaseDialog()">{{ $t('testGroup.addCase') }}</el-button>
         </div>
+        <div class="detail-scroll">
         <el-table :data="detailCases" size="small" empty-text=" ">
           <el-table-column prop="title" :label="$t('testGroup.caseTitle')" min-width="160" />
           <el-table-column prop="module" :label="$t('testGroup.caseModule')" width="120" />
@@ -51,7 +52,13 @@
             </template>
           </el-table-column>
         </el-table>
+        </div>
       </div>
+      <template #footer>
+        <div class="detail-actions">
+          <el-button @click="detailVisible = false">{{ $t('common.close') }}</el-button>
+        </div>
+      </template>
     </el-dialog>
 
     <!-- 用例组 新增/编辑 -->
@@ -242,4 +249,6 @@ watch(currentProjectId, load, { immediate: true });
 .tg-card__actions { display: flex; align-items: center; justify-content: flex-end; gap: 0; }
 .tg-card__actions :deep(.el-button) { padding: 0; }
 .tg-cases__head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 13px; color: var(--text-secondary); }
+.detail-actions { display: flex; gap: 8px; justify-content: center; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 </style>

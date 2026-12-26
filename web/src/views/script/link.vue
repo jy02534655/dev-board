@@ -42,6 +42,11 @@
         </template>
       </el-table-column>
     </el-table>
+    <template #footer>
+      <div class="detail-actions">
+        <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 
