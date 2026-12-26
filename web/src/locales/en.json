@@ -219,6 +219,9 @@
     },
     "inboxItem": "Draft: {title}",
     "sent": "Sent, waiting for agent",
+    "dispatchSent": "Dispatched to AI client: {client}",
+    "dispatchFailed": "Dispatch failed: {msg}",
+    "noTargetClient": "Select a target AI client in the top nav first",
     "noProject": "Select a project first at the top",
     "key": {
       "title": "Key Management",
@@ -263,6 +266,9 @@
     "saveOpinion": "Save as AI opinion",
     "opinionSavedTag": "Saved",
     "opinionEmpty": "Opinion was empty, please retry."
+  },
+  "desktopAgent": {
+    "targetPlaceholder": "Target AI client"
   },
   "file": {
     "syntaxOk": "Syntax OK"

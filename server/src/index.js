@@ -20,6 +20,7 @@ import categoryRoutes from './routes/category.js';
 import eventsRoutes from './routes/events.js';
 import summaryRoutes from './routes/summary.js';
 import inboxRoutes from './routes/inbox.js';
+import desktopAgentRoutes from './routes/desktopAgent.js';
 import { initWs } from './core/wsHub.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
@@ -113,6 +114,7 @@ app.use('/api/categories', categoryRoutes);
 app.use('/api/events', eventsRoutes);
 app.use('/api/summary', summaryRoutes);
 app.use('/api/inbox', inboxRoutes);
+app.use('/api/desktop-agent', desktopAgentRoutes);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {

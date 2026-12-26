@@ -219,6 +219,9 @@
     },
     "inboxItem": "草稿：{title}",
     "sent": "已发送，等待 agent 处理",
+    "dispatchSent": "已投递到 AI 客户端：{client}",
+    "dispatchFailed": "投递失败：{msg}",
+    "noTargetClient": "请先在顶部导航选择目标 AI 客户端",
     "noProject": "请先在顶部选择项目",
     "key": {
       "title": "密钥管理",
@@ -263,6 +266,9 @@
     "saveOpinion": "保存为 AI 意见",
     "opinionSavedTag": "已保存",
     "opinionEmpty": "意见内容为空，请重试。"
+  },
+  "desktopAgent": {
+    "targetPlaceholder": "目标 AI 客户端"
   },
   "file": {
     "syntaxOk": "语法正确"

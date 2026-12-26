@@ -69,6 +69,8 @@ import { ChatDotRound } from '@element-plus/icons-vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import { aiChatContext, aiChatOpen } from '@/composition/aiChat';
 import { getInbox, createInbox } from '@/api/inbox';
+import { dispatchInbox } from '@/api/desktopAgent';
+import { targetClient } from '@/composition/desktopAgent';
 import { useProjectStore } from '@/composition/projectStore';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -100,7 +102,7 @@ const send = async () => {
   streaming.value = true;
   try {
     // 方案 B：写入收件箱，由当前 agent 通过 MCP 拉取处理回写（不调模型 API）
-    await createInbox({
+    const created = await createInbox({
       project_id: projectId,
       entity: 'chat',
       entity_id: ctx.value.recordId || '',
@@ -108,6 +110,17 @@ const send = async () => {
       content: text,
     });
     await loadInbox();
+    // 发送即自动投递：投递到顶部导航选定的目标 AI 客户端窗口（后台异步，立即返回）
+    if (created?.id && targetClient.value) {
+      try {
+        await dispatchInbox(created.id, { project_id: projectId, client: targetClient.value, content: text });
+        ElMessage.info(t('ai.dispatchSent', { client: targetClient.value }));
+      } catch (e) {
+        ElMessage.warning(t('ai.dispatchFailed', { msg: e?.message || '' }));
+      }
+    } else if (!targetClient.value) {
+      ElMessage.warning(t('ai.noTargetClient'));
+    }
   } catch (e) {
     ElMessage.error(e.message || t('ai.chatFailed'));
     messages.value.pop();
