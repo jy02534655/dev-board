@@ -34,4 +34,31 @@ export const cases = {
     ctx.check(isSuccess(cmp) && data(cmp).base?.id && data(cmp).target?.id, '历史对比返回 base/target', errorText(cmp));
     ctx.check(data(cmp).base.id !== data(cmp).target.id, '对比对象不同轮次', `${data(cmp)?.base?.id} vs ${data(cmp)?.target?.id}`);
   },
+
+  ['LT-RUN-02']: async (ctx) => {
+    const script = await ctx.api.post('/scripts', {
+      project_id: ctx.pid, name: 'LT 脚本-状态流转', type: 'e2e',
+      command: `node -e "console.log('LT_RUN_FLOW_OK')"`, timeout: 30,
+      description: '长测：状态流转用例',
+    });
+    ctx.check(isSuccess(script), '注册状态流转脚本', errorText(script));
+    const sid = data(script).id;
+
+    const runResp = await ctx.api.post(`/test-runs/run/${sid}`);
+    ctx.check(isSuccess(runResp), '触发执行成功', errorText(runResp));
+    const runId = data(runResp).id;
+
+    const running = await ctx.api.get(`/test-runs/${runId}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(running), '执行中可查询', errorText(running));
+
+    const final = await waitRun(ctx.api, ctx.pid, runId);
+    ctx.check(final.status === 'passed', '终态 passed', final.status);
+    ctx.check(final.exit_code === 0, '退出码 0', final.exit_code);
+    ctx.check(Boolean(final.finished_at), 'finished_at 已写入', final.finished_at);
+    ctx.check(Number(final.duration_ms) >= 0, 'duration_ms 已写入', final.duration_ms);
+    ctx.check(String(final.output || '').includes('LT_RUN_FLOW_OK'), 'output 包含标记', String(final.output || '').slice(0, 200));
+
+    const del = await ctx.api.del(`/scripts/${sid}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del), '删除状态流转脚本', errorText(del));
+  },
 };

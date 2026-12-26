@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // tests/longterm/run.mjs — dev-board 长期自动回归入口
-// 1) 隔离临时服务 + 临时项目跑 10 个模块功能用例（云端同步排除），结束删除全部测试数据
+// 1) 隔离临时服务 + 临时项目跑 11 个模块功能用例（云端同步排除），结束删除全部测试数据
 // 2) Playwright 检查各模块交互与布局一致性
 // 3) 每次运行按 git 提交记录自动增补模块 smoke 用例（去重、排除同步）
 import fs from 'node:fs';

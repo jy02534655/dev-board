@@ -24,7 +24,7 @@
           v-for="s in derivedKeys"
           :key="s"
           class="closure-cell"
-          :class="{ active: filters.derived === s }"
+          :class="[{ active: filters.derived === s }, 'closure-cell--' + s]"
           @click="setDerived(s)"
         >
           <span class="closure-cell__count">{{ summaryCounts[s] || 0 }}</span>
@@ -80,7 +80,6 @@
           <el-card
             v-for="r in dataStore.data"
             :key="r.key"
-            shadow="hover"
             class="req-card"
           >
             <div class="req-card__header">
@@ -502,12 +501,29 @@ registerPageRefresher(search);
 .closure-cell {
   min-width: 96px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg-card, #fff); cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  border-left-width: 3px; transition: box-shadow 0.15s, background 0.15s;
 }
 .closure-cell:hover { box-shadow: var(--shadow-md); }
-.closure-cell.active { border-color: var(--el-color-primary); }
+.closure-cell.active { background: color-mix(in srgb, var(--accent) 8%, var(--bg-card)); }
 .closure-cell__count { font-size: 18px; font-weight: 700; color: var(--text-primary); }
 .closure-cell__label { font-size: 12px; color: var(--text-secondary); }
-.closure-cell--gap .closure-cell__count { color: var(--el-color-danger); }
+/* 每个派生状态用不同颜色标识 */
+.closure-cell--unplanned { border-left-color: var(--text-secondary); }
+.closure-cell--unplanned .closure-cell__count { color: var(--text-secondary); }
+.closure-cell--planned { border-left-color: var(--accent); }
+.closure-cell--planned .closure-cell__count { color: var(--accent); }
+.closure-cell--in_progress { border-left-color: var(--warning); }
+.closure-cell--in_progress .closure-cell__count { color: var(--warning); }
+.closure-cell--partial { border-left-color: color-mix(in srgb, var(--warning) 55%, var(--success) 45%); }
+.closure-cell--partial .closure-cell__count { color: color-mix(in srgb, var(--warning) 55%, var(--success) 45%); }
+.closure-cell--pending_test { border-left-color: color-mix(in srgb, var(--accent) 45%, var(--success) 55%); }
+.closure-cell--pending_test .closure-cell__count { color: color-mix(in srgb, var(--accent) 45%, var(--success) 55%); }
+.closure-cell--test_failed { border-left-color: var(--danger); }
+.closure-cell--test_failed .closure-cell__count { color: var(--danger); }
+.closure-cell--implemented { border-left-color: var(--success); }
+.closure-cell--implemented .closure-cell__count { color: var(--success); }
+.closure-cell--archived { border-left-color: color-mix(in srgb, var(--text-secondary) 40%, var(--text-tertiary) 60%); }
+.closure-cell--archived .closure-cell__count { color: color-mix(in srgb, var(--text-secondary) 40%, var(--text-tertiary) 60%); }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 12px; }
 .req-card { transition: box-shadow 0.15s; }
 .req-card:hover { box-shadow: var(--shadow-md); }

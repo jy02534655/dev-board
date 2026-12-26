@@ -87,4 +87,33 @@ export const cases = {
     const detail = await ctx.api.get(`/plans/${ctx.planGate}`, { params: { project_id: ctx.pid } });
     ctx.check(data(detail)?.status === 'done', '完成状态已落库', data(detail)?.status);
   },
+
+  ['LT-PLAN-04']: async (ctx) => {
+    const id = 'LT-PLAN-FLOW-001';
+    const reqId = 'REQ-LT-PLAN-FLOW-001';
+    await ctx.api.post('/requirements', {
+      project_id: ctx.pid, id: reqId, kind: 'requirement', section: '补充需求',
+      title: 'LT 计划流转需求', status: '有效', basis: '长测状态流转', impl_status: '',
+    });
+    const created = await ctx.api.post('/plans', {
+      project_id: ctx.pid, title: 'LT 计划-状态流转', category: '长测流转',
+      priority: 'P2', status: 'planning', requirement_ids: [reqId],
+      config: { summary: '流转测试', acceptance: '验收', test_cases: [{ id: 'TC-FLOW-1', name: '流转用例' }] },
+    });
+    ctx.check(isSuccess(created), '创建初始计划 planning', errorText(created));
+    ctx.check(data(created).status === 'planning', '初始状态 planning', data(created).status);
+
+    const inProg = await ctx.api.put(`/plans/${data(created).id}`, { project_id: ctx.pid, status: 'in_progress' });
+    ctx.check(isSuccess(inProg) && data(inProg).status === 'in_progress', '流转到 in_progress', data(inProg).status);
+
+    const arch = await ctx.api.put(`/plans/${data(created).id}`, { project_id: ctx.pid, status: 'archived' });
+    ctx.check(isSuccess(arch) && data(arch).status === 'archived', '归档 archived', data(arch).status);
+
+    const restored = await ctx.api.put(`/plans/${data(created).id}`, { project_id: ctx.pid, status: 'planning' });
+    ctx.check(isSuccess(restored) && data(restored).status === 'planning', '恢复 planning', data(restored).status);
+
+    const del = await ctx.api.del(`/plans/${data(created).id}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del), '删除流转计划', errorText(del));
+    await ctx.api.del(`/requirements/${reqId}`, { params: { project_id: ctx.pid } });
+  },
 };

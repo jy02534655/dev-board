@@ -60,6 +60,7 @@
 
 /* 分区操作行 */
 .section-actions { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
+.section-actions .el-button { border-radius: var(--radius-sm); height: 32px; }
 .toolbar { display: flex; gap: var(--space-2); align-items: center; }
 
 /* 分区内容容器 */
@@ -67,7 +68,7 @@
 
 /* 卡片网格 */
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--space-3); }
-.card-grid .el-card { background: var(--bg-card); border: none; box-shadow: var(--shadow-sm); }
+.card-grid .el-card { background: var(--bg-card); border: none; border-radius: var(--radius); box-shadow: var(--shadow-sm); }
 .card-grid .el-card .el-card__body { padding: var(--space-4); }
 .card-grid .el-card.card-active { box-shadow: 0 0 0 2px var(--el-color-primary); }
 

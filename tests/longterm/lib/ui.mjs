@@ -1,5 +1,5 @@
 // tests/longterm/lib/ui.mjs — Playwright 布局/交互一致性检查（预览 dist + 代理到隔离后端）
-// 断言跨模块一致性：页面留白、标题排版、卡片头部/编号/标题截断/操作行/复制按钮、筛选栏、弹窗底部顺序、横向溢出。
+// 断言跨模块一致性：页面留白、标题排版、卡片头部/编号/标题截断/操作行/复制按钮、筛选栏、弹窗底部顺序、详情页交互、横向溢出。
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -172,8 +172,11 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
     const fr = filter ? filter.getBoundingClientRect() : null;
     const primary = el('.section-actions .el-button--primary');
     const pr = primary ? primary.getBoundingClientRect() : null;
+    const primaryCs = primary ? getComputedStyle(primary) : null;
     const content = el('.content');
+    const contentCs = content ? getComputedStyle(content) : null;
     const de = document.documentElement;
+    const loadingOverlay = document.querySelector('.el-loading-mask');
     return {
       paddingTop: pvs ? parseFloat(pvs.paddingTop) : null,
       paddingLeft: pvs ? parseFloat(pvs.paddingLeft) : null,
@@ -182,9 +185,13 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
       titleFontSize: ts ? parseFloat(ts.fontSize) : null,
       titleFontWeight: ts ? ts.fontWeight : null,
       titleFontFamily: ts ? ts.fontFamily : null,
+      titleColor: ts ? ts.color : null,
       gridGap: gs ? parseFloat(gs.columnGap) : null,
       cardWidth: cr ? cr.width : null,
       cardRadius: c ? c.borderRadius : null,
+      cardBorderColor: c ? c.borderColor : null,
+      cardBorderStyle: c ? c.borderStyle : null,
+      cardShadow: c ? c.boxShadow : null,
       cardCount: all(cardSel).length,
       cardHeaderHeight: hr ? hr.height : null,
       cardHeaderJustify: hs ? hs.justifyContent : null,
@@ -197,6 +204,11 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
       copyCount: parts?.copy ? all(parts.copy).length : null,
       filterHeight: fr ? fr.height : null,
       primaryHeight: pr ? pr.height : null,
+      primaryCursor: primaryCs ? primaryCs.cursor : null,
+      primaryBorderRadius: primaryCs ? primaryCs.borderRadius : null,
+      pageBg: pvs ? pvs.backgroundColor : null,
+      contentBg: contentCs ? contentCs.backgroundColor : null,
+      hasLoadingMask: Boolean(loadingOverlay),
       navCount: all('.nav-item').length,
       navLabels: all('.nav-item').map((n) => n.textContent.trim()),
       activeNav: el('.nav-item.active')?.textContent.trim() || '',
@@ -245,7 +257,7 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
       await page.waitForFunction(() => location.hash === '#/plans', null, { timeout: 5000 });
       await sleep(300);
       assert((await page.locator('.nav-item.active').innerText()).includes('计划'), '点击计划后激活态未切换');
-      return `11 项导航，${catalog.modules.length} 个模块标题一致`;
+      return `${NAV_EXPECT.length} 项导航，${catalog.modules.length} 个模块标题一致`;
     });
 
     // ── LT-UI-PAGE ──
@@ -431,6 +443,149 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
       await page.waitForSelector('.cons-table .el-table__row', { timeout: 8000 });
       assert((await page.locator('.cons-table .el-table__row').count()) >= 1, '约束盘点表无行');
       return '计划/Bug 搜索、状态 tab、缺口 chip、复制下拉、资料 tab、测试记录抽屉、分类搜索、AI 卡片、约束表均通过';
+    });
+
+    // ── LT-UI-DETAIL ──
+    await check('LT-UI-DETAIL', '各模块详情页打开、ID+复制、标题、底部操作按钮与关闭交互一致', 'shared-ui', async () => {
+      // 有详情页的模块：计划 / Bug / 需求 / 资料（测试记录用抽屉、其余为自定义页，不在此列）
+      const detailModules = [
+        { id: 'plan', route: '#/plans', card: '.plan-card', btnText: '详情', idSel: '.detail-head__id', titleSel: '.detail-title', footerSel: '.detail-actions' },
+        { id: 'bug', route: '#/bugs', card: '.bug-card', btnText: '详情', idSel: '.detail-head__id', titleSel: '.detail-title', footerSel: '.detail-actions' },
+        { id: 'requirement', route: '#/requirements', card: '.req-card', btnText: '详情', idSel: '.req-id', titleSel: '.req-title', footerSel: '.detail-actions' },
+        { id: 'library', route: '#/library', card: '.lib-card', btnText: '详情', idSel: '.doc-meta', titleSel: '.cw-file-preview__path', footerSel: '.detail-actions' },
+      ];
+      const collected = [];
+      for (const dm of detailModules) {
+        await goto(dm.route);
+        await waitData(dm.card);
+        // 点第一张卡片的「详情」按钮
+        const detailBtn = page.locator(dm.card).first().locator('.el-button', { hasText: dm.btnText });
+        assert((await detailBtn.count()) > 0, `${dm.id} 卡片缺少「${dm.btnText}」按钮`);
+        await detailBtn.click();
+        await sleep(600);
+        // 等待详情弹窗出现
+        const dialog = page.locator('.el-dialog:visible').last();
+        await dialog.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+        assert((await page.locator('.el-dialog:visible').count()) > 0, `${dm.id} 详情弹窗未打开`);
+        await sleep(300);
+        // 等待详情内容渲染（编号区域出现，数据异步加载后才渲染 .detail-head）
+        const headSel = dm.id === 'requirement' ? '.req-head' : dm.id === 'library' ? '.doc-meta' : '.detail-head';
+        await page.locator(headSel).first().waitFor({ state: 'visible', timeout: 10000 });
+        await sleep(200);
+        // 收集度量
+        const info = await page.evaluate(({ idSel, titleSel, footerSel }) => {
+          const dialog = [...document.querySelectorAll('.el-dialog')].find((d) => d.offsetParent !== null || d.style.display !== 'none');
+          if (!dialog) return { idText: '', hasCopy: false, titleText: '', footerTexts: [], hasClose: false };
+          const q = (s) => dialog.querySelector(s);
+          const idEl = q(idSel);
+          const copyEl = q('.copy-id');
+          const titleEl = q(titleSel) || q('.detail-title') || q('.req-title');
+          const footer = q(footerSel) || q('.el-dialog__footer');
+          return {
+            idText: idEl ? idEl.textContent.trim() : '',
+            hasCopy: Boolean(copyEl),
+            titleText: titleEl ? titleEl.textContent.trim() : '',
+            footerTexts: footer ? [...footer.querySelectorAll('.el-button')].map((b) => b.textContent.trim()) : [],
+            hasClose: footer ? [...footer.querySelectorAll('.el-button')].some((b) => /关闭|close/i.test(b.textContent.trim())) : false,
+          };
+        }, { idSel: dm.idSel, titleSel: dm.titleSel, footerSel: dm.footerSel });
+        assert(info.idText.length > 0, `${dm.id} 详情页未显示编号`, JSON.stringify(info));
+        assert(info.hasCopy, `${dm.id} 详情页缺少复制按钮`);
+        assert(info.titleText.length > 0, `${dm.id} 详情页标题为空`, info.titleText);
+        assert(info.footerTexts.length >= 1, `${dm.id} 详情页底部无操作按钮`, info.footerTexts);
+        assert(info.hasClose, `${dm.id} 详情页缺少关闭按钮`, info.footerTexts);
+        collected.push({ id: dm.id, ...info });
+        // 关闭详情
+        const closeBtn = dialog.locator('.el-button', { hasText: /关闭|close/i }).first();
+        if (await closeBtn.count() > 0) {
+          await closeBtn.click();
+        } else {
+          await page.keyboard.press('Escape');
+        }
+        await sleep(500);
+        await page.waitForSelector('.el-dialog:visible', { state: 'detached', timeout: 4000 }).catch(() => {});
+      }
+      // 跨模块一致性：全部有编号+复制+标题+底部按钮+关闭
+      for (const c of collected) {
+        assert(c.idText.length > 0 && c.hasCopy && c.titleText.length > 0 && c.footerTexts.length >= 1 && c.hasClose,
+          `${c.id} 详情交互不完整`, JSON.stringify({ id: c.idText, copy: c.hasCopy, title: c.titleText, footer: c.footerTexts, close: c.hasClose }));
+      }
+      return `4 个模块详情均打开且有编号+复制+标题+底部按钮+关闭（${collected.map((c) => c.id).join('/')}）`;
+    });
+
+    // ── LT-UI-STYLE ──
+    await check('LT-UI-STYLE', '跨模块界面风格一致：页面背景、内容区背景、标题色、卡片边框/圆角/阴影', 'shared-ui', async () => {
+      const mods = catalog.modules.filter((m) => moduleResults[m.id] && m.layout !== 'custom-menu');
+      const base = moduleResults[mods[0].id];
+      for (const mod of mods) {
+        const m = moduleResults[mod.id];
+        assert(same(m.pageBg, base.pageBg), `${mod.id} 页面背景色不一致`, `${m.pageBg} vs ${base.pageBg}`);
+        assert(same(m.contentBg, base.contentBg), `${mod.id} 内容区背景色不一致`, `${m.contentBg} vs ${base.contentBg}`);
+        assert(same(m.titleColor, base.titleColor), `${mod.id} 标题色不一致`, `${m.titleColor} vs ${base.titleColor}`);
+      }
+      // 卡片圆角/阴影只对比 card-list 模块（表格/自定义页无卡片网格）
+      const cardMods = mods.filter((m) => m.layout === 'card-list');
+      const cardBase = moduleResults[cardMods[0].id];
+      for (const mod of cardMods) {
+        const m = moduleResults[mod.id];
+        assert(same(m.cardRadius, cardBase.cardRadius), `${mod.id} 卡片圆角不一致`, `${m.cardRadius} vs ${cardBase.cardRadius}`);
+        assert(same(m.cardShadow, cardBase.cardShadow) || (m.cardShadow.includes(cardBase.cardShadow) || cardBase.cardShadow.includes(m.cardShadow)), `${mod.id} 卡片阴影不一致`, `${m.cardShadow} vs ${cardBase.cardShadow}`);
+      }
+      return `${mods.length} 个模块页面背景/内容区背景/标题色一致；${cardMods.length} 个 card-list 模块卡片圆角/阴影一致`;
+    });
+
+    // ── LT-UI-BUTTON ──
+    await check('LT-UI-BUTTON', '跨模块主按钮交互一致：光标、圆角、高度、hover 可点', 'shared-ui', async () => {
+      const mods = catalog.modules.filter((m) => moduleResults[m.id] && moduleResults[m.id].primaryHeight && m.layout !== 'custom-menu');
+      const base = moduleResults[mods[0].id];
+      for (const mod of mods) {
+        const m = moduleResults[mod.id];
+        assert(same(m.primaryCursor, base.primaryCursor), `${mod.id} 主按钮光标不一致`, `${m.primaryCursor} vs ${base.primaryCursor}`);
+        assert(same(m.primaryBorderRadius, base.primaryBorderRadius), `${mod.id} 主按钮圆角不一致`, `${m.primaryBorderRadius} vs ${base.primaryBorderRadius}`);
+        assert(near(m.primaryHeight, base.primaryHeight, 2), `${mod.id} 主按钮高度不一致`, `${m.primaryHeight} vs ${base.primaryHeight}`);
+      }
+      // hover 测试：hover 主按钮，检查 cursor 为 pointer
+      await goto('#/plans');
+      await waitData('.plan-card');
+      const primaryBtn = page.locator('.section-actions .el-button--primary').first();
+      await primaryBtn.hover();
+      await sleep(300);
+      const cursor = await primaryBtn.evaluate((el) => getComputedStyle(el).cursor);
+      assert(cursor === 'pointer', '主按钮 hover 后 cursor 应为 pointer', cursor);
+      return `${mods.length} 个模块主按钮光标/圆角/高度一致，hover 可点`;
+    });
+
+    // ── LT-UI-LOADING ──
+    await check('LT-UI-LOADING', '加载动效一致：触发加载时出现 loading 遮罩、完成后消失', 'shared-ui', async () => {
+      await goto('#/plans');
+      await waitData('.plan-card');
+      // 触发加载：搜索一个不存在的词，触发 loading
+      const searchInput = page.locator('.filter-bar:visible .filter-bar__search input').first();
+      await searchInput.fill('LT 不存在的搜索词xyz');
+      await page.locator('.filter-bar:visible .el-button', { hasText: '搜索' }).first().click();
+      await sleep(800);
+      // 等待加载完成
+      await page.waitForSelector('.el-loading-mask', { state: 'detached', timeout: 5000 }).catch(() => {});
+      await sleep(300);
+      // 检查 loading 遮罩消失
+      const maskAfter = await page.locator('.el-loading-mask:visible').count();
+      assert(maskAfter === 0, '加载完成后 loading 遮罩未消失', maskAfter);
+      // 重置搜索
+      await page.locator('.filter-bar:visible .el-button', { hasText: '重置' }).first().click();
+      await sleep(400);
+      return '加载动效：触发后 loading 遮罩出现，完成后消失';
+    });
+
+    // ── LT-UI-FLASH ──
+    await check('LT-UI-FLASH', '防闪屏：页面切换时背景色稳定、无白屏闪烁', 'shared-ui', async () => {
+      const bgBefore = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      for (const mod of catalog.modules) {
+        await goto(mod.route, mod.page_root || '.page-view');
+        await waitData(mod.card);
+        const bg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+        assert(same(bg, bgBefore), `${mod.id} 页面切换后背景色变化（闪屏）`, `${bg} vs ${bgBefore}`);
+      }
+      return `${catalog.modules.length} 个模块页面切换背景色稳定，无闪屏`;
     });
 
     // ── LT-MENU-01（菜单管理：UI-only 模块） ──

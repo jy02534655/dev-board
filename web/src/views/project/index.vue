@@ -271,7 +271,7 @@ watch(currentProjectId, () => { fetchSummary(); });
 .proj-card {
   overflow: hidden;
   border: 1px solid var(--border) !important;
-  border-radius: var(--radius-lg) !important;
+  border-radius: var(--radius) !important;
   transition: box-shadow 0.2s, border-color 0.2s, transform 0.2s;
 }
 .proj-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md) !important; }

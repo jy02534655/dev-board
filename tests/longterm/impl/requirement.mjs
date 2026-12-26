@@ -73,4 +73,40 @@ export const cases = {
     const del = await ctx.api.del(`/requirements/${id}`, { params: { project_id: ctx.pid } });
     ctx.check(isSuccess(del), '删除筛选用需求成功', errorText(del));
   },
+
+  ['LT-REQ-03']: async (ctx) => {
+    const id = 'REQ-LT-FLOW-001';
+    const created = await ctx.api.post('/requirements', {
+      project_id: ctx.pid, id, kind: 'requirement', section: '补充需求',
+      title: 'LT 需求-派生流转', status: '有效', basis: '长测派生状态', impl_status: '',
+    });
+    ctx.check(isSuccess(created), '创建未承接需求', errorText(created));
+    const afterCreate = await ctx.api.get(`/requirements/${id}`, { params: { project_id: ctx.pid } });
+    ctx.check(Boolean(data(afterCreate).derived_status), '初始派生状态存在', data(afterCreate).derived_status);
+
+    const plan = await ctx.api.post('/plans', {
+      project_id: ctx.pid, title: 'LT 计划-派生流转', category: '长测流转',
+      priority: 'P2', status: 'planning', requirement_ids: [id],
+      config: { summary: '派生流转', acceptance: '验收', test_cases: [{ id: 'TC-FLOW-1', name: '派生用例' }] },
+    });
+    ctx.check(isSuccess(plan), '关联计划后派生变 planned', errorText(plan));
+    const afterPlan = await ctx.api.get(`/requirements/${id}`, { params: { project_id: ctx.pid } });
+    ctx.check(data(afterPlan).derived_status === 'planned', '派生状态变 planned', data(afterPlan).derived_status);
+
+    const inProg = await ctx.api.put(`/plans/${data(plan).id}`, { project_id: ctx.pid, status: 'in_progress' });
+    ctx.check(isSuccess(inProg), '计划转 in_progress', errorText(inProg));
+    const afterInProg = await ctx.api.get(`/requirements/${id}`, { params: { project_id: ctx.pid } });
+    ctx.check(data(afterInProg).derived_status === 'in_progress', '派生状态变 in_progress', data(afterInProg).derived_status);
+
+    const verify = await ctx.api.post(`/plans/${data(plan).id}/verify`, { project_id: ctx.pid, result: 'passed', note: '长测人工验证通过' });
+    ctx.check(isSuccess(verify), '人工验证通过', errorText(verify));
+    const done = await ctx.api.put(`/plans/${data(plan).id}`, { project_id: ctx.pid, status: 'done' });
+    ctx.check(isSuccess(done), '计划完成 done', errorText(done));
+    const afterDone = await ctx.api.get(`/requirements/${id}`, { params: { project_id: ctx.pid } });
+    ctx.check(data(afterDone).derived_status === 'implemented', '派生状态变 implemented', data(afterDone).derived_status);
+
+    const del = await ctx.api.del(`/plans/${data(plan).id}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del), '删除流转计划', errorText(del));
+    await ctx.api.del(`/requirements/${id}`, { params: { project_id: ctx.pid } });
+  },
 };

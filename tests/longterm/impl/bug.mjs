@@ -62,4 +62,29 @@ export const cases = {
     const gone = await ctx.api.get(`/bugs/${id}`, { params: { project_id: ctx.pid } });
     ctx.check(gone.status === 404, '删除后详情 404', gone.status);
   },
+
+  ['LT-BUG-03']: async (ctx) => {
+    const created = await ctx.api.post('/bugs', {
+      project_id: ctx.pid, title: 'LT Bug-状态流转', type: '长测流转', severity: 'normal', status: 'open',
+      description: '长测状态流转用例',
+    });
+    ctx.check(isSuccess(created), '创建 open 状态 Bug', errorText(created));
+    const id = data(created).id;
+    ctx.check(data(created).status === 'open', '初始状态 open', data(created).status);
+
+    const fixing = await ctx.api.put(`/bugs/${id}`, { project_id: ctx.pid, status: 'in_progress' });
+    ctx.check(isSuccess(fixing) && data(fixing).status === 'in_progress', '流转到 in_progress', data(fixing).status);
+
+    const fixed = await ctx.api.put(`/bugs/${id}`, { project_id: ctx.pid, status: 'fixed' });
+    ctx.check(isSuccess(fixed) && data(fixed).status === 'fixed', '流转到 fixed', data(fixed).status);
+
+    const verified = await ctx.api.put(`/bugs/${id}`, { project_id: ctx.pid, status: 'verified' });
+    ctx.check(isSuccess(verified) && data(verified).status === 'verified', '流转到 verified', data(verified).status);
+
+    const closed = await ctx.api.put(`/bugs/${id}`, { project_id: ctx.pid, status: 'closed' });
+    ctx.check(isSuccess(closed) && data(closed).status === 'closed', '流转到 closed', data(closed).status);
+
+    const del = await ctx.api.del(`/bugs/${id}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del), '删除流转 Bug', errorText(del));
+  },
 };

@@ -35,7 +35,8 @@
       "layout_note": "需求卡片头部含批量选择复选框，容器比其它列表高 12px（交互所需）；头部对齐、编号字体、标题两行截断、操作行仍需一致。",
       "cases": [
         { "id": "LT-REQ-01", "name": "需求录入、查询与需求台账回写", "kind": "api" },
-        { "id": "LT-REQ-02", "name": "需求筛选、汇总、更新与归档", "kind": "api" }
+        { "id": "LT-REQ-02", "name": "需求筛选、汇总、更新与归档", "kind": "api" },
+        { "id": "LT-REQ-03", "name": "派生状态流转：unplanned → planned → in_progress → implemented", "kind": "api" }
       ]
     },
     {
@@ -49,7 +50,8 @@
       "cases": [
         { "id": "LT-PLAN-01", "name": "计划创建、关联需求与配置浅合并", "kind": "api" },
         { "id": "LT-PLAN-02", "name": "计划筛选、分类清单与状态统计", "kind": "api" },
-        { "id": "LT-PLAN-03", "name": "完成门槛拦截、人工验证与完成放行", "kind": "api" }
+        { "id": "LT-PLAN-03", "name": "完成门槛拦截、人工验证与完成放行", "kind": "api" },
+        { "id": "LT-PLAN-04", "name": "状态完整流转：planning → in_progress → archived → 恢复", "kind": "api" }
       ]
     },
     {
@@ -62,7 +64,8 @@
       "card": ".bug-card",
       "cases": [
         { "id": "LT-BUG-01", "name": "Bug 创建、字段校验与转需求约束", "kind": "api" },
-        { "id": "LT-BUG-02", "name": "Bug 组合筛选、分类清单与删除", "kind": "api" }
+        { "id": "LT-BUG-02", "name": "Bug 组合筛选、分类清单与删除", "kind": "api" },
+        { "id": "LT-BUG-03", "name": "状态完整流转：open → fixing → fixed → verified → closed", "kind": "api" }
       ]
     },
     {
@@ -75,7 +78,8 @@
       "card": ".script-card",
       "cases": [
         { "id": "LT-SCR-01", "name": "脚本注册、关联幂等与执行回写", "kind": "api" },
-        { "id": "LT-SCR-02", "name": "脚本删除级联关联与测试记录", "kind": "api" }
+        { "id": "LT-SCR-02", "name": "脚本删除级联关联与测试记录", "kind": "api" },
+        { "id": "LT-SCR-03", "name": "脚本执行→重试→完成完整流程与状态回写", "kind": "api" }
       ]
     },
     {
@@ -87,7 +91,8 @@
       "layout": "table",
       "card": ".table-panel",
       "cases": [
-        { "id": "LT-RUN-01", "name": "测试记录列表、详情、日志与历史对比", "kind": "api" }
+        { "id": "LT-RUN-01", "name": "测试记录列表、详情、日志与历史对比", "kind": "api" },
+        { "id": "LT-RUN-02", "name": "测试记录状态流转：running → passed/failed → 重试 retrying → 终态", "kind": "api" }
       ]
     },
     {
@@ -164,6 +169,11 @@
       { "id": "LT-UI-CARD", "name": "列表卡片头部对齐、编号字体、标题截断、操作行与复制按钮一致", "kind": "ui" },
       { "id": "LT-UI-DIALOG", "name": "新增/编辑弹窗结构与底部按钮顺序一致", "kind": "ui" },
       { "id": "LT-UI-FILTER", "name": "筛选、状态 tab、资料 tab、测试记录抽屉、复制下拉等交互一致", "kind": "ui" },
+      { "id": "LT-UI-DETAIL", "name": "各模块详情页打开、ID+复制、标题、底部操作按钮与关闭交互一致", "kind": "ui" },
+      { "id": "LT-UI-STYLE", "name": "跨模块界面风格一致：页面背景、内容区背景、标题色、卡片边框/圆角/阴影", "kind": "ui" },
+      { "id": "LT-UI-BUTTON", "name": "跨模块主按钮交互一致：光标、圆角、高度、hover 可点", "kind": "ui" },
+      { "id": "LT-UI-LOADING", "name": "加载动效一致：触发加载时出现 loading 遮罩、完成后消失", "kind": "ui" },
+      { "id": "LT-UI-FLASH", "name": "防闪屏：页面切换时背景色稳定、无白屏闪烁", "kind": "ui" },
       { "id": "LT-UI-OVERFLOW", "name": "1280 / 1440 宽度下各模块无横向溢出", "kind": "ui" }
     ]
   },

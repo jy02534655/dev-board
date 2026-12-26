@@ -63,4 +63,40 @@ export const cases = {
     const runs2 = await ctx.api.get('/test-runs', { params: { project_id: ctx.pid, script_id: sid } });
     ctx.check(isSuccess(runs2) && Number(runs2.body.total) === 0, '测试记录已级联删除', runs2.body?.total);
   },
+
+  ['LT-SCR-03']: async (ctx) => {
+    const failScript = await ctx.api.post('/scripts', {
+      project_id: ctx.pid, name: 'LT 脚本-失败执行', type: 'e2e',
+      command: `node -e "process.exit(1)"`, timeout: 30,
+      description: '长测：失败执行与状态回写',
+    });
+    ctx.check(isSuccess(failScript), '注册失败脚本', errorText(failScript));
+    const failId = data(failScript).id;
+
+    const failRun = await ctx.api.post(`/test-runs/run/${failId}`);
+    ctx.check(isSuccess(failRun), '触发失败脚本执行', errorText(failRun));
+    const failResult = await waitRun(ctx.api, ctx.pid, data(failRun).id);
+    ctx.check(failResult.status === 'failed', '失败脚本状态 failed', failResult.status);
+    ctx.check(failResult.exit_code === 1, '退出码 1', failResult.exit_code);
+
+    const retryScript = await ctx.api.post('/scripts', {
+      project_id: ctx.pid, name: 'LT 脚本-重试后通过', type: 'e2e',
+      command: `node -e "console.log('LT_RETRY_OK')"`, timeout: 30,
+      description: '长测：重试后通过',
+      retry_policy: { max_attempts: 2, retry_on: [0], backoff_ms: 100 },
+    });
+    ctx.check(isSuccess(retryScript), '注册带重试策略脚本', errorText(retryScript));
+    const retryId = data(retryScript).id;
+
+    const retryRun = await ctx.api.post(`/test-runs/run/${retryId}`);
+    ctx.check(isSuccess(retryRun), '触发重试脚本执行', errorText(retryRun));
+    const retryResult = await waitRun(ctx.api, ctx.pid, data(retryRun).id);
+    ctx.check(['passed', 'retrying'].includes(retryResult.status), '重试脚本状态 passed 或 retrying', retryResult.status);
+    ctx.check(String(retryResult.output || '').includes('LT_RETRY_OK'), '重试脚本输出包含标记', String(retryResult.output || '').slice(0, 200));
+
+    const del1 = await ctx.api.del(`/scripts/${failId}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del1), '删除失败脚本', errorText(del1));
+    const del2 = await ctx.api.del(`/scripts/${retryId}`, { params: { project_id: ctx.pid } });
+    ctx.check(isSuccess(del2), '删除重试脚本', errorText(del2));
+  },
 };
