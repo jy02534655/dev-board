@@ -21,3 +21,4 @@ server/config/
 /tests/longterm/.state/
 /tests/longterm/.tmp/
 /tests/longterm/reports/
+server/data/*.jsonl
