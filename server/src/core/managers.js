@@ -13,6 +13,7 @@ import {
 import {
   validateProject, validatePlan, validateBug, validateScript, validateLink,
   validateScriptRunOptions, validateManualVerification,
+  validateTestGroup, validateTestCase,
   ATTACHMENT_OWNER_TYPES, isValidCronExpr,
 } from './validation.js';
 import {
@@ -227,6 +228,8 @@ const ENTITY_LIST_HINTS = {
   doc: '可用 list_docs 获取合法文档编号',
   acceptance: '可用 list_acceptance 获取合法验收编号',
   requirement: '可用 list_requirements 获取合法需求编号',
+  test_group: '可用 list_test_groups 获取合法用例组编号',
+  test_case: '可用 list_test_cases 获取合法用例编号',
 };
 function notFoundError(table, id) {
   const hint = ENTITY_LIST_HINTS[table] ? `（${ENTITY_LIST_HINTS[table]}）` : '';
@@ -611,6 +614,207 @@ export function deletePlan(id, projectId) {
     throw err;
   }
   return { data: { deleted: true, released_bugs: transferred.map((r) => r.id) } };
+}
+
+// ─── test_group（用例组） ───
+const TG_SEARCH_COLS = ['id', 'name', 'description'];
+
+function normalizeTestGroup(r) {
+  return r ? { ...r } : r;
+}
+function normalizeTestCase(r) {
+  return r ? { ...r } : r;
+}
+
+// 从所有计划的 config.test_cases 里移除指定用例 id（删除用例/组时清理悬挂引用）
+function removeTestCaseFromPlans(entry, caseId) {
+  if (!caseId) return 0;
+  let removed = 0;
+  for (const p of pAll(entry, 'SELECT id, config FROM plan')) {
+    const cfg = parseJson(p.config, {});
+    if (!Array.isArray(cfg.test_cases) || !cfg.test_cases.length) continue;
+    const next = cfg.test_cases.filter((x) => String(x) !== String(caseId));
+    if (next.length !== cfg.test_cases.length) {
+      cfg.test_cases = next;
+      pRun(entry, 'UPDATE plan SET config = ? WHERE id = ?', [JSON.stringify(cfg), p.id]);
+      removed += cfg.test_cases.length - next.length;
+    }
+  }
+  return removed;
+}
+
+export function listTestGroups({ projectId, q, page, limit } = {}) {
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['g.project_id = ?'];
+    const params = [entry.project.id];
+    applyQ(where, params, q, TG_SEARCH_COLS.map((c) => `g.${c}`));
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM test_group g',
+    selectSql: 'SELECT g.* FROM test_group g',
+    orderBy: 'g.created_at DESC, g.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  // 每组带用例数
+  const byProject = new Map();
+  for (const row of rawList) {
+    if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
+    byProject.get(row.project_id).push(row.id);
+  }
+  for (const [pid, ids] of byProject) {
+    const entry = getProjectDb(pid);
+    if (!entry) continue;
+    const ph = ids.map(() => '?').join(',');
+    for (const r of pAll(entry, `SELECT group_id, COUNT(*) c FROM test_case WHERE group_id IN (${ph}) GROUP BY group_id`, ids)) {
+      const g = rawList.find((x) => x.id === r.group_id);
+      if (g) g.case_count = r.c;
+    }
+  }
+  for (const row of rawList) if (row.case_count === undefined) row.case_count = 0;
+  return pageResult(rawList.map(normalizeTestGroup), total, pg);
+}
+
+export function getTestGroup(id, projectId) {
+  const loc = locate('test_group', id, projectId);
+  if (loc.errors) return locError(loc);
+  const { entry, row } = loc;
+  const cases = pAll(entry, 'SELECT * FROM test_case WHERE group_id = ? ORDER BY created_at ASC, id ASC', [id]);
+  return { data: { ...normalizeTestGroup(row), cases: cases.map(normalizeTestCase) } };
+}
+
+export function createTestGroup(body) {
+  const errors = validateTestGroup(body);
+  if (errors.length) return { errors };
+  const { entry, errors: pErr } = requireEntry(body.project_id);
+  if (pErr) return { errors: pErr };
+  const dup = findByIdempotencyKey(entry, 'test_group', body.client_request_id);
+  if (dup) return { data: normalizeTestGroup(dup) };
+  const id = genId('tg');
+  pRun(entry,
+    `INSERT INTO test_group (id, project_id, name, description, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [id, entry.project.id, body.name, body.description || '', now(), now(), body.client_request_id || null]);
+  return { data: normalizeTestGroup(pGet(entry, 'SELECT * FROM test_group WHERE id = ?', [id])) };
+}
+
+export function updateTestGroup(id, body) {
+  const errors = validateTestGroup(body, { partial: true });
+  if (errors.length) return { errors };
+  const loc = locate('test_group', id, body.project_id);
+  if (loc.errors) return locError(loc);
+  const { entry, row: existing } = loc;
+  const next = { ...existing };
+  if (body.name !== undefined) next.name = body.name;
+  if (body.description !== undefined) next.description = body.description;
+  next.updated_at = now();
+  pRun(entry, 'UPDATE test_group SET name = ?, description = ?, updated_at = ? WHERE id = ?',
+    [next.name, next.description, next.updated_at, id]);
+  return { data: normalizeTestGroup(pGet(entry, 'SELECT * FROM test_group WHERE id = ?', [id])) };
+}
+
+export function deleteTestGroup(id, projectId) {
+  const loc = locate('test_group', id, projectId);
+  if (loc.errors) return locError(loc);
+  const { entry } = loc;
+  const cases = pAll(entry, 'SELECT id FROM test_case WHERE group_id = ?', [id]);
+  entry.db.exec('BEGIN');
+  try {
+    for (const c of cases) removeTestCaseFromPlans(entry, c.id);
+    pRun(entry, 'DELETE FROM test_case WHERE group_id = ?', [id]);
+    pRun(entry, 'DELETE FROM test_group WHERE id = ?', [id]);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  return { data: { deleted: true, removed_cases: cases.length } };
+}
+
+// ─── test_case（用例，挂在组下） ───
+export function listTestCases({ projectId, groupId, q, page, limit } = {}) {
+  const paging = parsePaging({ page, limit });
+  const entries = planEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['c.project_id = ?'];
+    const params = [entry.project.id];
+    if (groupId) { where.push('c.group_id = ?'); params.push(groupId); }
+    applyQ(where, params, q, ['id', 'title', 'detail', 'module'].map((c2) => `c.${c2}`));
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM test_case c',
+    selectSql: 'SELECT c.* FROM test_case c',
+    orderBy: 'c.created_at DESC, c.id ASC',
+    compare: compareCreatedDescIdAsc,
+  });
+  return pageResult(rawList.map(normalizeTestCase), total, pg);
+}
+
+export function getTestCase(id, projectId) {
+  const loc = locate('test_case', id, projectId);
+  if (loc.errors) return locError(loc);
+  return { data: normalizeTestCase(loc.row) };
+}
+
+export function createTestCase(body) {
+  const errors = validateTestCase(body);
+  if (errors.length) return { errors };
+  const { entry, errors: pErr } = requireEntry(body.project_id);
+  if (pErr) return { errors: pErr };
+  if (body.group_id) {
+    const g = pGet(entry, 'SELECT id FROM test_group WHERE id = ?', [body.group_id]);
+    if (!g) return { errors: [{ field: 'group_id', message: '用例组不存在' }] };
+  }
+  const dup = findByIdempotencyKey(entry, 'test_case', body.client_request_id);
+  if (dup) return { data: normalizeTestCase(dup) };
+  const id = genId('tc');
+  pRun(entry,
+    `INSERT INTO test_case (id, project_id, group_id, title, detail, module, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, entry.project.id, body.group_id || null, body.title, body.detail || '', body.module || '', now(), now(), body.client_request_id || null]);
+  return { data: normalizeTestCase(pGet(entry, 'SELECT * FROM test_case WHERE id = ?', [id])) };
+}
+
+export function updateTestCase(id, body) {
+  const errors = validateTestCase(body, { partial: true });
+  if (errors.length) return { errors };
+  const loc = locate('test_case', id, body.project_id);
+  if (loc.errors) return locError(loc);
+  const { entry, row: existing } = loc;
+  const next = { ...existing };
+  if (body.group_id !== undefined) next.group_id = body.group_id || null;
+  if (body.title !== undefined) next.title = body.title;
+  if (body.detail !== undefined) next.detail = body.detail;
+  if (body.module !== undefined) next.module = body.module;
+  if (next.group_id) {
+    const g = pGet(entry, 'SELECT id FROM test_group WHERE id = ?', [next.group_id]);
+    if (!g) return { errors: [{ field: 'group_id', message: '用例组不存在' }] };
+  }
+  next.updated_at = now();
+  pRun(entry, 'UPDATE test_case SET group_id = ?, title = ?, detail = ?, module = ?, updated_at = ? WHERE id = ?',
+    [next.group_id, next.title, next.detail, next.module, next.updated_at, id]);
+  return { data: normalizeTestCase(pGet(entry, 'SELECT * FROM test_case WHERE id = ?', [id])) };
+}
+
+export function deleteTestCase(id, projectId) {
+  const loc = locate('test_case', id, projectId);
+  if (loc.errors) return locError(loc);
+  const { entry } = loc;
+  const removed = removeTestCaseFromPlans(entry, id);
+  entry.db.exec('BEGIN');
+  try {
+    pRun(entry, 'DELETE FROM test_case WHERE id = ?', [id]);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  return { data: { deleted: true, removed_refs: removed } };
 }
 
 // ─── bug ───

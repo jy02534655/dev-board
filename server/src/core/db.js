@@ -221,9 +221,32 @@ CREATE INDEX IF NOT EXISTS idx_doc_category ON doc(category);
 CREATE INDEX IF NOT EXISTS idx_acc_project ON acceptance(project_id);
 CREATE INDEX IF NOT EXISTS idx_acc_series ON acceptance(series);
 CREATE INDEX IF NOT EXISTS idx_acc_id ON acceptance(id);
+CREATE TABLE IF NOT EXISTS test_group (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT,
+  client_request_id TEXT
+);
+CREATE TABLE IF NOT EXISTS test_case (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  group_id    TEXT,
+  title       TEXT NOT NULL,
+  detail      TEXT NOT NULL DEFAULT '',
+  module      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT,
+  client_request_id TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_req_id ON requirement(id);
 CREATE INDEX IF NOT EXISTS idx_req_project ON requirement(project_id);
 CREATE INDEX IF NOT EXISTS idx_req_kind ON requirement(kind);
+CREATE INDEX IF NOT EXISTS idx_testgroup_project ON test_group(project_id);
+CREATE INDEX IF NOT EXISTS idx_testcase_project ON test_case(project_id);
+CREATE INDEX IF NOT EXISTS idx_testcase_group ON test_case(group_id);
 -- 需求/验收变更留痕：派生表会被同步重建，变更历史必须独立成表
 CREATE TABLE IF NOT EXISTS change_log (
   id          TEXT PRIMARY KEY,

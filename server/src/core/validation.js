@@ -36,6 +36,8 @@ const REQUIREMENT_FIELDS = [
   'project_id', 'id', 'kind', 'section', 'category', 'title', 'type', 'status', 'basis',
   'impl_status', 'acceptance_raw', 'related', 'extra', 'allow_duplicate_key', ...META_FIELDS,
 ];
+const TEST_GROUP_FIELDS = ['project_id', 'name', 'description', ...META_FIELDS];
+const TEST_CASE_FIELDS = ['project_id', 'group_id', 'title', 'detail', 'module', ...META_FIELDS];
 
 function isNonEmptyString(v) {
   return typeof v === 'string' && v.trim().length > 0;
@@ -554,6 +556,36 @@ export function validateRequirement(body, { partial = false } = {}) {
     errors.push({ field: 'id', message: '编号 id 不能包含换行或竖线' });
   }
   checkEncodingDamage(body, ['title', 'basis', 'related', 'category'], errors);
+  return errors;
+}
+
+export function validateTestGroup(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, TEST_GROUP_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    name: { required: true, type: 'string', maxLength: 200 },
+    description: { type: 'string', maxLength: 2000 },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  checkEncodingDamage(body, ['name', 'description'], errors);
+  return errors;
+}
+
+export function validateTestCase(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, TEST_CASE_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    group_id: { type: 'string' },
+    title: { required: true, type: 'string', maxLength: 500 },
+    detail: { type: 'string', maxLength: 20000 },
+    module: { type: 'string', maxLength: 100 },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  checkEncodingDamage(body, ['title', 'detail', 'module'], errors);
   return errors;
 }
 

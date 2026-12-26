@@ -182,6 +182,34 @@ export const schemas = {
     required: ['project_id', 'id', 'title'],
     additionalProperties: false,
   },
+  test_group: {
+    $id: 'https://dev-board.local/schemas/test-group.json',
+    title: '测试用例组',
+    type: 'object',
+    properties: {
+      project_id: { type: 'string', description: '所属项目 id' },
+      name: { type: 'string', minLength: 1, maxLength: 200, description: '用例组名称（如 长期回归-项目模块）' },
+      description: { type: 'string', maxLength: 2000, description: '组说明' },
+      client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
+    },
+    required: ['project_id', 'name'],
+    additionalProperties: false,
+  },
+  test_case: {
+    $id: 'https://dev-board.local/schemas/test-case.json',
+    title: '测试用例',
+    type: 'object',
+    properties: {
+      project_id: { type: 'string', description: '所属项目 id' },
+      group_id: { type: 'string', description: '所属用例组 id（可空，归「未分组」）' },
+      title: { type: 'string', minLength: 1, maxLength: 500, description: '用例标题/编号（如 TC-ARCH-001）' },
+      detail: { type: 'string', maxLength: 20000, description: '用例说明/步骤/预期' },
+      module: { type: 'string', maxLength: 100, description: '模块标签（如 project / requirement / plan）' },
+      client_request_id: { type: 'string', description: '幂等键，AI 重试时保持不变' },
+    },
+    required: ['project_id', 'title'],
+    additionalProperties: false,
+  },
 };
 
 export const examples = {
@@ -219,6 +247,14 @@ export const examples = {
     project_id: 'proj_xxx', id: 'REQ-DEMO-001', kind: 'requirement', section: '补充需求',
     title: '背包满提示补充需求', status: '有效', acceptance_raw: 'A100',
     basis: 'docs/PRD.md', related: 'BUG-界面-045',
+  },
+  test_group: {
+    project_id: 'proj_xxx', name: '长期回归-项目模块', description: '项目登记与初始化的长期回归用例组',
+    client_request_id: 'ai-req-tg-001',
+  },
+  test_case: {
+    project_id: 'proj_xxx', group_id: 'tg_xxx', title: 'TC-PROJ-01', detail: '创建项目并初始化 .dev-board / AGENTS.md / 需求台账', module: 'project',
+    client_request_id: 'ai-req-tc-001',
   },
 };
 

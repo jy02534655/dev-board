@@ -95,7 +95,7 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Key, Refresh, Share, PriceTag, Menu as MenuIcon } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Key, Refresh, Share, PriceTag, Menu as MenuIcon, Files } from '@element-plus/icons-vue';
 import { useActiveRefresher } from '@/composition/table/pageRefresh';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
@@ -159,7 +159,7 @@ const applyTheme = (val) => {
 
 const DEFAULT_NAV_ORDER = [
   'projects', 'requirements', 'plans', 'bugs', 'library',
-  'categories', 'scripts', 'test-runs', 'sync', 'constraints',
+  'categories', 'test-groups', 'scripts', 'test-runs', 'sync', 'constraints',
   'menu-manage',
 ];
 
@@ -170,6 +170,7 @@ const ALL_NAV_ITEMS = {
   bugs:        { route: 'bugs',        icon: Warning,    i18nKey: 'nav.bugs' },
   library:     { route: 'library',     icon: Reading,    i18nKey: 'nav.library' },
   categories:  { route: 'categories',  icon: PriceTag,   i18nKey: 'nav.categories' },
+  'test-groups': { route: 'test-groups', icon: Files,    i18nKey: 'nav.testGroups' },
   scripts:     { route: 'scripts',     icon: Cpu,        i18nKey: 'nav.scripts' },
   'test-runs': { route: 'test-runs',  icon: VideoPlay,  i18nKey: 'nav.testRuns' },
   sync:        { route: 'sync',        icon: Share,      i18nKey: 'nav.cloudSync' },

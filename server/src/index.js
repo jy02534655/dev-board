@@ -15,6 +15,8 @@ import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } f
 import backupRoutes from './routes/backup.js';
 import syncRoutes from './routes/sync.js';
 import categoryRoutes from './routes/category.js';
+import testGroupRoutes from './routes/testgroup.js';
+import testCaseRoutes from './routes/testcase.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -97,6 +99,8 @@ app.use('/api/acceptance', acceptanceRouter);
 app.use('/api/requirements', requirementsRouter);
 app.use('/api/library', librarySyncRouter);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/test-groups', testGroupRoutes);
+app.use('/api/test-cases', testCaseRoutes);
 app.use('/api', backupRoutes);
 app.use('/api/sync', syncRoutes);
 

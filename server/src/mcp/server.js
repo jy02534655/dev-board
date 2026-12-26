@@ -52,10 +52,10 @@ const pageParams = {
 server.tool(
   'get_template',
   '获取录入模板（JSON Schema + 示例）。AI 录入任何数据前必须先调用对应模板，按 schema 填，杜绝自由发挥。',
-  { entity: z.enum(['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement']).describe('实体类型') },
+  { entity: z.enum(['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement', 'test_group', 'test_case']).describe('实体类型') },
   async (args) => {
     const tpl = getTemplate(args.entity);
-    if (!tpl) return fail('未知实体', [{ field: 'entity', message: '可选 project/plan/bug/script/link/doc/acceptance/requirement' }]);
+    if (!tpl) return fail('未知实体', [{ field: 'entity', message: '可选 project/plan/bug/script/link/doc/acceptance/requirement/test_group/test_case' }]);
     return ok(tpl);
   },
 );
@@ -817,8 +817,110 @@ server.tool(
   async (args) => libWriteResult(await lw.syncLibrary({ projectId: args.project_id })),
 );
 
+// ─── 测试用例组 / 用例 ───
+server.tool(
+  'list_test_groups',
+  '查询测试用例组列表（用例可跨计划复用，按组管理）。可按 project_id / q 过滤。',
+  { ...projectFilter, q: z.string().optional(), ...pageParams },
+  async (args) => listResult(m.listTestGroups({
+    projectId: args.project_id, q: args.q, page: args.page, limit: args.limit,
+  })),
+);
+server.tool(
+  'create_test_group',
+  '创建测试用例组。',
+  {
+    project_id: projectIdSchema,
+    name: z.string().min(1).max(200),
+    description: z.string().max(2000).optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => {
+    const r = m.createTestGroup(args);
+    if (r.errors) return fail('用例组创建被拒绝', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'update_test_group',
+  '更新测试用例组（部分字段）。',
+  {
+    id: idSchema,
+    project_id: z.string().optional(),
+    name: z.string().min(1).max(200).optional(),
+    description: z.string().max(2000).optional(),
+  },
+  async (args) => {
+    const r = m.updateTestGroup(args.id, args);
+    if (r.errors) return getFail('用例组更新被拒绝', r);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'delete_test_group',
+  '删除用例组（级联删除组内用例，并清理计划对用例的引用）。',
+  { id: idSchema, project_id: z.string().optional() },
+  async (args) => {
+    const r = m.deleteTestGroup(args.id, args.project_id);
+    if (r.errors) return getFail('用例组删除被拒绝', r);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'list_test_cases',
+  '查询测试用例列表（挂在用例组下）。可按 project_id / group_id / q 过滤。',
+  { ...projectFilter, group_id: z.string().optional(), q: z.string().optional(), ...pageParams },
+  async (args) => listResult(m.listTestCases({
+    projectId: args.project_id, groupId: args.group_id, q: args.q, page: args.page, limit: args.limit,
+  })),
+);
+server.tool(
+  'create_test_case',
+  '创建测试用例（挂在用例组下，group_id 可空）。',
+  {
+    project_id: projectIdSchema,
+    group_id: z.string().optional().describe('所属用例组 id（可空）'),
+    title: z.string().min(1).max(500),
+    detail: z.string().max(20000).optional(),
+    module: z.string().max(100).optional(),
+    client_request_id: z.string().optional(),
+  },
+  async (args) => {
+    const r = m.createTestCase(args);
+    if (r.errors) return fail('用例创建被拒绝', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'update_test_case',
+  '更新测试用例（部分字段）。',
+  {
+    id: idSchema,
+    project_id: z.string().optional(),
+    group_id: z.string().nullable().optional(),
+    title: z.string().min(1).max(500).optional(),
+    detail: z.string().max(20000).optional(),
+    module: z.string().max(100).optional(),
+  },
+  async (args) => {
+    const r = m.updateTestCase(args.id, args);
+    if (r.errors) return getFail('用例更新被拒绝', r);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'delete_test_case',
+  '删除测试用例（并清理计划对它的引用）。',
+  { id: idSchema, project_id: z.string().optional() },
+  async (args) => {
+    const r = m.deleteTestCase(args.id, args.project_id);
+    if (r.errors) return getFail('用例删除被拒绝', r);
+    return ok(r.data);
+  },
+);
+
 // ─── 资源：录入模板（MCP resource，AI 可直接读取） ───
-for (const entity of ['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement']) {
+for (const entity of ['project', 'plan', 'bug', 'script', 'link', 'doc', 'acceptance', 'requirement', 'test_group', 'test_case']) {
   server.resource(
     `template.${entity}`,
     `dev-board://template/${entity}`,

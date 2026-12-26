@@ -7,6 +7,7 @@
     "testRuns": "Test Runs",
     "library": "Library",
     "categories": "Categories",
+    "testGroups": "Test Groups",
     "aiConfig": "AI Settings",
     "cloudSync": "Cloud Sync",
     "requirements": "Requirements",
