@@ -74,7 +74,6 @@ const SCOPE_MAP = {
   library: 'library', lib: 'library', doc: 'library', docs: 'library',
   category: 'category', categories: 'category', cat: 'category',
   constraints: 'constraints', cons: 'constraints', constraint: 'constraints',
-  ai: 'ai-config', 'ai-config': 'ai-config', model: 'ai-config', models: 'ai-config',
   menu: 'menu-manage', 'menu-manage': 'menu-manage', menumgr: 'menu-manage',
   sync: 'sync', cloud: 'sync',
 };
@@ -89,7 +88,6 @@ const FILE_PREFIX_MAP = [
   ['web/src/views/library/', ['library']],
   ['web/src/views/category/', ['category']],
   ['web/src/views/constraints/', ['constraints']],
-  ['web/src/views/ai/', ['ai-config']],
   ['web/src/views/menumgr/', ['menu-manage']],
   ['web/src/views/sync/', ['sync']],
   ['web/src/components/sync/', ['sync']],
@@ -111,7 +109,6 @@ const FILE_PREFIX_MAP = [
   ['web/src/api/library.js', ['library']],
   ['web/src/api/category.js', ['category']],
   ['web/src/api/constraints.js', ['constraints']],
-  ['web/src/api/ai.js', ['ai-config']],
   ['web/src/api/sync.js', ['sync']],
   ['server/src/routes/project.js', ['project', 'constraints']],
   ['server/src/routes/plan.js', ['plan']],
@@ -121,14 +118,11 @@ const FILE_PREFIX_MAP = [
   ['server/src/routes/testrun.js', ['testrun']],
   ['server/src/routes/library.js', ['library', 'requirement']],
   ['server/src/routes/category.js', ['category']],
-  ['server/src/routes/ai.js', ['ai-config']],
   ['server/src/routes/approval.js', ['script']],
   ['server/src/routes/sync.js', ['sync']],
   ['server/src/core/libraryWrite.js', ['library', 'requirement']],
   ['server/src/core/constraints.js', ['constraints']],
   ['server/src/core/closure.js', ['requirement', 'plan']],
-  ['server/src/core/aiConfig.js', ['ai-config']],
-  ['server/src/core/ai.js', ['ai-config']],
   ['server/src/core/sync.js', ['sync']],
 ];
 
@@ -143,7 +137,6 @@ const KEYWORD_MAP = [
   [/资料|文档|验收清单/i, ['library']],
   [/分类/i, ['category']],
   [/菜单/i, ['menu-manage']],
-  [/AI 设置|模型配置|多模型/i, ['ai-config']],
   [/项目登记|项目页|项目卡片/i, ['project']],
   [/卡片|布局|按钮|菜单|弹窗|复制|交互|样式|i18n|文案/i, ['shared-ui']],
 ];

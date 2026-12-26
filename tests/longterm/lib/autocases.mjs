@@ -22,6 +22,14 @@ export async function syncAutoCases({
 }) {
   const state = readJson(statePath, { version: 1, last_commit: null });
   const store = readJson(autoPath, { version: 1, head: null, generated_at: null, cases: [] });
+  // 清理模块已从用例目录移除的存量自动用例（如 ai-config 随 AI 功能移除而失效），避免残留条目长期占用
+  const knownModules = new Set(catalog.modules.map((m) => m.id));
+  knownModules.add('shared-ui');
+  const stale = store.cases.filter((c) => !knownModules.has(c.module));
+  if (stale.length) {
+    store.cases = store.cases.filter((c) => knownModules.has(c.module));
+    log(`  [auto] 清理已移除模块的存量用例 ${stale.length} 条：${stale.map((c) => c.module).filter((m, i, a) => a.indexOf(m) === i).join('、')}`);
+  }
   const head = await headSha();
 
   let from = since || state.last_commit || null;

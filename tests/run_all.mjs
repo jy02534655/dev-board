@@ -99,9 +99,6 @@ try {
   // 4.3 新项目 AGENTS.md 约束托管块回归
   await runStep('约束托管块冒烟', process.execPath, ['tests/constraints_smoke.mjs']);
 
-  // 4.4 AI 抽取意图分流与 JSON 容错（stub fetch，不访问真实模型）
-  await runStep('AI 抽取冒烟', process.execPath, ['tests/ai_extract_smoke.mjs']);
-
   // 5. MCP 冒烟（协议 + run_script 开关验证，复用主服务建临时项目）
   await runStep('MCP 冒烟', process.execPath, ['tests/mcp_smoke.mjs'], { DEVBOARD_TEST_PORT: String(PORT) });
 

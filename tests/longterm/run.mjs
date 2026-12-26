@@ -24,7 +24,6 @@ const STATE_FILE = path.join(STATE_DIR, 'state.json');
 const AUTO_FILE = path.join(STATE_DIR, 'auto_cases.json');
 const CHANGELOG_FILE = path.join(STATE_DIR, 'auto_changelog.md');
 const REAL_DB = path.join(ROOT, '.dev-board', 'dev-board.db');
-const REAL_AI_CONFIG = path.join(ROOT, 'server', 'config', 'ai-config.json');
 
 function parseArgs(argv) {
   const out = {};
@@ -207,7 +206,7 @@ const main = async () => {
     catalog, impls,
     ctx: {
       ...ctx, api, projectPath, projectName: ctx.projectName, runDir, stamp: stampStr,
-      ids: ctx, shared: {}, realAiConfig: REAL_AI_CONFIG, realAiConfigBefore: realAiSnapshot,
+      ids: ctx, shared: {},
     },
     only, log,
   });
@@ -335,12 +334,9 @@ const main = async () => {
 
   const realDbAfter = realDbSnapshot([REAL_DB]);
   const realChanged = compareRealDb(realDbBefore, realDbAfter);
-  const realAiAfter = (() => { try { const s = fs.statSync(REAL_AI_CONFIG); return { mtimeMs: s.mtimeMs, size: s.size }; } catch { return null; } })();
-  const realAiChanged = JSON.stringify(realAiSnapshot) !== JSON.stringify(realAiAfter);
   const realDbNote = realChanged.length
     ? `真实库文件发生变化：${realChanged.join('、')}（可能有其他会话写入；本套件只写隔离临时库，未写该库）`
     : '真实库文件未变化（隔离临时库零写入）';
-  const realAiNote = realAiChanged ? '真实 server/config/ai-config.json 发生变化（请检查是否有其他进程写入）' : '真实 server/config/ai-config.json 未变化';
 
   // 9. 报告
   const cleanupCase = {
@@ -415,7 +411,7 @@ const main = async () => {
     autoCases,
     cleanup,
     sync_excluded: catalog.excluded?.sync?.reason || '按需求排除',
-    real_db_note: `${realDbNote}；${realAiNote}`,
+    real_db_note: realDbNote,
     failures,
     limitations,
     environment: {

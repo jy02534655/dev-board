@@ -98,12 +98,6 @@ export async function seedAll(api, { projectPath, projectName, stamp, log = cons
     method: '自动测试（tests/longterm）', status: '待验证',
   }), '创建验收条目');
 
-  // AI 配置：临时配置目录内新增模型，长测结束随 .tmp 删除；真实 server/config 不受影响
-  must(await api.post('/ai/config', {
-    active: 'lt-model',
-    models: [{ id: 'lt-model', name: '长测模型', base_url: 'http://127.0.0.1:9', api_key: 'lt-secret', model: 'lt-model' }],
-  }), '写入隔离 AI 配置');
-
   log(`  [seed] 需求 3 / 计划 3 / Bug 3 / 脚本 2 / 关联 1 / 执行 1 / 文档 1 / 验收 1`);
 
   const ctx = {

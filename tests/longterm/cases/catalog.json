@@ -62,6 +62,8 @@
       "api_scoped": true,
       "layout": "card-list",
       "card": ".bug-card",
+      "card_header_height_tolerance": 12,
+      "layout_note": "Bug 卡片头部含批量选择复选框，容器比其它列表高 12px（与需求页一致）；头部对齐、编号字体、标题两行截断、操作行仍需一致。",
       "cases": [
         { "id": "LT-BUG-01", "name": "Bug 创建、字段校验与转需求约束", "kind": "api" },
         { "id": "LT-BUG-02", "name": "Bug 组合筛选、分类清单与删除", "kind": "api" },
@@ -118,18 +120,6 @@
       "card": ".cat-card",
       "cases": [
         { "id": "LT-CAT-01", "name": "分类盘点、重命名与删除联动", "kind": "api" }
-      ]
-    },
-    {
-      "id": "ai-config",
-      "name": "AI 设置",
-      "route": "#/ai-config",
-      "api": "/ai/config",
-      "api_scoped": false,
-      "layout": "custom",
-      "card": ".model-card",
-      "cases": [
-        { "id": "LT-AI-01", "name": "AI 配置脱敏读取、校验拒绝与隔离配置保存/切换", "kind": "api" }
       ]
     },
     {

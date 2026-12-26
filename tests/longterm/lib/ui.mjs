@@ -5,10 +5,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT, truncate, sleep } from './util.mjs';
 
-const NAV_EXPECT = ['项目', '需求', '计划', 'Bug', '资料', '分类管理', '测试脚本', '测试记录', '云端同步', '约束管理', 'AI 设置', '菜单管理'];
+const NAV_EXPECT = ['项目', '需求', '计划', 'Bug', '资料', '分类管理', '测试脚本', '测试记录', '云端同步', '约束管理', '菜单管理'];
 const TITLE_EXPECT = {
   project: '项目管理', requirement: '需求', plan: '计划管理', bug: 'Bug 管理', script: '测试脚本',
-  testrun: '测试记录', library: '资料', category: '分类管理', 'ai-config': 'AI 接入配置', constraints: '通用约束（dev-board 权威）',
+  testrun: '测试记录', library: '资料', category: '分类管理', constraints: '通用约束（dev-board 权威）',
   'menu-manage': '菜单管理',
 };
 const CARD_PARTS = {
@@ -18,7 +18,6 @@ const CARD_PARTS = {
   bug: { header: '.bug-card__header', title: '.bug-card__title', actions: '.bug-card__actions', copy: '.copy-actions' },
   script: { header: '.script-card__header', title: '.script-card__title', actions: '.script-card__actions', copy: '.copy-actions' },
   library: { header: '.lib-card__header', title: '.lib-card__title', actions: '.lib-card__actions', copy: '.copy-actions' },
-  'ai-config': { header: '.model-card__header', title: '.model-card__name', actions: '.model-card__actions', copy: null },
   category: { header: '.cat-card__top', title: '.cat-card__name', actions: '.cat-card__actions', copy: null },
 };
 
@@ -432,17 +431,12 @@ export async function runUiChecks({ catalog, previewBase, apiBase, pid, log = co
       await page.locator('.cat-search input').fill('');
       await sleep(300);
 
-      // AI 模型卡片
-      await goto('#/ai-config');
-      await page.waitForSelector('.model-card', { timeout: 8000 });
-      assert((await page.locator('.model-card').count()) >= 2, 'AI 模型卡片少于 2 个');
-
       // 约束表格
       await goto('#/constraints');
       await page.waitForSelector('.cons-grid', { timeout: 8000 });
       await page.waitForSelector('.cons-table .el-table__row', { timeout: 8000 });
       assert((await page.locator('.cons-table .el-table__row').count()) >= 1, '约束盘点表无行');
-      return '计划/Bug 搜索、状态 tab、缺口 chip、复制下拉、资料 tab、测试记录抽屉、分类搜索、AI 卡片、约束表均通过';
+      return '计划/Bug 搜索、状态 tab、缺口 chip、复制下拉、资料 tab、测试记录抽屉、分类搜索、约束表均通过';
     });
 
     // ── LT-UI-DETAIL ──
