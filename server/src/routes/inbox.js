@@ -7,7 +7,8 @@ const router = Router();
 router.get('/', (req, res) => {
   const projectId = req.query.project ? String(req.query.project) : null;
   if (!projectId) return res.status(400).json({ success: false, errors: [{ field: 'project', message: '缺少 project 参数' }] });
-  const r = m.listInbox({ project_id: projectId, status: req.query.status || 'pending' });
+  const status = req.query.status === 'all' ? '' : (req.query.status || 'pending');
+  const r = m.listInbox({ project_id: projectId, status });
   if (r.errors) return res.status(404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

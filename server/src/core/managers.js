@@ -204,7 +204,7 @@ const normalizeBug = (r) => (r ? {
   verified_at: r.verified_at || null,
   ai_opinion: r.ai_opinion || '',
 } : r);
-const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), secret_params: parseJson(r.secret_params, []), schedule: r.schedule || '', retry_policy: parseJson(r.retry_policy, {}), notify: parseJson(r.notify, {}), params_schema: parseJson(r.params_schema, []), profiles: parseJson(r.profiles, []) } : r);
+const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), secret_params: parseJson(r.secret_params, []), schedule: r.schedule || '', retry_policy: parseJson(r.retry_policy, {}), notify: parseJson(r.notify, {}), params_schema: parseJson(r.params_schema, []), profiles: parseJson(r.profiles, []), tags: parseJson(r.tags, []) } : r);
 // 执行记录：解析 summary JSON 供详情/对比接口直接使用
 const normalizeRun = (r) => (r ? { ...r, summary: parseJson(r.summary, {}), script_snapshot: parseJson(r.script_snapshot, {}), env_fingerprint: parseJson(r.env_fingerprint, {}), params_json: parseJson(r.params_json, {}) } : r);
 
@@ -896,7 +896,7 @@ export function listScripts({ projectId, q, type, regex, includeLatestRun = fals
     const where = [`${alias}.project_id = ?`];
     const params = [entry.project.id];
     applyQ(where, params, q, ['name', 'command', 'type', 'description'].map((c) => `${alias}.${c}`));
-    if (type) { where.push(`${alias}.type = ?`); params.push(type); }
+    if (type) { where.push(`(${alias}.type = ? OR ${alias}.tags LIKE ?)`); params.push(type, `"%"${type}"%"`); }
     return { where: where.join(' AND '), params };
   };
   // 意图正则收窄：正则语义无法直接下推 SQLite，先用 SQL 做 q/type 预筛，再在内存做正则匹配并分页
@@ -953,12 +953,12 @@ export function createScript(body) {
   if (dup) return { data: normalizeScript(dup) };
   const id = genId('script');
   pRun(entry,
-    `INSERT INTO script (id, project_id, name, type, command, description, params, timeout, gate, secret_params, schedule, retry_policy, notify, params_schema, profiles, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO script (id, project_id, name, type, command, description, params, timeout, gate, secret_params, schedule, retry_policy, notify, params_schema, profiles, tags, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, entry.project.id, body.name, body.type, body.command, body.description || '', JSON.stringify(body.params || {}),
       body.timeout || 300, body.gate || 'none', JSON.stringify(body.secret_params || []),
       body.schedule ? (typeof body.schedule === 'string' ? body.schedule : JSON.stringify(body.schedule)) : '', JSON.stringify(body.retry_policy || {}), JSON.stringify(body.notify || {}),
-      JSON.stringify(body.params_schema || []), JSON.stringify(body.profiles || []), now(), now(), body.client_request_id || null]);
+      JSON.stringify(body.params_schema || []), JSON.stringify(body.profiles || []), JSON.stringify(body.tags || []), now(), now(), body.client_request_id || null]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
 export function updateScript(id, body) {
@@ -971,6 +971,7 @@ export function updateScript(id, body) {
   for (const k of ['name', 'type', 'command', 'timeout', 'description', 'gate']) if (body[k] !== undefined) next[k] = body[k];
   if (body.params !== undefined) next.params = JSON.stringify(body.params);
   if (body.secret_params !== undefined) next.secret_params = JSON.stringify(body.secret_params);
+  if (body.tags !== undefined) next.tags = JSON.stringify(body.tags);
   if (body.schedule !== undefined) next.schedule = body.schedule ? (typeof body.schedule === 'string' ? body.schedule : JSON.stringify(body.schedule)) : '';
   if (body.retry_policy !== undefined) next.retry_policy = JSON.stringify(body.retry_policy);
   if (body.notify !== undefined) next.notify = JSON.stringify(body.notify);
@@ -978,9 +979,9 @@ export function updateScript(id, body) {
   if (body.profiles !== undefined) next.profiles = JSON.stringify(body.profiles);
   next.updated_at = now();
   pRun(entry,
-    'UPDATE script SET name = ?, type = ?, command = ?, description = ?, params = ?, timeout = ?, gate = ?, secret_params = ?, schedule = ?, retry_policy = ?, notify = ?, params_schema = ?, profiles = ?, updated_at = ? WHERE id = ?',
+    'UPDATE script SET name = ?, type = ?, command = ?, description = ?, params = ?, timeout = ?, gate = ?, secret_params = ?, schedule = ?, retry_policy = ?, notify = ?, params_schema = ?, profiles = ?, tags = ?, updated_at = ? WHERE id = ?',
     [next.name, next.type, next.command, next.description || '', next.params, next.timeout, next.gate || 'none', next.secret_params || '[]',
-      next.schedule || '', next.retry_policy || '{}', next.notify || '{}', next.params_schema || '[]', next.profiles || '[]', next.updated_at, id]);
+      next.schedule || '', next.retry_policy || '{}', next.notify || '{}', next.params_schema || '[]', next.profiles || '[]', next.tags || '[]', next.updated_at, id]);
   return { data: normalizeScript(pGet(entry, 'SELECT * FROM script WHERE id = ?', [id])) };
 }
 export function deleteScript(id, projectId) {
@@ -3123,7 +3124,9 @@ export function createInboxMessage({ project_id, entity, entity_id = '', title =
 export function listInbox({ project_id, status = 'pending' } = {}) {
   const entry = project_id ? getProjectDb(project_id) : null;
   if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
-  const rows = pAll(entry, 'SELECT * FROM inbox WHERE project_id = ? AND status = ? ORDER BY created_at DESC LIMIT 100', [project_id, status]);
+  const rows = status
+    ? pAll(entry, 'SELECT * FROM inbox WHERE project_id = ? AND status = ? ORDER BY created_at DESC LIMIT 100', [project_id, status])
+    : pAll(entry, 'SELECT * FROM inbox WHERE project_id = ? ORDER BY created_at DESC LIMIT 100', [project_id]);
   return { data: rows };
 }
 

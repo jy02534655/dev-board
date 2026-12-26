@@ -57,7 +57,7 @@ router.post('/dispatch/:id', (req, res) => {
   const item = m.claimInbox(inboxId, 'desktop-agent');
   if (item.errors) return res.status(409).json({ success: false, errors: item.errors });
 
-  const script = 'E:/游戏/desktop-agent/dispatch.mjs';
+  const script = 'E:/游戏/desktop-agent/dispatch_general.mjs';
   const args = [script, '--client', client, '--prompt', content, '--project', projectId, '--inbox-id', inboxId];
   try {
     const child = spawn('node', args, { cwd: 'E:/游戏/desktop-agent', windowsHide: true, detached: true, stdio: 'ignore' });
