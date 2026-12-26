@@ -30,19 +30,6 @@
           <el-select v-model="theme" size="small" style="width:110px" @change="applyTheme">
             <el-option v-for="t in themeOptions" :key="t.value" :label="t.label" :value="t.value" />
           </el-select>
-          <el-select
-            v-model="targetClient"
-            size="small"
-            style="width:170px"
-            :placeholder="$t('desktopAgent.targetPlaceholder')"
-            filterable
-            allow-create
-            default-first-option
-            clearable
-            @change="onTargetClientChange"
-          >
-            <el-option v-for="c in clientOptions" :key="c" :label="c" :value="c" />
-          </el-select>
           <el-button size="small" :icon="Key" text :title="$t('common.tokenTitle')" @click="configToken">{{ $t('common.token') }}</el-button>
         </div>
       </header>
@@ -124,16 +111,6 @@ const themeOptions = [
 ];
 
 const theme = ref('light');
-
-// 桌面驱动：目标 AI 客户端窗口标题（顶部导航下拉切换，发送即自动投递到该客户端）
-const onTargetClientChange = async (val) => {
-  const title = String(val || '').trim();
-  await saveTargetClient(title);
-  if (title && !clientOptions.value.includes(title)) {
-    clientOptions.value = [title, ...clientOptions.value];
-  }
-};
-
 // 访问令牌配置：仅当服务端设置了 DEVBOARD_TOKEN 时需要填写（保存在本机 localStorage）
 const configToken = async () => {
   try {
@@ -226,8 +203,6 @@ onMounted(async () => {
   theme.value = saved;
   applyTheme(saved);
   await loadProjects();
-  await loadTargetClient();
-  await loadClientOptions();
   // 首次使用令牌模式时，用令牌换取 HttpOnly Cookie（供图片/EventSource/日志新窗口复用）
   if (getAuthToken()) { try { await fetch('/api/projects', { headers: { Authorization: `Bearer ${getAuthToken()}` } }); } catch { /* ignore */ } }
 });

@@ -164,7 +164,6 @@
 
     <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" @refresh="loadReq" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
-    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
 </template>
 
@@ -172,7 +171,7 @@
 import { ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { Search, MagicStick } from '@element-plus/icons-vue';
+import { Search } from '@element-plus/icons-vue';
 import { useProjectStore } from '@/composition/projectStore';
 import { syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -183,9 +182,7 @@ import {
 } from '@/api/library';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import LibraryDetail from './detail.vue';
-import LibraryEdit from './edit.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import LibraryEdit from './edit.vue';import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -232,9 +229,7 @@ const syncQuery = () => {
 };
 
 const detailRef = ref(null);
-const editRef = ref(null);
-const aiIntakeRef = ref(null);
-const syncing = ref(false);
+const editRef = ref(null);const syncing = ref(false);
 
 const tabLabel = (name) => {
   const base = t(`lib.tabs.${name}`);
@@ -354,21 +349,6 @@ const openAdd = () => { editRef.value?.show(tab.value, null); };
 const onDetailEditReq = (req) => {
   detailRef.value?.hideDialog();
   editRef.value?.show('requirement', req);
-};
-
-// AI 快速录入需求（资料库页）：失败时弹窗保留草稿
-const applyAiRequirement = async (data) => {
-  await createRequirement({
-    project_id: currentProjectId.value,
-    id: data.id,
-    kind: data.kind || 'requirement',
-    title: data.title || '(未命名需求)',
-    category: data.category || '',
-    basis: data.basis || '',
-    related: data.related || '',
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  loadReq();
 };
 
 const onReqCheck = async (r) => {

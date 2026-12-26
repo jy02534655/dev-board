@@ -10,9 +10,6 @@
         <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
-        <el-button @click="aiIntakeRef?.show()">
-          <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
-        </el-button>
       </div>
 
       <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
@@ -146,9 +143,6 @@
               <div class="bug-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
-                <el-button size="small" link type="primary" @click="openAiAdjust(row)">
-                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
-                </el-button>
                 <el-button
                   v-if="(row.status === 'fixed' || row.status === 'transferred') && !row.verified_at"
                   size="small"
@@ -185,9 +179,6 @@
 
     <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" @deleted="onDeleted" />
-    <AiIntake ref="aiIntakeRef" entity="bug" :project-id="currentProjectId" :apply-fn="applyAiBug" />
-    <AiUpdate ref="aiUpdateRef" entity="bug" :id="aiTarget?.id || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
-
     <el-image-viewer
       v-if="viewer.visible"
       :url-list="viewer.urls"
@@ -203,8 +194,6 @@ import { ref, reactive, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search, MagicStick } from '@element-plus/icons-vue';
-import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, editBug, setBugArchived, checkBug } from '@/api/bug';
@@ -212,9 +201,6 @@ import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import AiUpdate from '@/components/AiUpdate.vue';
-import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -380,44 +366,8 @@ watch(() => route.query.status, (s) => {
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
-const aiIntakeRef = ref(null);
-const aiUpdateRef = ref(null);
-const aiTarget = ref(null);
-
 const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
 const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
-
-// 列表直接对单条 Bug 做 AI 调整，不必先打开详情
-const openAiAdjust = async (row) => {
-  aiTarget.value = row;
-  await nextTick();
-  aiUpdateRef.value?.show();
-};
-const onAiAdjusted = async ({ data }) => {
-  if (!aiTarget.value) return;
-  await editBug({ id: aiTarget.value.id, project_id: aiTarget.value.project_id, ...data });
-  ElMessage.success(t('message.saveSuccess'));
-  onDataChanged();
-};
-
-// AI 快速录入：把 AI 提取的结构化字段直接建成 Bug（作为 applyFn 交给 AiIntake，失败时弹窗保留草稿）
-const applyAiBug = async (data) => {
-  await addBug({
-    project_id: currentProjectId.value,
-    title: data.title || '(未命名问题)',
-    type: data.type || '',
-    severity: data.severity || 'normal',
-    description: data.description || '',
-    steps: data.steps || '',
-    expected: data.expected || '',
-    actual: data.actual || '',
-    code_location: data.code_location || '',
-    env: data.env || '',
-    status: 'open',
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  search();
-};
 
 const onCheck = async (row) => {
   await checkBug(row.id, row.project_id);

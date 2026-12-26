@@ -10,13 +10,14 @@
         <el-button type="primary" @click="dialogCtrl.showAddDialog(null)">
           <el-icon><Plus /></el-icon>{{ $t('common.add') }}
         </el-button>
-        <el-button @click="aiIntakeRef?.show()">
-          <el-icon><MagicStick /></el-icon>{{ $t('ai.intake') }}
-        </el-button>
       </div>
 
       <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
-        <el-tab-pane v-for="s in tabNames" :key="s" :name="s" :label="tabLabel(s)" />
+        <el-tab-pane v-for="s in tabNames" :key="s" :name="s">
+          <template #label>
+            <span class="tab-dot" :style="{ background: statusColor(s) }"></span>{{ tabLabel(s) }}
+          </template>
+        </el-tab-pane>
       </el-tabs>
 
       <div class="filter-bar">
@@ -126,9 +127,6 @@
               <div class="plan-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
-                <el-button size="small" link type="primary" @click="openAiAdjust(row)">
-                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
-                </el-button>
                 <el-button
                   v-if="row.status !== 'done' && row.status !== 'archived'"
                   size="small"
@@ -162,8 +160,6 @@
 
     <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
     <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="onDataChanged" @deleted="onDeleted" />
-    <AiIntake ref="aiIntakeRef" entity="plan" :project-id="currentProjectId" :apply-fn="applyAiPlan" />
-    <AiUpdate ref="aiUpdateRef" entity="plan" :id="aiTarget?.id || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
   </div>
 </template>
 
@@ -172,7 +168,7 @@ import { ref, reactive, watch, onMounted, onDeactivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search, MagicStick, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
+import { Plus, Search, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -181,8 +177,6 @@ import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
 import PlanDetail from './detail.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import AiUpdate from '@/components/AiUpdate.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
 
@@ -303,10 +297,6 @@ watch(() => route.query.status, (s) => {
 
 const dialogRef = ref(null);
 const detailRef = ref(null);
-const aiIntakeRef = ref(null);
-const highlightId = ref('');
-const aiUpdateRef = ref(null);
-const aiTarget = ref(null);
 
 const openDetail = async (row) => {
   try {
@@ -320,28 +310,6 @@ const openDetail = async (row) => {
 const goRequirement = (rid) => {
   if (!rid) return;
   router.push({ name: 'requirements', query: { q: rid } });
-};
-
-// 列表直接对单条计划做 AI 调整；概述/验收在 config 里，提交时按 config 结构合并
-const openAiAdjust = async (row) => {
-  aiTarget.value = row;
-  await nextTick();
-  aiUpdateRef.value?.show();
-};
-const onAiAdjusted = async ({ data }) => {
-  if (!aiTarget.value) return;
-  const { summary, acceptance, ...rest } = data || {};
-  const config = {};
-  if (summary !== undefined) config.summary = summary;
-  if (acceptance !== undefined) config.acceptance = acceptance;
-  await editPlan({
-    ...rest,
-    id: aiTarget.value.id,
-    project_id: aiTarget.value.project_id,
-    ...(Object.keys(config).length ? { config } : {}),
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  onDataChanged();
 };
 
 // 归档 / 取消归档：归档时记住原状态，取消归档时恢复，避免 done 计划被降级成 planning
@@ -391,28 +359,6 @@ const onMarkDone = async (row) => {
     }
     /* 单条缺口已由 request 层提示 */
   }
-};
-
-// AI 快速录入计划：AI 已从项目需求候选中选出 requirement_ids（缺失时前端已拦截），失败时弹窗保留草稿
-const applyAiPlan = async (data) => {
-  if (!Array.isArray(data.requirement_ids) || !data.requirement_ids.length) {
-    ElMessage.warning(t('plan.fields.requirementsRequired'));
-    throw { field: 'requirement_ids', errors: [{ field: 'requirement_ids', message: t('plan.fields.requirementsRequired') }] };
-  }
-  await addPlan({
-    project_id: currentProjectId.value,
-    title: data.title || '(未命名计划)',
-    category: data.category || '',
-    priority: data.priority || '',
-    status: data.status || 'planning',
-    requirement_ids: data.requirement_ids,
-    config: {
-      summary: data.summary || '',
-      acceptance: data.acceptance || '',
-    },
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  search();
 };
 
 // 从 Bug 详情/卡片跳转过来：定位并打开指定计划
@@ -477,6 +423,14 @@ const planStatusType = (s) => ({
   planning: 'info', in_progress: 'warning', done: 'success', archived: 'info'
 }[s] || 'info');
 
+const statusColor = (s) => ({
+  all: 'var(--text-secondary)',
+  planning: 'var(--accent)',
+  in_progress: 'var(--warning)',
+  done: 'var(--success)',
+  archived: 'color-mix(in srgb, var(--text-secondary) 40%, var(--text-tertiary) 60%)',
+}[s] || 'var(--text-secondary)');
+
 const priorityType = (p) => ({
   P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info'
 }[p] || 'info');
@@ -511,6 +465,10 @@ const formatDateTime = (iso) => {
 <style scoped>
 .status-tabs { margin-bottom: 2px; }
 .status-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 16px; }
+.tab-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 5px; vertical-align: middle; flex-shrink: 0;
+}
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;

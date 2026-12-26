@@ -193,16 +193,6 @@
       </div>
     </template>
   </el-dialog>
-
-    <AiIntake
-      ref="aiChatRef"
-      entity="plan"
-      :project-id="plan?.project_id || ''"
-      :record-id="plan?.id || ''"
-      :record-label="plan ? (plan.id + ' ' + plan.title) : ''"
-      :quick-actions="['opinion']"
-      :apply-fn="applyAiPlan"
-    />
     <TestCaseDialog ref="caseRef" />
     <ExecutionDrawer :run-id="activeRunId" :project-id="plan?.project_id || ''" @closed="activeRunId = ''" />
 
@@ -235,9 +225,7 @@ import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 import { ajaxBack, ajaxBackAll } from '@/utils/request';
 import { getPlan, editPlan, removePlan, verifyPlan, addPlan } from '@/api/plan';
-import FilePreview from '@/components/file/preview.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import TestCaseDialog from '@/components/TestCaseDialog.vue';
+import FilePreview from '@/components/file/preview.vue';import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import CopyId from '@/components/CopyId.vue';
 
@@ -249,22 +237,6 @@ const plan = ref(null);
 const aiChatRef = ref(null);
 
 // AI 录入新计划（与列表页一致：必须关联需求，成功后通知列表刷新）
-const applyAiPlan = async (data) => {
-  if (!Array.isArray(data.requirement_ids) || !data.requirement_ids.length) {
-    throw { errors: [{ field: 'requirement_ids', message: t('plan.fields.requirementsRequired') }] };
-  }
-  await addPlan({
-    project_id: plan.value?.project_id,
-    title: data.title || '(未命名计划)',
-    category: data.category || '',
-    priority: data.priority || '',
-    status: data.status || 'planning',
-    requirement_ids: data.requirement_ids,
-    config: { summary: data.summary || '', acceptance: data.acceptance || '' },
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  emit('updated');
-};
 const planBugs = ref([]);
 // 计划级人工验证（写 kind=manual 的 test_run）
 const verifyVisible = ref(false);

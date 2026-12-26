@@ -129,19 +129,6 @@
       </div>
     </template>
   </el-dialog>
-
-    <AiIntake
-      ref="aiChatRef"
-      entity="requirement"
-      :project-id="req?.project_id || ''"
-      :record-id="req?.key || ''"
-      :record-label="req ? (req.id + ' ' + req.title) : ''"
-      :quick-actions="['opinion', 'update']"
-      :apply-fn="applyAiRequirement"
-      @open-update="openAiUpdate"
-      @opinion-saved="refreshReq"
-    />
-    <AiUpdate ref="updateRef" entity="requirement" :id="req?.key || ''" :project-id="req?.project_id || ''" @updated="onReqAiUpdated" />
 </template>
 
 <script setup>
@@ -149,11 +136,7 @@ import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { compositionDialogBase } from '@/composition/dialog/Base';
-import FilePreview from '@/components/file/preview.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import CopyId from '@/components/CopyId.vue';
-import AiUpdate from '@/components/AiUpdate.vue';
-import { updateRequirement, getRequirement, createRequirement } from '@/api/library';
+import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';import { updateRequirement, getRequirement, createRequirement } from '@/api/library';
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq', 'refresh']);
@@ -162,30 +145,10 @@ const type = ref('doc');
 const doc = ref(null);
 const acc = ref(null);
 const req = ref(null);
-const aiChatRef = ref(null);
-const updateRef = ref(null);
-const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
-
-const openAiUpdate = () => { updateRef.value?.show(); };
-// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
+const { isShow, showDialogByData, hideDialog } = compositionDialogBase();// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
 const refreshReq = async () => {
   if (!req.value) return;
   try { req.value = await getRequirement(req.value.key, req.value.project_id); } catch { /* request 层已提示 */ }
-};
-
-// AI 录入新需求（与列表页同一创建链路，成功后通知列表刷新）
-const applyAiRequirement = async (data) => {
-  await createRequirement({
-    project_id: req.value?.project_id,
-    id: data.id,
-    kind: data.kind || 'requirement',
-    title: data.title || '(未命名需求)',
-    category: data.category || '',
-    basis: data.basis || '',
-    related: data.related || '',
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  emit('refresh');
 };
 
 const dialogTitle = computed(() => {
@@ -217,23 +180,6 @@ const show = (tp, data) => {
 };
 
 const onClose = () => { doc.value = null; acc.value = null; req.value = null; };
-
-const onReqAiUpdated = async ({ data }) => {
-  if (!req.value) return;
-  try {
-    const res = await updateRequirement(req.value.key, {
-      project_id: req.value.project_id,
-      title: data.title || undefined,
-      category: data.category || undefined,
-      basis: data.basis || undefined,
-      impl_status: data.impl_status || undefined,
-      related: data.related || undefined,
-    });
-    if (res?.data) req.value = res.data;
-    ElMessage.success(t('message.saveSuccess'));
-    emit('editReq', req.value);
-  } catch { /* 错误已由 request 层提示 */ }
-};
 
 defineExpose({ show, hideDialog });
 </script>

@@ -199,17 +199,6 @@
     </template>
   </el-dialog>
 
-    <AiIntake
-      ref="aiChatRef"
-      entity="bug"
-      :project-id="bug?.project_id || ''"
-      :record-id="bug?.id || ''"
-      :record-label="bug ? (bug.id + ' ' + bug.title) : ''"
-      :quick-actions="['opinion', 'planDraft']"
-      :apply-fn="applyAiBug"
-      @open-plan-draft="openPlanDraft"
-      @opinion-saved="refreshBug"
-    />
 
     <!-- AI 生成计划草稿：确认后建计划并关联本 Bug -->
 </template>

@@ -10,9 +10,6 @@
         <el-button type="primary" @click="openAdd">
           <el-icon><Plus /></el-icon>{{ $t('requirement.addTitle') }}
         </el-button>
-        <el-button @click="aiIntakeRef?.show()">
-          <el-icon><MagicStick /></el-icon>{{ $t('requirement.aiIntake') }}
-        </el-button>
         <el-button v-if="summary.stale_link_count" :loading="cleaning" @click="cleanupLinks">
           {{ $t('requirement.cleanupLinks', { n: summary.stale_link_count }) }}
         </el-button>
@@ -136,9 +133,6 @@
                 <el-button size="small" link type="primary" @click="openDetail(r)">{{ $t('requirement.detail') }}</el-button>
                 <el-button v-if="canCreatePlan(r)" size="small" link type="primary" @click="createPlan(r)">{{ $t('requirement.createPlan') }}</el-button>
                 <el-button size="small" link type="primary" @click="openEdit(r)">{{ $t('common.edit') }}</el-button>
-                <el-button size="small" link type="primary" @click="openAiAdjust(r)">
-                  <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
-                </el-button>
                 <el-button v-if="canDelete(r)" size="small" link type="danger" @click="onRemove(r)">{{ $t('common.delete') }}</el-button>
                 <el-button
                   v-else
@@ -189,9 +183,7 @@
     <PlanEdit ref="planEditRef" @submitSuccess="refreshAfterAction" />
     <TestCaseDialog ref="caseRef" />
     <ExecutionDrawer :run-id="activeRunId" :project-id="currentProjectId" @closed="activeRunId = ''" />
-    <AiUpdate ref="aiUpdateRef" entity="requirement" :id="aiTarget?.key || ''" :project-id="aiTarget?.project_id || ''" @updated="onAiAdjusted" />
     <LibraryEdit ref="editRef" @submitSuccess="onEdited" />
-    <AiIntake ref="aiIntakeRef" entity="requirement" :project-id="currentProjectId" :apply-fn="applyAiRequirement" />
   </div>
 </template>
 
@@ -200,7 +192,7 @@ import { ref, reactive, computed, watch, onMounted, onDeactivated, nextTick } fr
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Search, MagicStick, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue';
+import { Plus, Search, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -216,10 +208,7 @@ import PlanDetail from '@/views/plan/detail.vue';
 import PlanEdit from '@/views/plan/edit.vue';
 import LibraryEdit from '@/views/library/edit.vue';
 import TestCaseDialog from '@/components/TestCaseDialog.vue';
-import ExecutionDrawer from '@/components/execution/Drawer.vue';
-import AiIntake from '@/components/AiIntake.vue';
-import AiUpdate from '@/components/AiUpdate.vue';
-import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import ExecutionDrawer from '@/components/execution/Drawer.vue';import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -386,16 +375,11 @@ const formatDateTime = (iso) => {
 };
 
 const detailRef = ref(null);
-const editRef = ref(null);
-const aiIntakeRef = ref(null);
-const closureRef = ref(null);
+const editRef = ref(null);const closureRef = ref(null);
 const planDetailRef = ref(null);
 const planEditRef = ref(null);
 const caseRef = ref(null);
 const activeRunId = ref('');
-const aiUpdateRef = ref(null);
-const aiTarget = ref(null);
-
 const openDetail = (row) => detailRef.value?.show(row);
 const openAdd = () => editRef.value?.show('requirement', null);
 const openEdit = (row) => { detailRef.value?.hideDialog(); editRef.value?.show('requirement', row); };
@@ -414,19 +398,6 @@ const canCreatePlan = (r) => r.kind === 'requirement' && !['implemented', 'archi
 const canDelete = (r) => !(Number(r.plan_count) > 0) && !(r.plan_ids || []).length && !(r.bug_ids || []).length;
 
 const openClosure = (r, tab) => { closureRef.value?.show(r, tab); };
-
-// 列表直接对单条需求做 AI 调整（改标题/分类/依据/关联等），无需先开详情
-const openAiAdjust = async (r) => {
-  aiTarget.value = r;
-  await nextTick();
-  aiUpdateRef.value?.show();
-};
-const onAiAdjusted = async ({ data }) => {
-  if (!aiTarget.value) return;
-  await editRequirement(aiTarget.value.key, { project_id: aiTarget.value.project_id, ...data });
-  ElMessage.success(t('message.saveSuccess'));
-  refreshAfterAction();
-};
 
 const openPlanDialog = async (id) => {
   if (!id) return;
@@ -473,21 +444,6 @@ const onRemove = (r) => {
       dataStore.refresh({ state: 2 });
       loadSummary();
     }).catch(() => {});
-};
-
-// AI 快速录入需求：编号必填（AI 参考现有编号风格草拟，可编辑），失败时弹窗保留草稿
-const applyAiRequirement = async (data) => {
-  await addRequirement({
-    project_id: currentProjectId.value,
-    id: data.id,
-    kind: data.kind || 'requirement',
-    title: data.title || '(未命名需求)',
-    category: data.category || '',
-    basis: data.basis || '',
-    related: data.related || '',
-  });
-  ElMessage.success(t('message.saveSuccess'));
-  search();
 };
 
 watch(currentProjectId, (pid) => {
