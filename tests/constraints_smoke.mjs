@@ -3,9 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { initProjectConstraints, getConstraintsVersion, getConstraintsStatus, readCustomConstraints, writeCustomConstraints, writeConstraintsToAgents, CONSTRAINTS_START, CONSTRAINTS_END } from '../server/src/core/constraints.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-constraints-'));
+// 同步历史隔离到临时数据目录（必须在导入 constraints.js 之前设置），避免污染真实 server/data
+process.env.DEVBOARD_DATA_DIR = path.join(tmp, 'data');
+const {
+  initProjectConstraints, getConstraintsVersion, getConstraintsStatus, readCustomConstraints,
+  writeCustomConstraints, writeConstraintsToAgents, syncConstraintsToRegisteredProjects,
+  readConstraintSyncLog, CONSTRAINTS_START, CONSTRAINTS_END,
+} = await import('../server/src/core/constraints.js');
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fxRoot = path.join(repoRoot, 'tests', '.tmp-consmgr'); // 仓库内目录：不被 os.tmpdir 排除规则判为 test 项目
 let pass = 0, fail = 0;
@@ -66,6 +72,8 @@ try {
   };
   const freshDir = mk('fresh', t3);
   const staleDir = mk('stale', t3.replace(`版本：${getConstraintsVersion()}`, '版本：deadbeef0000'));
+  // 版本号仍是当前值，但块内正文被手改：应识别为 modified 而不是 latest
+  const modifiedDir = mk('modified', t3.replace('## 一、门禁互斥：先查是否已有门禁在跑，有就等待或跳过', '## 一、门禁互斥：被手改过的标题'));
   const noblockDir = mk('noblock', '# 自定义约定\n\n没有托管块。\n');
   const nofileDir = mk('nofile');
   const st = getConstraintsStatus({ projects: [
@@ -73,6 +81,7 @@ try {
     { id: 'p_tmp', name: '临时目录项目', path: tmp },
     { id: 'p_latest', name: '最新项目', path: freshDir },
     { id: 'p_stale', name: '落后项目', path: staleDir },
+    { id: 'p_modified', name: '内容被手改项目', path: modifiedDir },
     { id: 'p_noblock', name: '缺块项目', path: noblockDir },
     { id: 'p_nofile', name: '无文件项目', path: nofileDir },
     { id: 'p_nodir', name: '目录缺失项目', path: path.join(fxRoot, 'no-such-dir') },
@@ -84,11 +93,16 @@ try {
   ok('临时目录项目标记 kind=test', row('p_tmp')?.kind === 'test');
   ok('最新项目识别 latest', row('p_latest')?.status === 'latest' && row('p_latest')?.up_to_date === true);
   ok('落后项目识别 outdated', row('p_stale')?.status === 'outdated' && row('p_stale')?.block_version === 'deadbeef0000');
+  ok('版本一致但块内容被手改识别 modified', row('p_modified')?.status === 'modified' && row('p_modified')?.up_to_date === false && row('p_modified')?.block_version === getConstraintsVersion());
   ok('缺托管块识别 no_block', row('p_noblock')?.status === 'no_block');
   ok('无 AGENTS.md 识别 no_file', row('p_nofile')?.status === 'no_file');
   ok('目录缺失识别 no_dir', row('p_nodir')?.status === 'no_dir');
-  ok('待同步统计只计普通项目（=4）', st.data.outdated === 4, `outdated=${st.data.outdated}`);
+  ok('待同步统计只计普通项目（=5，含 modified）', st.data.outdated === 5, `outdated=${st.data.outdated}`);
   ok('latest 统计按状态计数含 test 项目（=2）', st.data.latest === 2, `latest=${st.data.latest}`);
+  ok('状态返回权威源路径/修改时间/全文', st.data.source?.path === 'docs/项目硬约束.md' && !!st.data.source?.mtime && (st.data.source?.markdown || '').includes('项目硬约束'));
+  ok('状态返回分节正文（首节含门禁内容）', Array.isArray(st.data.sections) && st.data.sections.length >= 8 && (st.data.sections[0].body || '').length > 0 && (st.data.sections[0].title || '').startsWith('一、'));
+  ok('状态返回同步历史数组', Array.isArray(st.data.history));
+  ok('状态行带 AGENTS.md 修改时间', !!row('p_latest')?.agents_mtime);
 
   // 6. 项目自定义约束（REQ-CONSMGR-002）：读写幂等、块外保留、同步不碰自定义块、标记注入拒绝
   const ccDir = mk('custom', t3);
@@ -124,6 +138,36 @@ try {
   // 边界：无 AGENTS.md / 有文件无块
   ok('无 AGENTS.md 读取返回 no_file', readCustomConstraints(nofileDir).data?.status === 'no_file');
   ok('无托管块读取返回 no_block', readCustomConstraints(noblockDir).data?.status === 'no_block');
+  ok('读取自定义约束返回文件路径与 mtime', !!ccRead.data?.path?.endsWith('AGENTS.md') && !!ccRead.data?.mtime);
+  // 无 AGENTS.md 时保存：后端会自动创建文件（界面口径需与此一致，允许保存并提示将创建）
+  const wNoFile = writeCustomConstraints(nofileDir, '无文件项目自定义约束。');
+  ok('无 AGENTS.md 时保存自定义约束自动创建文件', wNoFile.data?.saved === true && fs.existsSync(path.join(nofileDir, 'AGENTS.md')) && readCustomConstraints(nofileDir).data?.content === '无文件项目自定义约束。', JSON.stringify(wNoFile.errors || {}));
+  // 目录缺失：读取返回 dir_exists=false，保存返回明确错误（不再 500）
+  const noDirCustom = readCustomConstraints(path.join(fxRoot, 'no-such-dir'));
+  ok('目录缺失读取自定义约束返回 dir_exists=false', noDirCustom.data?.status === 'no_file' && noDirCustom.data?.dir_exists === false);
+  const wNoDir = writeCustomConstraints(path.join(fxRoot, 'no-such-dir'), 'x');
+  ok('目录缺失保存自定义约束返回错误', Array.isArray(wNoDir.errors) && wNoDir.errors.length > 0);
+
+  // 7. 同步预览（diff 数据）与同步历史（注入项目列表，不读注册库）
+  const syncLatestDir = mk('sync-latest', t3);
+  const syncStaleDir = mk('sync-stale', t3.replace(`版本：${getConstraintsVersion()}`, '版本：deadbeef0000'));
+  const syncProjects = [
+    { id: 'p_sync_latest', name: '同步-最新', path: syncLatestDir },
+    { id: 'p_sync_stale', name: '同步-落后', path: syncStaleDir },
+  ];
+  const dry = syncConstraintsToRegisteredProjects({ projects: syncProjects, dryRun: true });
+  const dLatest = dry.data?.results?.find((r) => r.project_id === 'p_sync_latest');
+  const dStale = dry.data?.results?.find((r) => r.project_id === 'p_sync_stale');
+  ok('dry-run 最新项目返回 unchanged 且不带 diff 文本', dLatest?.action === 'unchanged' && dLatest?.before === undefined && dLatest?.after === undefined, JSON.stringify(dLatest || {}));
+  ok('dry-run 落后项目返回 would_updated + from_version', dStale?.action === 'would_updated' && dStale?.from_version === 'deadbeef0000', JSON.stringify({ a: dStale?.action, f: dStale?.from_version }));
+  ok('dry-run 携带写入前后托管块文本', typeof dStale?.before === 'string' && dStale.before.includes('版本：deadbeef0000') && typeof dStale?.after === 'string' && dStale.after.includes(`版本：${getConstraintsVersion()}`));
+  ok('dry-run 不写盘', fs.readFileSync(path.join(syncStaleDir, 'AGENTS.md'), 'utf-8').includes('版本：deadbeef0000'));
+  const real = syncConstraintsToRegisteredProjects({ projects: syncProjects });
+  ok('真实同步只改落后项目', real.data?.changed === 1 && real.data?.results?.find((r) => r.project_id === 'p_sync_stale')?.action === 'updated' && real.data?.results?.find((r) => r.project_id === 'p_sync_latest')?.action === 'unchanged', JSON.stringify(real.data || {}));
+  const log = readConstraintSyncLog(10);
+  ok('同步历史记录本次写入（含 from/to 版本）', log.length >= 1 && log[0].project_id === 'p_sync_stale' && log[0].from_version === 'deadbeef0000' && log[0].to_version === getConstraintsVersion(), JSON.stringify(log[0] || {}));
+  const afterReal = getConstraintsStatus({ projects: syncProjects });
+  ok('同步后落后项目变为 latest', afterReal.data?.projects?.find((p) => p.project_id === 'p_sync_stale')?.status === 'latest');
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fs.rmSync(fxRoot, { recursive: true, force: true }); } catch { /* ignore */ }

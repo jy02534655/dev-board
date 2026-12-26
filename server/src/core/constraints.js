@@ -16,6 +16,10 @@ import { regAll } from './db.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HARD_CONSTRAINTS_PATH = path.resolve(__dirname, '../../../docs/项目硬约束.md');
 const SELF_PROJECT_ROOT = path.resolve(__dirname, '../../..');
+// 同步历史落服务端数据目录（与 db.js 同口径，避免循环依赖）
+const DATA_DIR = process.env.DEVBOARD_DATA_DIR ? path.resolve(process.env.DEVBOARD_DATA_DIR) : path.resolve(__dirname, '../../data');
+const SYNC_LOG_PATH = path.join(DATA_DIR, 'constraint-sync-log.jsonl');
+const SYNC_LOG_LIMIT = 20;
 
 export const CONSTRAINTS_START = '<!-- dev-board:constraints:start -->';
 export const CONSTRAINTS_END = '<!-- dev-board:constraints:end -->';
@@ -81,7 +85,10 @@ function planAgentsUpdate(projectPath) {
   const agentsPath = path.join(projectPath, 'AGENTS.md');
   const fileExisted = fs.existsSync(agentsPath);
   const existing = fileExisted ? fs.readFileSync(agentsPath, 'utf-8') : '';
-  const hasBlock = BLOCK_RE.test(existing);
+  const existingMatch = BLOCK_RE.exec(existing);
+  const hasBlock = !!existingMatch;
+  const existingBlock = hasBlock ? existingMatch[0] : '';
+  const fromVersion = existingBlock ? (/版本：([0-9a-f]{12})/.exec(existingBlock)?.[1] || null) : null;
   let next;
   if (hasBlock) {
     next = existing.replace(BLOCK_RE, block);
@@ -97,7 +104,35 @@ function planAgentsUpdate(projectPath) {
     else if (hasBlock) action = 'updated';
     else action = 'appended';
   }
-  return { agentsPath, fileExisted, hasBlock, changed, next, action, version };
+  return {
+    agentsPath, fileExisted, hasBlock, changed, next, action, version,
+    before: existingBlock, after: block, from_version: fromVersion,
+  };
+}
+
+function normalizeBlockText(text) {
+  return String(text || '').replace(/\r\n/g, '\n').trim();
+}
+
+function blockContentHash(text) {
+  return crypto.createHash('sha256').update(normalizeBlockText(text)).digest('hex').slice(0, 12);
+}
+
+// 同步历史（JSONL 追加，读取最近 N 条，新的在前）
+function appendConstraintSyncLog(entries) {
+  if (!entries.length) return;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.appendFileSync(SYNC_LOG_PATH, entries.map((e) => JSON.stringify(e)).join('\n') + '\n', 'utf-8');
+  } catch { /* 历史记录失败不影响同步结果 */ }
+}
+
+export function readConstraintSyncLog(limit = SYNC_LOG_LIMIT) {
+  try {
+    if (!fs.existsSync(SYNC_LOG_PATH)) return [];
+    const lines = fs.readFileSync(SYNC_LOG_PATH, 'utf-8').split(/\r?\n/).filter(Boolean);
+    return lines.slice(-limit).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
 }
 
 // 把通用约束章节写入项目 AGENTS.md（追加或按版本更新托管块；保留块外自定义内容）
@@ -159,20 +194,24 @@ export function initProjectConstraints(projectPath) {
 // 把最新约束同步到已登记项目。
 // - 不指定 projectIds 时：同步全部已登记项目，但跳过 dev-board 自身与系统临时目录下的测试项目
 // - dryRun=true：只计算将发生的动作，不写入
-export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun = false } = {}) {
+// - projects 可注入（冒烟测试隔离用）；缺省读注册库
+export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun = false, projects: injected = null } = {}) {
   const version = getConstraintsVersion();
   if (!version) return { errors: [{ field: 'constraints', message: '模板文件不存在或格式异常' }] };
 
-  let projects = [];
-  try {
-    projects = regAll('SELECT id, name, path FROM project ORDER BY created_at');
-  } catch (e) {
-    return { errors: [{ field: 'registry', message: e?.message || '读取项目注册表失败' }] };
+  let projects = injected;
+  if (!projects) {
+    try {
+      projects = regAll('SELECT id, name, path FROM project ORDER BY created_at');
+    } catch (e) {
+      return { errors: [{ field: 'registry', message: e?.message || '读取项目注册表失败' }] };
+    }
   }
   const explicit = Array.isArray(projectIds) && projectIds.length > 0;
   const wanted = explicit ? new Set(projectIds.map(String)) : null;
   const tmpRoot = path.resolve(os.tmpdir()).toLowerCase();
   const results = [];
+  const logEntries = [];
 
   for (const p of projects) {
     if (wanted && !wanted.has(p.id)) continue;
@@ -191,16 +230,31 @@ export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun 
       continue;
     }
     if (dryRun) {
-      results.push({ project_id: p.id, name: p.name, path: abs, action: plan.changed ? `would_${plan.action}` : 'unchanged', version: plan.version });
+      const item = {
+        project_id: p.id, name: p.name, path: abs,
+        action: plan.changed ? `would_${plan.action}` : 'unchanged',
+        version: plan.version, from_version: plan.from_version,
+      };
+      // 仅变更项携带写入前/后托管块文本，供前端渲染 diff（未变更项无需预览）
+      if (plan.changed) { item.before = plan.before; item.after = plan.after; }
+      results.push(item);
       continue;
     }
     const r = writeConstraintsToAgents(abs);
+    const changed = !!r.written;
     results.push({
       project_id: p.id, name: p.name, path: abs,
-      action: r.action || (r.written ? 'updated' : 'unchanged'),
-      changed: !!r.written, version: r.version, has_block: r.has_block,
+      action: r.action || (changed ? 'updated' : 'unchanged'),
+      changed, version: r.version, from_version: plan.from_version, has_block: r.has_block,
     });
+    if (changed) {
+      logEntries.push({
+        at: new Date().toISOString(), project_id: p.id, name: p.name,
+        action: r.action, from_version: plan.from_version, to_version: r.version,
+      });
+    }
   }
+  if (!dryRun) appendConstraintSyncLog(logEntries);
 
   if (explicit) {
     const found = new Set(results.map((r) => r.project_id));
@@ -223,16 +277,21 @@ export function syncConstraintsToRegisteredProjects({ projectIds = null, dryRun 
 // ─── 约束托管块状态盘点（约束管理模块，需求 REQ-CONSMGR-001） ───
 
 // 解析单个项目 AGENTS.md 的托管块状态
-// status: latest（版本一致）/ outdated（版本落后）/ no_block（无托管块或块内无版本行）/ no_file（无 AGENTS.md）
-function readProjectBlockStatus(absPath, version) {
-  const item = { has_block: false, block_version: null, status: 'no_file' };
+// status: latest（版本与内容均一致）/ modified（版本一致但块内容被手改）/ outdated（版本落后）/ no_block（无托管块或块内无版本行）/ no_file（无 AGENTS.md）
+function readProjectBlockStatus(absPath, version, expectedBlock = '') {
+  const item = { has_block: false, block_version: null, status: 'no_file', agents_mtime: null };
   const agentsPath = path.join(absPath, 'AGENTS.md');
   if (!fs.existsSync(agentsPath)) return item;
+  item.agents_mtime = fs.statSync(agentsPath).mtime.toISOString();
   const m = BLOCK_RE.exec(fs.readFileSync(agentsPath, 'utf-8'));
   if (!m) return { ...item, status: 'no_block' };
   const vm = /版本：([0-9a-f]{12})/.exec(m[0]);
   if (!vm) return { ...item, status: 'no_block' };
-  return { has_block: true, block_version: vm[1], status: vm[1] === version ? 'latest' : 'outdated' };
+  const sameContent = expectedBlock ? blockContentHash(m[0]) === blockContentHash(expectedBlock) : true;
+  item.has_block = true;
+  item.block_version = vm[1];
+  item.status = vm[1] !== version ? 'outdated' : (sameContent ? 'latest' : 'modified');
+  return item;
 }
 
 // 约束状态总览：权威版本 + 节标题 + 各项目托管块状态（只读，不写盘）
@@ -242,6 +301,24 @@ export function getConstraintsStatus({ projects = null } = {}) {
   const sections = extractConstraintSections();
   if (!version || !sections) return { errors: [{ field: 'constraints', message: '模板文件不存在或格式异常' }] };
   const sectionTitles = sections.split(/\r?\n/).filter((l) => l.startsWith('## ')).map((l) => l.slice(3).trim());
+  // 按「## 」切出各节正文，供页面点击节标题查看权威原文
+  const sectionItems = [];
+  for (const line of sections.split(/\r?\n/)) {
+    if (line.startsWith('## ')) {
+      sectionItems.push({ title: line.slice(3).trim(), body: '' });
+    } else if (sectionItems.length) {
+      sectionItems[sectionItems.length - 1].body += `${line}\n`;
+    }
+  }
+  for (const s of sectionItems) s.body = s.body.trim();
+  const sourceExists = fs.existsSync(HARD_CONSTRAINTS_PATH);
+  const source = {
+    path: 'docs/项目硬约束.md',
+    abs_path: HARD_CONSTRAINTS_PATH,
+    mtime: sourceExists ? fs.statSync(HARD_CONSTRAINTS_PATH).mtime.toISOString() : null,
+    markdown: sourceExists ? fs.readFileSync(HARD_CONSTRAINTS_PATH, 'utf-8') : '',
+  };
+  const expectedBlock = buildManagedBlock(sections, version);
   const tmpRoot = path.resolve(os.tmpdir()).toLowerCase();
 
   let list = projects;
@@ -266,11 +343,12 @@ export function getConstraintsStatus({ projects = null } = {}) {
       has_block: false, block_version: null, status: 'no_dir', up_to_date: false,
     };
     if (!abs || !fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return item;
-    const st = readProjectBlockStatus(abs, version);
+    const st = readProjectBlockStatus(abs, version, expectedBlock);
     item.has_block = st.has_block;
     item.block_version = st.block_version;
     item.status = st.status;
     item.up_to_date = st.status === 'latest';
+    item.agents_mtime = st.agents_mtime;
     return item;
   });
 
@@ -278,6 +356,9 @@ export function getConstraintsStatus({ projects = null } = {}) {
     data: {
       version,
       section_titles: sectionTitles,
+      sections: sectionItems,
+      source,
+      history: readConstraintSyncLog(),
       total: results.length,
       latest: results.filter((r) => r.status === 'latest').length,
       outdated: results.filter((r) => r.kind === 'normal' && r.status !== 'latest').length,
@@ -304,15 +385,19 @@ export function readCustomConstraints(projectPath) {
     return { errors: [{ field: 'path', message: '项目路径必填' }] };
   }
   const agentsPath = path.join(projectPath, 'AGENTS.md');
-  if (!fs.existsSync(agentsPath)) return { data: { has_block: false, content: '', status: 'no_file' } };
+  const dirExists = fs.existsSync(projectPath) && fs.statSync(projectPath).isDirectory();
+  if (!fs.existsSync(agentsPath)) {
+    return { data: { has_block: false, content: '', status: 'no_file', dir_exists: dirExists, path: agentsPath, mtime: null } };
+  }
+  const mtime = fs.statSync(agentsPath).mtime.toISOString();
   const text = fs.readFileSync(agentsPath, 'utf-8');
   const m = CUSTOM_BLOCK_RE.exec(text);
-  if (!m) return { data: { has_block: false, content: '', status: 'no_block' } };
+  if (!m) return { data: { has_block: false, content: '', status: 'no_block', dir_exists: true, path: agentsPath, mtime } };
   const lines = m[0].split(/\r?\n/);
   // 行 0 = start 标记，行 1 = 说明行；正文 = 其余直到 end 标记前（去掉末尾的 end 标记行与空行）
   const bodyLines = lines.slice(2);
   while (bodyLines.length && (bodyLines[bodyLines.length - 1] === '' || bodyLines[bodyLines.length - 1] === CUSTOM_CONSTRAINTS_END)) bodyLines.pop();
-  return { data: { has_block: true, content: bodyLines.join('\n'), status: 'ok' } };
+  return { data: { has_block: true, content: bodyLines.join('\n'), status: 'ok', dir_exists: true, path: agentsPath, mtime } };
 }
 
 // 写入项目自定义约束（幂等 upsert：无块追加，有块原位替换；AGENTS.md 不存在则创建）
@@ -330,6 +415,9 @@ export function writeCustomConstraints(projectPath, content) {
   if (CUSTOM_MARKER_RE.test(content)) {
     return { errors: [{ field: 'content', message: '自定义约束不能包含托管块起止标记（dev-board:constraints / dev-board:custom-constraints）' }] };
   }
+  if (!fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
+    return { errors: [{ field: 'path', message: `项目目录不存在：${projectPath}` }] };
+  }
   const agentsPath = path.join(projectPath, 'AGENTS.md');
   const base = fs.existsSync(agentsPath) ? fs.readFileSync(agentsPath, 'utf-8') : '# AGENTS.md\n\n';
   const body = content.replace(/\r\n/g, '\n').replace(/\n+$/, '');
@@ -341,5 +429,5 @@ export function writeCustomConstraints(projectPath, content) {
     next = `${base.replace(/\n*$/, '\n\n')}${block}\n`;
   }
   fs.writeFileSync(agentsPath, next, 'utf-8');
-  return { data: { saved: true, path: agentsPath, has_block: true } };
+  return { data: { saved: true, path: agentsPath, has_block: true, mtime: fs.statSync(agentsPath).mtime.toISOString() } };
 }
