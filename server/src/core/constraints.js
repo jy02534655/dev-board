@@ -25,7 +25,7 @@ export const CONSTRAINTS_START = '<!-- dev-board:constraints:start -->';
 export const CONSTRAINTS_END = '<!-- dev-board:constraints:end -->';
 const BLOCK_RE = /<!-- dev-board:constraints:start -->[\s\S]*?<!-- dev-board:constraints:end -->/;
 const SECTION_START = '## 一、门禁互斥';
-const SECTION_END = '## 十、各项目落地位置';
+const SECTION_END = '## 十二、各项目落地位置';
 
 // 骨架模板
 const REQUIREMENT_LEDGER_TEMPLATE = `# 需求台账
@@ -48,7 +48,7 @@ const ACCEPTANCE_CHECKLIST_TEMPLATE = `# 验收清单
 |---|---|---|---|
 `;
 
-// 从项目硬约束.md 提取「一 ~ 八」节（到「九、各项目落地位置」之前）
+// 从项目硬约束.md 提取「一 ~ 十」节（到「十二、各项目落地位置」之前）
 function extractConstraintSections() {
   if (!fs.existsSync(HARD_CONSTRAINTS_PATH)) return null;
   const raw = fs.readFileSync(HARD_CONSTRAINTS_PATH, 'utf-8');

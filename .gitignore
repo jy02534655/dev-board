@@ -3,6 +3,9 @@ dist/
 server/data/*.db*
 server/data/backup/
 .temp/
+temp/
+log/
+backup/
 .workbuddy-ai/
 *.log
 .DS_Store
