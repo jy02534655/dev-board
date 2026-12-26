@@ -30,8 +30,8 @@ try {
   const t1 = fs.readFileSync(agentsPath, 'utf-8');
   ok('保留原有自定义内容', t1.includes('自定义内容：禁止覆盖。') && t1.includes('## 旧章节'));
   ok('托管块起止标记齐全', t1.includes(CONSTRAINTS_START) && t1.includes(CONSTRAINTS_END));
-  ok('托管块含新增强约束（Bug 台账）', t1.includes('问题 / 评审 / 修复必须录入 Bug 台账'));
-  ok('托管块含代码提交约束', t1.includes('代码提交：完成计划 / 修复 Bug 后直接提交'));
+  ok('托管块含新增强约束（Bug 台账）', t1.includes('问题 / 评审 / 修复录入 Bug 台账'));
+  ok('托管块含代码提交约束', t1.includes('代码提交：完成即提交'));
   ok('托管块含约束同步规则', t1.includes('约束规则变更同步'));
   ok('托管块含版本号', t1.includes(`版本：${getConstraintsVersion()}`));
   ok('自动创建需求台账骨架', fs.existsSync(path.join(tmp, 'docs', '需求台账.md')));
@@ -73,7 +73,7 @@ try {
   const freshDir = mk('fresh', t3);
   const staleDir = mk('stale', t3.replace(`版本：${getConstraintsVersion()}`, '版本：deadbeef0000'));
   // 版本号仍是当前值，但块内正文被手改：应识别为 modified 而不是 latest
-  const modifiedDir = mk('modified', t3.replace('## 一、门禁互斥：先查是否已有门禁在跑，有就等待或跳过', '## 一、门禁互斥：被手改过的标题'));
+  const modifiedDir = mk('modified', t3.replace('## 一、运行前检查（门禁互斥 / 调试排队 / 检查清单）', '## 一、运行前检查：被手改过的标题'));
   const noblockDir = mk('noblock', '# 自定义约定\n\n没有托管块。\n');
   const nofileDir = mk('nofile');
   const st = getConstraintsStatus({ projects: [
@@ -89,7 +89,7 @@ try {
   ok('状态盘点返回成功且版本一致', !st.errors && st.data?.version === getConstraintsVersion(), JSON.stringify(st.errors || {}));
   ok('节标题含「一、」与「八、代码提交」', Array.isArray(st.data?.section_titles) && (st.data.section_titles[0] || '').startsWith('一、') && st.data.section_titles.some((s) => s.startsWith('八、')));
   const row = (id) => st.data.projects.find((p) => p.project_id === id);
-  ok('约束源项目标记 kind=self 且状态 no_block', row('p_self')?.kind === 'self' && row('p_self')?.status === 'no_block');
+  ok('约束源项目标记 kind=self 且状态 latest', row('p_self')?.kind === 'self' && row('p_self')?.status === 'latest');
   ok('临时目录项目标记 kind=test', row('p_tmp')?.kind === 'test');
   ok('最新项目识别 latest', row('p_latest')?.status === 'latest' && row('p_latest')?.up_to_date === true);
   ok('落后项目识别 outdated', row('p_stale')?.status === 'outdated' && row('p_stale')?.block_version === 'deadbeef0000');
@@ -98,7 +98,7 @@ try {
   ok('无 AGENTS.md 识别 no_file', row('p_nofile')?.status === 'no_file');
   ok('目录缺失识别 no_dir', row('p_nodir')?.status === 'no_dir');
   ok('待同步统计只计普通项目（=5，含 modified）', st.data.outdated === 5, `outdated=${st.data.outdated}`);
-  ok('latest 统计按状态计数含 test 项目（=2）', st.data.latest === 2, `latest=${st.data.latest}`);
+  ok('latest 统计按状态计数含 test 项目（=3）', st.data.latest === 3, `latest=${st.data.latest}`);
   ok('状态返回权威源路径/修改时间/全文', st.data.source?.path === 'docs/项目硬约束.md' && !!st.data.source?.mtime && (st.data.source?.markdown || '').includes('项目硬约束'));
   ok('状态返回分节正文（首节含门禁内容）', Array.isArray(st.data.sections) && st.data.sections.length >= 8 && (st.data.sections[0].body || '').length > 0 && (st.data.sections[0].title || '').startsWith('一、'));
   ok('状态返回同步历史数组', Array.isArray(st.data.history));

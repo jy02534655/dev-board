@@ -24,8 +24,8 @@ const SYNC_LOG_LIMIT = 20;
 export const CONSTRAINTS_START = '<!-- dev-board:constraints:start -->';
 export const CONSTRAINTS_END = '<!-- dev-board:constraints:end -->';
 const BLOCK_RE = /<!-- dev-board:constraints:start -->[\s\S]*?<!-- dev-board:constraints:end -->/;
-const SECTION_START = '## 一、门禁互斥';
-const SECTION_END = '## 十二、各项目落地位置';
+const SECTION_START = '## 一、';
+const SECTION_END = '## 十二、';
 
 // 骨架模板
 const REQUIREMENT_LEDGER_TEMPLATE = `# 需求台账
