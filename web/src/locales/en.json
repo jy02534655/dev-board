@@ -121,6 +121,7 @@
     "saveSuccess": "Saved",
     "saveFail": "Save failed",
     "deleteSuccess": "Deleted",
+    "clearSuccess": "Cleared {n} test runs",
     "networkError": "Network error, please retry",
     "timeout": "Request timed out, please retry",
     "fieldError": "Submit failed, please check the form"

@@ -121,6 +121,7 @@
     "saveSuccess": "保存成功",
     "saveFail": "保存失败",
     "deleteSuccess": "删除成功",
+    "clearSuccess": "已清空 {n} 条测试记录",
     "networkError": "网络错误，请稍后重试",
     "timeout": "请求超时，请稍后重试",
     "fieldError": "提交失败，请检查表单"

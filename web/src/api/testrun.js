@@ -1,7 +1,7 @@
 /**
  * 测试记录相关 API
  */
-import { ajaxBack, ajaxBackRaw, getAuthToken, withAuthToken } from '@/utils/request';
+import { ajaxBack, ajaxBackRaw, ajaxPostBack, getAuthToken, withAuthToken } from '@/utils/request';
 
 /** 获取测试记录列表（分页） */
 export function getTestRunList(params = {}) {
@@ -11,6 +11,11 @@ export function getTestRunList(params = {}) {
 /** 获取单条测试记录 */
 export function getTestRun(id, projectId) {
   return ajaxBack(`/test-runs/${encodeURIComponent(id)}`, { project_id: projectId });
+}
+
+/** 一键清空测试记录（project 维度全删；有运行中记录时后端拒绝） */
+export function clearTestRuns(projectId) {
+  return ajaxPostBack('/test-runs/clear', { project_id: projectId });
 }
 
 /**

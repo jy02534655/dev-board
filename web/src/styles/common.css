@@ -179,3 +179,7 @@
   background: var(--bg-primary);
 }
 .el-dialog.detail-dialog .el-dialog__footer .detail-actions { justify-content: center; }
+
+/* 所有弹窗底部操作按钮统一居中（detail-dialog 的 detail-actions 已自带居中） */
+.el-dialog__footer { text-align: center; }
+.el-dialog__footer .el-button { margin-left: 0; }

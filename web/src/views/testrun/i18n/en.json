@@ -1,6 +1,8 @@
 {
   "testrun": {
     "title": "Test Runs",
+    "clearData": "Clear Data",
+    "clearDataConfirm": "Clear ALL test runs of the current project? This cannot be undone.",
     "allProjects": "All Projects",
     "script": "Script",
     "bug": "Linked Bug",

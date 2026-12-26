@@ -2,10 +2,10 @@
 <template>
   <el-dialog
     v-model="isShow"
+    class="detail-dialog"
+    :fullscreen="true"
+    :show-close="false"
     :title="$t('requirement.detailTitle')"
-    width="min(920px, 94vw)"
-    top="4vh"
-    :close-on-click-modal="false"
     @close="onClose"
   >
     <template v-if="req">
@@ -24,6 +24,7 @@
         {{ $t('requirement.nextAction') }}：<b>{{ req.next_action }}</b>
       </div>
 
+      <div class="detail-scroll">
       <div v-if="req.gaps?.length" class="req-block">
         <div class="req-label">{{ $t('requirement.gaps') }}</div>
         <el-tag v-for="g in req.gaps" :key="g" size="small" type="danger" effect="plain" class="gap-tag">
@@ -150,6 +151,7 @@
             </div>
           </el-collapse-item>
         </el-collapse>
+      </div>
       </div>
     </template>
 
@@ -292,6 +294,7 @@ defineExpose({ show, hideDialog });
 .run-time { color: var(--text-tertiary); }
 .run-link { margin-left: auto; color: var(--el-color-primary); }
 .detail-actions { display: flex; gap: 8px; justify-content: center; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .change-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .change-time { color: var(--text-tertiary); }
 .change-list { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; }

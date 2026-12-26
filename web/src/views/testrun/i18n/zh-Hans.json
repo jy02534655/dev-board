@@ -1,6 +1,10 @@
 {
   "testrun": {
     "title": "测试记录",
+    "clearData": "清空数据",
+    "clearDataConfirm": "确定清空当前项目的全部测试记录？此操作不可恢复。",
+    "clearData": "清空数据",
+    "clearDataConfirm": "确定清空当前项目的全部测试记录？此操作不可恢复。",
     "allProjects": "全部项目",
     "script": "脚本",
     "bug": "关联 Bug",

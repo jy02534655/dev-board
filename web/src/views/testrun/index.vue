@@ -10,6 +10,9 @@
         <el-button size="small" @click="dataStore.refresh({ state: 1 })">
           <el-icon><Refresh /></el-icon>{{ $t('common.refresh') }}
         </el-button>
+        <el-button size="small" type="danger" :loading="clearing" @click="onClear">
+          {{ $t('testrun.clearData') }}
+        </el-button>
       </div>
 
       <div class="filter-bar">
@@ -110,11 +113,12 @@
 import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
-import { getTestRunList } from '@/api/testrun';
+import { getTestRunList, clearTestRuns } from '@/api/testrun';
 import { useProjectStore } from '@/composition/projectStore';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
 
@@ -187,6 +191,23 @@ watch(() => route.query.run, (run) => {
 const runStatusType = (s) => ({
   running: 'warning', queued: 'info', retrying: 'warning', passed: 'success', failed: 'danger', skipped: 'info', error: 'danger',
 }[s] || 'info');
+
+// 一键清空数据：二次确认后调 POST /api/test-runs/clear，成功后重查列表
+const clearing = ref(false);
+const onClear = async () => {
+  if (!currentProjectId.value) return;
+  try {
+    await ElMessageBox.confirm(t('testrun.clearDataConfirm'), t('common.confirm'), { type: 'warning' });
+  } catch { return; }
+  clearing.value = true;
+  try {
+    const r = await clearTestRuns(currentProjectId.value);
+    ElMessage.success(t('message.clearSuccess', { n: r?.deleted ?? 0 }));
+    await dataStore.refresh({ state: 1 });
+  } catch { /* 错误已由 request 层提示 */ } finally {
+    clearing.value = false;
+  }
+};
 const formatTime = (iso) => {
   if (!iso) return '-';
   const d = new Date(iso);

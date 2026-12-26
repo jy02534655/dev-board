@@ -1412,6 +1412,22 @@ export function createPlanVerification(body = {}) {
   return { data: { run, plan: plan.data } };
 }
 
+// 一键清空测试记录：project 维度全删；存在 running/queued/retrying 记录时拒绝（避免运行中记录被删后状态不一致）
+export function clearTestRuns(projectId) {
+  const entries = planEntries(projectId);
+  if (!entries.length) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
+  const entry = entries[0];
+  const active = pGet(entry,
+    "SELECT COUNT(*) c FROM test_run WHERE project_id = ? AND status IN ('running', 'queued', 'retrying')",
+    [entry.project.id]);
+  if (active.c > 0) {
+    return { errors: [{ field: 'project_id', message: '存在运行中的测试记录，请等待完成后再清空' }] };
+  }
+  const count = pGet(entry, 'SELECT COUNT(*) c FROM test_run WHERE project_id = ?', [entry.project.id]);
+  pRun(entry, 'DELETE FROM test_run WHERE project_id = ?', [entry.project.id]);
+  return { data: { deleted: count.c } };
+}
+
 // ─── 脚本执行（spawn subprocess：无 shell 注入、超时杀进程树、字节截断） ───
 const MAX_OUTPUT_BYTES = 200 * 1024;
 const MAX_LOG_BYTES = 5 * 1024 * 1024;

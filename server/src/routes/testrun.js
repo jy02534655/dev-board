@@ -25,6 +25,13 @@ router.post('/manual', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// 一键清空测试记录：POST /api/test-runs/clear  body { project_id }
+// 存在 running/queued/retrying 记录时拒绝（400），避免删掉运行中的记录
+router.post('/clear', (req, res) => {
+  const r = m.clearTestRuns(req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 router.get('/:id', (req, res) => {
   const r = m.getTestRun(req.params.id, req.query.project_id);
   if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
