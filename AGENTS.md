@@ -40,22 +40,28 @@
 - **测试脚本入库**：新写的测试脚本必须登记进 dev-board 测试脚本注册表（`POST /api/scripts` / MCP `register_script`，落项目库 `script` 表），写清名称、类型、执行命令、功能说明（测什么、前置依赖、产物位置、注意事项）、参数、超时、门控与标签；并通过 `POST /api/links` / MCP `link_script` 关联对应计划或 Bug（`source_type=plan|bug`）。只把脚本文件写进仓库、未在 dev-board 注册并关联的，视为脚本未入库、闭环未完成；计划 `done` 前其测试脚本必须已入库且能经 dev-board 触发执行。脚本文件与注册信息随改动一并提交入库。
 - **测试记录**：跑脚本走 `run_script` / `POST /api/test-runs/run/:scriptId`；没有脚本可跑的计划用 `POST /api/plans/:id/verify` 或 MCP `record_plan_verification` 记录人工验证。`skipped` / `queued` 如实保留，不得改成 `passed`。
 - **缺口查询**：`GET /api/requirements?gap=...`、`GET /api/plans?gap=...`；需求派生状态由关联计划状态 + 测试记录计算，`impl_status` 仅作人工备注。
-- 完整规则原文见 `docs/项目硬约束.md` 第四节；新项目登记时必须把该节复制到项目 `AGENTS.md`。
+- 完整规则原文见 `docs/项目硬约束.md` 第四节；新项目登记时由 §5 托管块自动写入。
 
-### 2.4 问题 / 评审 / 修复必须录入 Bug 台账（强制）
+### 2.4 问题 / 评审 / 修复录入 Bug 台账（dev-board 具体映射）
+
+> 通用规则以托管块第五节为准；本节只列 dev-board 专属接口与字段映射。
 
 - 任何安全评估、代码评审、用户反馈、验收或回归发现的问题，只要形成可验证的问题项，必须录入本项目的 dev-board Bug 台账：未修复记 `open`，已修复并验证通过后更新为 `fixed`。
 - 每条 Bug 必须写清 `title / type / severity / status / description`（现象、根因、影响）；`source` 写来源（报告路径 + 章节、commit 哈希或会话任务）；已修复项在 `fix_info` 写修复日期、涉及文件、验证命令与真实结果。
 - 没有对应 Bug 记录、或状态/修复证据未更新的评审修复，不得宣称完成；交付说明必须列出关联 Bug 编号。
 - 不得绕过接口直接改库或伪造证据；AI 通过 dev-board REST / MCP（`create_bug` / `update_bug`）维护。
 
-### 2.5 代码提交：完成计划 / 修复 Bug 后直接提交（强制）
+### 2.5 代码提交（dev-board 具体映射）
+
+> 通用规则以托管块第八节为准；本节只列 dev-board 专属约定。
 
 - 完成计划（测试门槛通过）或修复并验证通过 Bug 后，**无特殊情况直接 `git add` + `git commit`，无需逐次请示**；commit message 写明关联的计划 / Bug 编号（如 `plan-12`、`bug-34`）与改动摘要。
 - 例外（先说明原因再处理）：必需验证被跳过 / 排队或测试未通过、改动无法与其它任务干净拆分、涉及密钥或敏感信息、目标目录不是 git 仓库、用户明确要求暂缓 / 自行提交。
 - 提交后把 commit 哈希写入交付说明或 `fix_info`；未经授权不 push 远端。原文见 `docs/项目硬约束.md` 第八节。
 
-### 2.6 开工前强制检查（改代码前必过）
+### 2.6 开工前强制检查（dev-board 具体映射）
+
+> 通用规则以托管块第九节为准；本节只列 dev-board 专属约定。
 
 - **用户反馈 / 评审 / 验收发现的问题**：先建 Bug（`open`），再改代码；修复验证后更新为 `fixed`。
 - **任何功能改动（含 UI 微调、按钮样式、间距调整、错误提示改进、枚举值补全）**：先录需求，再写代码。**没有「改动太小可以不录」的例外。**
