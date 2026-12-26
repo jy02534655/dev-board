@@ -46,6 +46,7 @@
     "hasTest": "Mapped",
     "relatedPlans": "Related plans (click to open)",
     "relatedBugs": "Related bugs (click to open)",
+    "refRequirements": "Referenced requirements (click to open)",
     "implStatus": "Implementation status",
     "advice": "Advice / resolution",
     "basis": "Basis / conflict",

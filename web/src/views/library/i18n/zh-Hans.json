@@ -46,6 +46,7 @@
     "hasTest": "有测试映射",
     "relatedPlans": "关联计划（点击跳转）",
     "relatedBugs": "关联 Bug（点击跳转）",
+    "refRequirements": "被引用需求（点击跳转）",
     "implStatus": "实现状态",
     "advice": "建议 / 处理意见",
     "basis": "依据 / 冲突说明",

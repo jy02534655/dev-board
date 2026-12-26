@@ -2952,7 +2952,18 @@ export function getAcceptanceGaps({ projectId } = {}) {
 export function getAcceptance(key, projectId) {
   const loc = getByKey('acceptance', key, projectId);
   if (loc.errors) return locError(loc);
-  return { data: normalizeAcceptance(loc.row) };
+  const data = normalizeAcceptance(loc.row);
+  // 反向关联：被哪些需求引用（requirement.acceptance_ids 含本验收 key）
+  try {
+    const rows = pAll(loc.entry,
+      `SELECT id, title, status FROM requirement
+       WHERE project_id = ? AND kind = 'requirement'
+         AND EXISTS (SELECT 1 FROM json_each(${jsonArrayExpr('acceptance_ids')}) j WHERE j.value = ?)
+       ORDER BY rowid`,
+      [loc.entry.project.id, key]);
+    data.ref_requirements = rows.map((r) => ({ id: r.id, title: r.title, status: r.status }));
+  } catch { data.ref_requirements = []; }
+  return { data };
 }
 
 export function getAcceptanceSeries(projectId) {

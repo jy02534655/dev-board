@@ -73,6 +73,10 @@
         <div class="acc-label">{{ $t('lib.relatedBugs') }}</div>
         <el-tag v-for="b in acc.bug_ids" :key="b" size="small" type="warning" effect="plain" class="chip" @click="$emit('goBug', b)">{{ b }}</el-tag>
       </div>
+      <div v-if="acc.ref_requirements?.length" class="acc-block">
+        <div class="acc-label">{{ $t('lib.refRequirements') }}（{{ $t('lib.clickToView') }}）</div>
+        <el-tag v-for="r in acc.ref_requirements" :key="r.id" size="small" type="success" effect="plain" class="chip" @click="$emit('goRequirement', r.id)">{{ r.id }} · {{ r.title }}</el-tag>
+      </div>
       </div>
     </template>
 
@@ -138,7 +142,7 @@ import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';import { updateRequirement, getRequirement, createRequirement } from '@/api/library';
 
 const { t } = useI18n({ useScope: 'global' });
-const emit = defineEmits(['goPlan', 'goBug', 'openAcceptance', 'editReq', 'refresh']);
+const emit = defineEmits(['goPlan', 'goBug', 'goRequirement', 'openAcceptance', 'editReq', 'refresh']);
 
 const type = ref('doc');
 const doc = ref(null);

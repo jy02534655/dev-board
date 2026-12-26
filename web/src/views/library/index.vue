@@ -162,7 +162,7 @@
       </el-tabs>
     </div>
 
-    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" @refresh="loadReq" />
+    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @goRequirement="goRequirement" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" @refresh="loadReq" />
     <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
   </div>
 </template>
@@ -395,6 +395,7 @@ const openAcceptanceKey = async (key) => {
 
 const goPlan = (planId) => { detailRef.value?.hideDialog(); router.push({ name: 'plans', query: { focusPlan: planId } }); };
 const goBug = (bugId) => { detailRef.value?.hideDialog(); router.push({ name: 'bugs', query: { q: bugId } }); };
+const goRequirement = (reqId) => { detailRef.value?.hideDialog(); router.push({ name: 'requirements', query: { q: reqId } }); };
 
 // 支持从其他页面带 ?tab=acceptance&q=A1 跳入（syncQuery 写回触发的变化不重复加载）
 watch(() => route.query, (q) => {
