@@ -18,6 +18,23 @@
       "switch": "切换到该项目",
       "switched": "已切换到项目「{name}」",
       "statusHint": "点击状态可查看对应列表"
+    },
+    "summary": {
+      "title": "项目摘要",
+      "unread": "未读",
+      "refresh": "刷新摘要",
+      "markRead": "标记已处理",
+      "empty": "暂无摘要",
+      "emptyHint": "点击「刷新摘要」生成当前项目的规则汇总",
+      "openBugs": "未处理 Bug",
+      "pendingReqs": "待确认需求",
+      "recentFailed": "最近失败测试",
+      "openBugsList": "最近未处理 Bug",
+      "pendingReqsList": "最近待确认需求",
+      "recentRuns": "最近测试",
+      "generatedAt": "生成时间",
+      "refreshed": "摘要已刷新",
+      "readDone": "已标记为已处理"
     }
   }
 }

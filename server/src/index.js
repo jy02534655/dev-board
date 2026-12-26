@@ -15,6 +15,9 @@ import approvalRoutes from './routes/approval.js';
 import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } from './routes/library.js';
 import backupRoutes from './routes/backup.js';
 import syncRoutes from './routes/sync.js';
+import categoryRoutes from './routes/category.js';
+import eventsRoutes from './routes/events.js';
+import summaryRoutes from './routes/summary.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -101,6 +104,11 @@ app.use('/api/library', librarySyncRouter);
 app.use('/api', backupRoutes);
 // 云端同步：/api/sync/providers、/api/sync/state、/api/sync/config、POST /api/sync
 app.use('/api/sync', syncRoutes);
+// 分类管理：/api/categories（列出 / 重命名 / 删除）
+app.use('/api/categories', categoryRoutes);
+// 插件化架构：事件出口（SSE）+ 摘要接口（规则汇总 + 未读/已处理状态）
+app.use('/api/events', eventsRoutes);
+app.use('/api/summary', summaryRoutes);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {

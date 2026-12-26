@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS script (
   notify         TEXT NOT NULL DEFAULT '{}',
   params_schema  TEXT NOT NULL DEFAULT '[]',
   profiles       TEXT NOT NULL DEFAULT '[]',
+  tags       TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT,
   client_request_id TEXT
@@ -287,6 +288,14 @@ CREATE TABLE IF NOT EXISTS sync_log (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sync_log_project ON sync_log(project_id, started_at DESC);
+-- 插件化架构：项目级规则汇总（监听汇总器回填，带未读/已处理状态）
+CREATE TABLE IF NOT EXISTS project_summary (
+  project_id   TEXT PRIMARY KEY,
+  summary      TEXT NOT NULL DEFAULT '{}',
+  generated_at TEXT NOT NULL,
+  read_at      TEXT,
+  unread       INTEGER NOT NULL DEFAULT 1
+);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }
@@ -302,6 +311,7 @@ function ensureSchema(db) {
   migrateScriptGate(db);
   migrateExecutionColumns(db);
   migrateScriptAutomation(db);
+  migrateScriptTags(db);
   migrateLibraryClientRequestId(db);
   migrateBugRawMd(db);
   migrateBugArchiveVerify(db);
@@ -314,6 +324,7 @@ function ensureSchema(db) {
   ensureApprovalTable(db);
   ensureSyncStateTable(db);
   ensureSyncMergeConflictTable(db);
+  ensureSummaryTable(db);
 }
 export { ensureSchema };
 
@@ -424,6 +435,14 @@ function migrateScriptAutomation(db) {
   add('profiles', "ALTER TABLE script ADD COLUMN profiles TEXT NOT NULL DEFAULT '[]'");
 }
 
+// 迁移 script：老库补标签（tags）列
+function migrateScriptTags(db) {
+  const cols = db.prepare('PRAGMA table_info(script)').all().map((c) => c.name);
+  if (!cols.includes('tags')) {
+    db.exec("ALTER TABLE script ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+  }
+}
+
 // 调度去重状态表（P4）：记录每个脚本上次触发的分钟，避免重启重复触发
 function ensureScriptScheduleTable(db) {
   db.exec(`
@@ -530,6 +549,17 @@ function ensureSyncMergeConflictTable(db) {
       id TEXT PRIMARY KEY, project_id TEXT NOT NULL, table_name TEXT NOT NULL, row_id TEXT NOT NULL,
       local_json TEXT NOT NULL DEFAULT '{}', remote_json TEXT NOT NULL DEFAULT '{}',
       resolution TEXT NOT NULL DEFAULT '', resolved_at TEXT, created_at TEXT NOT NULL
+    )`);
+  }
+}
+
+// 项目级规则汇总表（老库补表；新库已在 PROJECT_SCHEMA 中包含）
+function ensureSummaryTable(db) {
+  const cols = db.prepare('PRAGMA table_info(project_summary)').all().map((c) => c.name);
+  if (!cols.length) {
+    db.exec(`CREATE TABLE IF NOT EXISTS project_summary (
+      project_id TEXT PRIMARY KEY, summary TEXT NOT NULL DEFAULT '{}',
+      generated_at TEXT NOT NULL, read_at TEXT, unread INTEGER NOT NULL DEFAULT 1
     )`);
   }
 }
