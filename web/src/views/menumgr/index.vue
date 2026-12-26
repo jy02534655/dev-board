@@ -10,28 +10,39 @@
       <el-button size="small" @click="resetOrder">{{ $t('menuManage.reset') }}</el-button>
     </div>
 
-    <el-table :data="menuList" row-key="route" border>
-      <el-table-column :label="$t('menuManage.currentOrder')" width="60" align="center">
-        <template #default="{ $index }">{{ $index + 1 }}</template>
-      </el-table-column>
-      <el-table-column :label="$t('menuManage.dragHint')" width="50" align="center">
-        <template #default>
-          <el-icon class="drag-handle"><Rank /></el-icon>
-        </template>
-      </el-table-column>
-      <el-table-column :label="$t('common.name')" min-width="200">
-        <template #default="{ row }">
-          <el-icon class="row-icon"><component :is="row.icon" /></el-icon>
-          <span class="row-label">{{ $t(row.i18nKey) }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column :label="$t('common.actions')" width="120" align="center">
-        <template #default="{ $index }">
-          <el-button size="small" :disabled="$index === 0" @click="moveUp($index)">↑</el-button>
-          <el-button size="small" :disabled="$index === menuList.length - 1" @click="moveDown($index)">↓</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <div class="menumgr-table" :class="{ 'is-dragging': isDragging }">
+      <div class="menumgr-thead">
+        <div class="col-order">{{ $t('menuManage.currentOrder') }}</div>
+        <div class="col-drag">{{ $t('menuManage.dragHint') }}</div>
+        <div class="col-name">{{ $t('common.name') }}</div>
+        <div class="col-actions">{{ $t('common.actions') }}</div>
+      </div>
+      <div
+        v-for="(item, idx) in menuList"
+        :key="item._key"
+        class="menumgr-row"
+        :class="{ 'is-drag-over': dragOverIndex === idx && dragOverDir !== null, 'is-drag-over-bottom': dragOverIndex === idx && dragOverDir === 'bottom', 'is-dragging-row': dragIndex === idx }"
+        :draggable="true"
+        @dragstart="onDragStart($event, idx)"
+        @dragover.prevent="onDragOver($event, idx)"
+        @dragleave="onDragLeave"
+        @drop.prevent="onDrop(idx)"
+        @dragend="onDragEnd"
+      >
+        <div class="col-order">{{ idx + 1 }}</div>
+        <div class="col-drag">
+          <span class="drag-handle"><el-icon><Rank /></el-icon></span>
+        </div>
+        <div class="col-name">
+          <el-icon class="row-icon"><component :is="item.icon" /></el-icon>
+          <span class="row-label">{{ $t(item.i18nKey) }}</span>
+        </div>
+        <div class="col-actions">
+          <el-button size="small" :disabled="idx === 0" @click="moveUp(idx)">↑</el-button>
+          <el-button size="small" :disabled="idx === menuList.length - 1" @click="moveDown(idx)">↓</el-button>
+        </div>
+      </div>
+    </div>
 
     <p class="menumgr-hint">{{ $t('menuManage.desc') }}</p>
   </div>
@@ -67,6 +78,10 @@ const ALL_NAV_ITEMS = {
 };
 
 const menuList = ref([]);
+const dragIndex = ref(-1);
+const dragOverIndex = ref(-1);
+const dragOverDir = ref(null); // 'top' | 'bottom'
+const isDragging = ref(false);
 
 const loadOrder = () => {
   const saved = localStorage.getItem('devboard-nav-order');
@@ -98,6 +113,55 @@ const moveDown = (index) => {
   saveOrder();
 };
 
+// --- HTML5 Drag & Drop ---
+const onDragStart = (e, idx) => {
+  dragIndex.value = idx;
+  isDragging.value = true;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', String(idx));
+  // Slight delay so the drag image doesn't show the row as selected
+  requestAnimationFrame(() => {
+    e.target.classList.add('is-drag-source');
+  });
+};
+
+const onDragOver = (e, idx) => {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const rect = e.currentTarget.getBoundingClientRect();
+  const midY = rect.top + rect.height / 2;
+  dragOverIndex.value = idx;
+  dragOverDir.value = e.clientY < midY ? 'top' : 'bottom';
+};
+
+const onDragLeave = () => {
+  dragOverIndex.value = -1;
+  dragOverDir.value = null;
+};
+
+const onDrop = (targetIdx) => {
+  const from = dragIndex.value;
+  if (from === -1 || from === targetIdx) {
+    onDragEnd();
+    return;
+  }
+  const list = menuList.value;
+  const [moved] = list.splice(from, 1);
+  // Adjust target if removing shifted indices
+  let insertAt = targetIdx;
+  if (from < targetIdx) insertAt--;
+  list.splice(insertAt, 0, moved);
+  saveOrder();
+  onDragEnd();
+};
+
+const onDragEnd = () => {
+  dragIndex.value = -1;
+  dragOverIndex.value = -1;
+  dragOverDir.value = null;
+  isDragging.value = false;
+};
+
 const resetOrder = async () => {
   try {
     await ElMessageBox.confirm(t('menuManage.resetConfirm'), t('common.confirm'), { type: 'warning' });
@@ -114,34 +178,143 @@ onMounted(loadOrder);
 .menumgr-page {
   padding: 20px;
 }
+
 .menumgr-header {
   margin-bottom: 16px;
 }
+
 .section-title {
   font-size: 20px;
   font-weight: 600;
   margin: 0 0 6px;
 }
+
 .section-desc {
   font-size: 13px;
   color: var(--el-text-color-secondary);
   margin: 0;
 }
+
 .menumgr-toolbar {
   margin-bottom: 12px;
 }
+
+/* --- Custom Table --- */
+.menumgr-table {
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--el-bg-color);
+}
+
+.menumgr-thead {
+  display: grid;
+  grid-template-columns: 80px 100px 1fr 100px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+  white-space: nowrap;
+}
+
+.menumgr-thead > div {
+  padding: 10px 12px;
+  text-align: left;
+}
+
+.menumgr-thead .col-order,
+.menumgr-thead .col-drag {
+  text-align: center;
+}
+
+.menumgr-thead .col-actions {
+  text-align: center;
+}
+
+.menumgr-row {
+  display: grid;
+  grid-template-columns: 80px 100px 1fr 100px;
+  align-items: center;
+  border-top: 1px solid var(--el-border-color-lighter);
+  transition: background-color 0.15s, box-shadow 0.15s;
+  cursor: default;
+}
+
+.menumgr-row:hover {
+  background: var(--el-fill-color-light);
+}
+
+.menumgr-row > div {
+  padding: 10px 12px;
+}
+
+.menumgr-row .col-order {
+  text-align: center;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.menumgr-row .col-drag {
+  text-align: center;
+}
+
 .drag-handle {
   cursor: grab;
   font-size: 18px;
   color: var(--el-text-color-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 4px;
+  transition: background-color 0.15s, color 0.15s;
 }
+
+.drag-handle:hover {
+  color: var(--el-color-primary);
+  background: var(--el-fill-color);
+}
+
+.menumgr-row .col-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .row-icon {
-  margin-right: 8px;
   font-size: 16px;
+  color: var(--el-text-color-regular);
 }
+
 .row-label {
-  vertical-align: middle;
+  font-size: 14px;
 }
+
+.menumgr-row .col-actions {
+  text-align: center;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+/* --- Drag States --- */
+.menumgr-row.is-dragging-row {
+  opacity: 0.4;
+}
+
+.menumgr-row.is-drag-over {
+  box-shadow: inset 0 2px 0 0 var(--el-color-primary);
+}
+
+.menumgr-row.is-drag-over.is-drag-over-bottom {
+  box-shadow: inset 0 -2px 0 0 var(--el-color-primary);
+}
+
+.menumgr-table.is-dragging .menumgr-row:not(.is-dragging-row) {
+  cursor: grab;
+}
+
+/* --- Hint --- */
 .menumgr-hint {
   margin-top: 12px;
   font-size: 12px;

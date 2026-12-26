@@ -73,7 +73,7 @@
     "syncIntervalHint": "0 disables; a positive value syncs automatically at that interval (server must run).",
     "syncAll": "Sync all",
     "syncAllDone": "Sync finished: {ok} ok / {total} projects",
-    "openSettings": "Sync settings",
+    "openSettings": "Scheduled sync",
     "currentProject": "Current project",
     "allProjects": "Sync state of all projects",
     "noProject": "Select a project on the Projects page first",

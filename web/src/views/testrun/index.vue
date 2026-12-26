@@ -112,6 +112,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
+import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
+import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getTestRunList } from '@/api/testrun';
 import { useProjectStore } from '@/composition/projectStore';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
@@ -122,7 +124,13 @@ const route = useRoute();
 const router = useRouter();
 
 const statuses = ['running', 'queued', 'retrying', 'passed', 'failed', 'skipped', 'error'];
-const filters = reactive({ status: '', kind: '' });
+// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+const queryDefaults = { status: '', kind: '' };
+const qf = filtersFromQuery(route, queryDefaults);
+const filters = reactive({ status: qf.status, kind: qf.kind });
+
+// 把当前筛选写回地址栏（router.replace，不产生历史记录；run 等跳转参数原样保留）
+const syncQuery = () => syncFiltersToQuery(router, route, filters, queryDefaults);
 
 const dataStore = compositionTableData({
   requestFun: getTestRunList,
@@ -132,9 +140,13 @@ const dataStore = compositionTableData({
 
 const search = () => {
   if (!currentProjectId.value) return;
-  dataStore.loadByParams({ status: filters.status || undefined, kind: filters.kind || undefined });
+  syncQuery();
+  return dataStore.loadByParams({ status: filters.status || undefined, kind: filters.kind || undefined });
 };
 const resetFilters = () => { filters.status = ''; filters.kind = ''; search(); };
+
+// 浮动刷新按钮（App.vue）：重查当前记录列表
+registerPageRefresher(search);
 
 watch(currentProjectId, (id) => {
   if (!id) return;

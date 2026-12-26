@@ -101,8 +101,8 @@ defineExpose({
 .progress-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); flex: none; }
 .progress-stage.active .progress-dot { background: var(--el-color-primary); }
 .progress-stage.done .progress-dot { background: var(--el-color-success); }
-.progress-label { flex: 1; }
-.progress-extra { font-size: 12px; color: var(--text-tertiary); }
+.progress-label { flex: none; white-space: nowrap; }
+.progress-extra { font-size: 12px; color: var(--text-tertiary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress-error { margin-top: 10px; font-size: 12px; color: var(--el-color-danger); }
 .progress-conflict { margin-top: 10px; font-size: 13px; color: var(--el-color-warning); font-weight: 600; }
 </style>

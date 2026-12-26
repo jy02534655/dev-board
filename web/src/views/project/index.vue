@@ -107,59 +107,18 @@
       </el-card>
     </div>
 
-    <el-card v-if="currentProjectId" shadow="never" class="summary-card" data-summary-card>
-      <div class="summary-head">
-        <span class="section-title">{{ $t('project.summary.title') }}</span>
-        <el-tag v-if="summary && summary.unread" size="small" type="warning" effect="light" round>{{ $t('project.summary.unread') }}</el-tag>
-        <div class="summary-actions">
-          <el-button size="small" link type="primary" :loading="summaryLoading" @click="onRefreshSummary">{{ $t('project.summary.refresh') }}</el-button>
-          <el-button size="small" link type="primary" :disabled="!summary || !summary.unread" @click="onMarkRead">{{ $t('project.summary.markRead') }}</el-button>
-        </div>
-      </div>
-      <BrandEmpty v-if="!summary" :text="$t('project.summary.empty')" :hint="$t('project.summary.emptyHint')" />
-      <div v-else class="summary-body">
-        <div class="summary-kpi">
-          <div class="kpi"><span class="kpi-num">{{ summary.summary.open_bugs || 0 }}</span><span class="kpi-label">{{ $t('project.summary.openBugs') }}</span></div>
-          <div class="kpi"><span class="kpi-num">{{ summary.summary.pending_requirements || 0 }}</span><span class="kpi-label">{{ $t('project.summary.pendingReqs') }}</span></div>
-          <div class="kpi"><span class="kpi-num">{{ summary.summary.recent_failed || 0 }}</span><span class="kpi-label">{{ $t('project.summary.recentFailed') }}</span></div>
-        </div>
-        <div v-if="summary.summary.open_bugs_recent?.length" class="summary-list">
-          <span class="summary-list-label">{{ $t('project.summary.openBugsList') }}</span>
-          <div v-for="b in summary.summary.open_bugs_recent" :key="b.id" class="summary-list-item">
-            <el-tag size="small" :type="severityType(b.severity)" effect="light">{{ b.severity }}</el-tag>
-            <span class="summary-list-title">{{ b.title }}</span>
-          </div>
-        </div>
-        <div v-if="summary.summary.pending_requirements_recent?.length" class="summary-list">
-          <span class="summary-list-label">{{ $t('project.summary.pendingReqsList') }}</span>
-          <div v-for="r in summary.summary.pending_requirements_recent" :key="r.id" class="summary-list-item">
-            <span class="summary-list-title">{{ r.title }}</span>
-          </div>
-        </div>
-        <div v-if="summary.summary.recent_test_runs?.length" class="summary-list">
-          <span class="summary-list-label">{{ $t('project.summary.recentRuns') }}</span>
-          <div v-for="run in summary.summary.recent_test_runs" :key="run.id" class="summary-list-item">
-            <el-tag size="small" :type="run.status === 'failed' ? 'danger' : run.status === 'passed' ? 'success' : 'info'" effect="light">{{ run.status }}</el-tag>
-            <span class="summary-list-title">{{ run.kind }}</span>
-          </div>
-        </div>
-        <div class="summary-meta">{{ $t('project.summary.generatedAt') }}：{{ formatTime(summary.generated_at) }}</div>
-      </div>
-    </el-card>
-
     <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
     <SyncDialog ref="syncRef" />
   </div>
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue';
+import { ref, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Switch, FolderOpened, Folder, Calendar, Share, Lock } from '@element-plus/icons-vue';
 import { getAllProjects, removeProject } from '@/api/project';
-import { getSummary, refreshSummary, markSummaryRead } from '@/api/summary';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -180,38 +139,6 @@ const list = ref([]);
 const loading = ref(false);
 const dialogRef = ref(null);
 const syncRef = ref(null);
-const summary = ref(null);
-const summaryLoading = ref(false);
-
-const severityType = (s) => ({ critical: 'danger', high: 'warning', normal: 'info', low: 'info' }[s] || 'info');
-
-const fetchSummary = async () => {
-  if (!currentProjectId.value) { summary.value = null; return; }
-  summaryLoading.value = true;
-  try { summary.value = await getSummary(currentProjectId.value); }
-  catch { summary.value = null; }
-  finally { summaryLoading.value = false; }
-};
-
-const onRefreshSummary = async () => {
-  if (!currentProjectId.value) return;
-  summaryLoading.value = true;
-  try {
-    const r = await refreshSummary(currentProjectId.value);
-    summary.value = { summary: r.summary, generated_at: r.summary.generated_at, unread: true };
-    ElMessage.success(t('project.summary.refreshed'));
-  } finally { summaryLoading.value = false; }
-};
-
-const onMarkRead = async () => {
-  if (!currentProjectId.value) return;
-  try {
-    await markSummaryRead(currentProjectId.value);
-    if (summary.value) summary.value.unread = false;
-    ElMessage.success(t('project.summary.readDone'));
-  } catch { /* ignore */ }
-};
-
 const openSync = () => { syncRef.value?.showDialog(currentProjectId.value); };
 
 const fetchList = async () => {
@@ -261,9 +188,7 @@ const formatTime = (iso) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-onMounted(() => { fetchList(); fetchSummary(); });
-
-watch(currentProjectId, () => { fetchSummary(); });
+onMounted(() => { fetchList(); });
 </script>
 
 <style scoped>
@@ -355,26 +280,6 @@ watch(currentProjectId, () => { fetchSummary(); });
 .pill-in_progress { color: var(--warning); }
 .pill-done, .pill-fixed, .pill-verified { color: var(--success); }
 .pill-open { color: var(--danger); }
-
-/* 项目摘要卡片（插件化架构：规则汇总回填展示） */
-.summary-card { margin-top: 14px; }
-.summary-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.summary-head .section-title { margin-right: auto; }
-.summary-actions { display: flex; gap: 4px; }
-.summary-body { display: flex; flex-direction: column; gap: 12px; }
-.summary-kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.summary-kpi .kpi {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 10px 12px; border-radius: var(--radius-lg);
-  background: var(--bg-soft); border: 1px solid var(--border);
-}
-.summary-kpi .kpi-num { font-size: 22px; font-weight: 700; line-height: 1.1; }
-.summary-kpi .kpi-label { font-size: 12px; color: var(--text-secondary); }
-.summary-list { display: flex; flex-direction: column; gap: 6px; }
-.summary-list-label { font-size: 12px; font-weight: 600; color: var(--text-secondary); }
-.summary-list-item { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.summary-list-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.summary-meta { font-size: 12px; color: var(--text-tertiary); }
 
 /* 窄屏适配 */
 @media (max-width: 480px) {

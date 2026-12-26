@@ -18,23 +18,6 @@
       "switch": "Switch to this project",
       "switched": "Switched to project \"{name}\"",
       "statusHint": "Click a status to view its list"
-    },
-    "summary": {
-      "title": "Project Summary",
-      "unread": "Unread",
-      "refresh": "Refresh Summary",
-      "markRead": "Mark as Read",
-      "empty": "No summary",
-      "emptyHint": "Click \"Refresh Summary\" to generate a rule-based summary of the current project",
-      "openBugs": "Open Bugs",
-      "pendingReqs": "Pending Requirements",
-      "recentFailed": "Recent Failed Tests",
-      "openBugsList": "Recent Open Bugs",
-      "pendingReqsList": "Recent Pending Requirements",
-      "recentRuns": "Recent Test Runs",
-      "generatedAt": "Generated at",
-      "refreshed": "Summary refreshed",
-      "readDone": "Marked as read"
     }
   }
 }

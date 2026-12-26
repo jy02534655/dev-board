@@ -1,7 +1,7 @@
 <!-- SyncDialog.vue — 云端同步设置：Provider 选择（http/turso）+ 配置保存 + 一键同步 -->
 <template>
   <el-dialog v-model="isShow" :title="$t('sync.title')" width="640px" @open="onOpen">
-    <el-form label-width="110px" class="sync-form">
+    <el-form label-width="140px" class="sync-form">
       <el-form-item :label="$t('sync.provider')">
         <el-select v-model="form.provider" style="width:100%" @change="onProviderChange">
           <el-option v-for="p in providers" :key="p.name" :label="providerLabel(p.name)" :value="p.name" />
@@ -66,12 +66,17 @@
         <el-button type="success" :loading="syncing" :disabled="!form.provider" @click="onSyncNow">
           <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
         </el-button>
+        <el-button type="warning" :loading="restoring" :disabled="!form.provider" @click="onRestore">
+          <el-icon><Download /></el-icon>{{ $t('sync.restore') }}
+        </el-button>
       </el-form-item>
     </el-form>
 
     <div v-if="lastResult" class="sync-result">
-      <el-tag size="small" type="success">{{ $t('sync.resultOk') }}</el-tag>
-      <span>{{ $t('sync.resultText', { pushed: lastResult.pushed ?? '-', pulled: lastResult.pulled ?? '-' }) }}</span>
+      <el-tag size="small" :type="lastResult.restored ? 'warning' : 'success'">{{ lastResult.restored ? $t('sync.resultRestored') : $t('sync.resultOk') }}</el-tag>
+      <span>{{ lastResult.restored
+        ? $t('sync.resultRestoreText', { pulled: lastResult.pulled ?? '-' })
+        : $t('sync.resultText', { pushed: lastResult.pushed ?? '-', pulled: lastResult.pulled ?? '-' }) }}</span>
     </div>
   </el-dialog>
 </template>
@@ -79,9 +84,9 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
-import { Refresh } from '@element-plus/icons-vue';
-import { getSyncProviders, getSyncState, saveSyncConfig, syncNow } from '@/api/sync';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Refresh, Download } from '@element-plus/icons-vue';
+import { getSyncProviders, getSyncState, saveSyncConfig, syncNow, restoreFromCloud } from '@/api/sync';
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['synced']);
@@ -91,6 +96,7 @@ const projectId = ref('');
 const providers = ref([]);
 const saving = ref(false);
 const syncing = ref(false);
+const restoring = ref(false);
 const stateLoading = ref(false);
 const state = ref({ provider: '', last_sync_at: null, last_status: '', last_error: '' });
 const savedSummary = ref(null);
@@ -222,6 +228,25 @@ const onSyncNow = async () => {
       const r = await syncNow(projectId.value, form.value.provider);
       lastResult.value = r;
       ElMessage.success(t('sync.syncDone'));
+      emit('synced');
+      await loadState();
+    } catch { /* 错误已由 request 层提示 */ }
+  });
+};
+const onRestore = async () => {
+  if (!form.value.provider) return;
+  try {
+    await ElMessageBox.confirm(
+      t('sync.restoreConfirm'),
+      t('sync.restore'),
+      { type: 'warning', confirmButtonText: t('sync.restore'), cancelButtonText: t('common.cancel') },
+    );
+  } catch { return; /* 用户取消 */ }
+  await runWithMinLoading(restoring, async () => {
+    try {
+      const r = await restoreFromCloud(projectId.value, form.value.provider);
+      lastResult.value = { ...r, restored: true };
+      ElMessage.success(t('sync.restoreDone'));
       emit('synced');
       await loadState();
     } catch { /* 错误已由 request 层提示 */ }

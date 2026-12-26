@@ -73,7 +73,7 @@
     "syncIntervalHint": "0 表示关闭；设为正数后按间隔自动同步（需服务运行中）。",
     "syncAll": "全部同步",
     "syncAllDone": "全部同步完成：成功 {ok} / 共 {total} 个项目",
-    "openSettings": "同步设置",
+    "openSettings": "定时同步设置",
     "currentProject": "当前项目",
     "allProjects": "全部项目同步状态",
     "noProject": "请先在项目页选择一个项目",
