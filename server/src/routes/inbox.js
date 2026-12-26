@@ -20,4 +20,22 @@ router.post('/', (req, res) => {
   res.json({ success: true, data: r.data });
 });
 
+// POST /api/inbox/claim — 认领（agent/桌面驱动开始处理）
+router.post('/claim', (req, res) => {
+  const { id, claimed_by } = req.body || {};
+  if (!id) return res.status(400).json({ success: false, errors: [{ field: 'id', message: 'id 必填' }] });
+  const r = m.claimInbox(id, claimed_by || 'agent');
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// POST /api/inbox/reply — 回写结果（处理完成）
+router.post('/reply', (req, res) => {
+  const { id, result } = req.body || {};
+  if (!id) return res.status(400).json({ success: false, errors: [{ field: 'id', message: 'id 必填' }] });
+  const r = m.replyInbox(id, result);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
 export default router;
