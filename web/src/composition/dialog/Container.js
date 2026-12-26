@@ -4,7 +4,7 @@ import { getCurrentInstance } from 'vue';
  * 弹窗容器 - 父组件管理弹窗
  * 在父组件中引入，通过 ref 控制子组件弹窗的显隐。
  */
-export function compositionDialogContainer({ } = {}) {
+export function compositionDialogContainer() {
   const vm = getCurrentInstance();
 
   const showDialog = (dialogName = 'dialogRef') => { vm.refs[dialogName].showDialog(); };

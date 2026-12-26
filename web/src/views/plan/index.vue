@@ -362,6 +362,7 @@ const onMarkDone = async (row) => {
 };
 
 // 从 Bug 详情/卡片跳转过来：定位并打开指定计划
+const highlightId = ref('');
 const openPlanById = async (planId) => {
   try {
     const plan = await getPlan(planId, currentProjectId.value || undefined);

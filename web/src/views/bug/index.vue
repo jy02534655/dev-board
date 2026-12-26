@@ -196,6 +196,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
+import { compositionTableData } from '@/composition/table/Data';
 import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, editBug, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
