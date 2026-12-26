@@ -205,6 +205,19 @@
     "chatPlaceholder": "输入问题，回车发送…",
     "chatSend": "发送",
     "chatFailed": "AI 对话失败",
+    "fabTitle": "AI 助手",
+    "dialogTitle": "AI 对话{ title }",
+    "ctxRecord": "当前记录：{id}",
+    "chat": "对话",
+    "inboxTitle": "AI 生成草稿（收件箱）",
+    "inboxEmpty": "暂无草稿",
+    "inboxEmptyHint": "AI 生成需求/计划/Bug 后会在此显示，点击查看",
+    "inbox": {
+      "pending": "待处理",
+      "claimed": "处理中",
+      "done": "已完成"
+    },
+    "inboxItem": "草稿：{title}",
     "key": {
       "title": "密钥管理",
       "hint": "管理各模型的 API Key，支持轮换并记录历史；密钥脱敏显示，不在前端明文暴露。",

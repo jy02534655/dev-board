@@ -74,6 +74,9 @@
           <el-icon v-if="!refreshing"><Refresh /></el-icon>
         </el-button>
       </el-tooltip>
+
+      <!-- 统一 AI 入口：左侧浮动按钮 + 流式对话框 -->
+      <AiChatFab />
     </div>
   </el-config-provider>
 </template>
@@ -90,6 +93,7 @@ import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
 import { useProjectStore } from '@/composition/projectStore';
 import { getAuthToken, setAuthToken } from '@/utils/request';
+import AiChatFab from '@/components/AiChatFab.vue';
 
 const route = useRoute();
 const { locale } = useI18n({ useScope: 'global' });

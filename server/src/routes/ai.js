@@ -1,6 +1,6 @@
 // routes/ai.js — AI 辅助录入 + AI 意见 + 多模型配置
 import { Router } from 'express';
-import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, generateUpdateDraft, aiConfigured, askChat } from '../core/ai.js';
+import { extractBug, extractRequirement, extractPlan, generateOpinion, generatePlanDraft, generateUpdateDraft, aiConfigured, askChat, askChatStream } from '../core/ai.js';
 import * as cfg from '../core/aiConfig.js';
 import * as m from '../core/managers.js';
 
@@ -166,6 +166,32 @@ router.post('/key/rotate', (req, res) => {
 // GET /api/ai/key/rotation — 读取密钥轮换历史（脱敏，不含明文）
 router.get('/key/rotation', (_req, res) => {
   res.json({ success: true, data: cfg.getRotationLog() });
+});
+
+// POST /api/ai/chat/stream — 流式对话（SSE），逐块返回文本
+router.post('/chat/stream', async (req, res) => {
+  const { messages, project_id, history, record_id, entity } = req.body || {};
+  if (!Array.isArray(messages) || !messages.length) {
+    return res.status(400).json({ success: false, errors: [{ field: 'messages', message: 'messages 必须是非空数组' }] });
+  }
+  const text = messages[messages.length - 1]?.content || '';
+  if (!String(text).trim()) {
+    return res.status(400).json({ success: false, errors: [{ field: 'messages', message: '最后一条消息不能为空' }] });
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (res.flushHeaders) res.flushHeaders();
+  try {
+    for await (const chunk of askChatStream({ projectId: project_id, text, history: Array.isArray(history) ? history : [], recordId: record_id || null, entity })) {
+      if (chunk.error) { res.write(`data: ${JSON.stringify({ type: 'error', message: chunk.error })}\n\n`); continue; }
+      if (chunk.text) res.write(`data: ${JSON.stringify({ type: 'delta', text: chunk.text })}\n\n`);
+    }
+    res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+  } catch (e) {
+    res.write(`data: ${JSON.stringify({ type: 'error', message: e?.message || 'AI 流式调用失败' })}\n\n`);
+  } finally { res.end(); }
 });
 
 export default router;

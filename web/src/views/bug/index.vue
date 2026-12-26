@@ -16,7 +16,11 @@
       </div>
 
       <el-tabs v-model="activeTab" class="status-tabs" @tab-change="onTabChange">
-        <el-tab-pane v-for="s in tabNames" :key="s" :name="s" :label="tabLabel(s)" />
+        <el-tab-pane v-for="s in tabNames" :key="s" :name="s">
+          <template #label>
+            <span class="tab-dot" :style="{ background: statusColor(s) }"></span>{{ tabLabel(s) }}
+          </template>
+        </el-tab-pane>
       </el-tabs>
 
       <div class="filter-bar">
@@ -134,6 +138,9 @@
               </span>
               <div class="bug-card__actions card-actions-row" @click.stop>
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('bug.detail') }}</el-button>
+                <el-button size="small" link type="success" @click="openCardAi(row)">
+                  <el-icon><ChatDotRound /></el-icon>{{ $t('ai.chat') }}
+                </el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
                 <el-button size="small" link type="primary" @click="openAiAdjust(row)">
                   <el-icon><MagicStick /></el-icon>{{ $t('ai.adjust') }}
@@ -192,13 +199,14 @@ import { ref, reactive, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { Plus, Search, MagicStick } from '@element-plus/icons-vue';
+import { Plus, Search, MagicStick, ChatDotRound } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getBugList, removeBug, getBugCategories, getBugStatusCounts, addBug, editBug, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
+import { openAiChat } from '@/composition/aiChat';
 import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
 import AiIntake from '@/components/AiIntake.vue';
@@ -361,6 +369,10 @@ const openDetail = (row) => { detailRef.value?.showDialogByData(0, row); };
 const goToPlan = (planId) => { router.push({ name: 'plans', query: { focusPlan: planId } }); };
 
 // 列表直接对单条 Bug 做 AI 调整，不必先打开详情
+const openCardAi = (row) => {
+  openAiChat({ recordId: row.id, entity: 'bug', projectId: currentProjectId.value, title: row.title });
+};
+
 const openAiAdjust = async (row) => {
   aiTarget.value = row;
   await nextTick();
@@ -435,6 +447,19 @@ const statusType = (s) => ({
   wont_fix: 'info', duplicate: 'info',
 }[s] || 'info');
 
+const statusColor = (s) => ({
+  all: 'var(--text-secondary)',
+  open: 'var(--danger)',
+  in_progress: 'var(--warning)',
+  fixed: 'var(--success)',
+  verified: 'var(--accent)',
+  closed: 'var(--text-secondary)',
+  transferred: 'color-mix(in srgb, var(--warning) 50%, var(--accent) 50%)',
+  wont_fix: 'color-mix(in srgb, var(--text-secondary) 40%, var(--text-tertiary) 60%)',
+  duplicate: 'color-mix(in srgb, var(--text-secondary) 25%, var(--text-tertiary) 75%)',
+  archived: 'color-mix(in srgb, var(--text-secondary) 15%, var(--text-tertiary) 85%)',
+}[s] || 'var(--text-secondary)');
+
 const planStatusType = (s) => ({
   planning: 'info', in_progress: 'warning', done: 'success', archived: 'info',
 }[s] || 'info');
@@ -507,6 +532,10 @@ const formatDateTime = (iso) => {
 <style scoped>
 .status-tabs { margin-bottom: 2px; }
 .status-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 12px; }
+.tab-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 5px; vertical-align: middle; flex-shrink: 0;
+}
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;

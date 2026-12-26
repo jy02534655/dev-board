@@ -296,6 +296,22 @@ CREATE TABLE IF NOT EXISTS project_summary (
   read_at      TEXT,
   unread       INTEGER NOT NULL DEFAULT 1
 );
+-- 收件箱模式（插件化架构 B）：对话产生的待处理消息，由 agent 通过 MCP 主动拉取
+CREATE TABLE IF NOT EXISTS inbox (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  entity      TEXT NOT NULL,
+  entity_id   TEXT,
+  title       TEXT NOT NULL DEFAULT '',
+  content     TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'pending',
+  claimed_by  TEXT,
+  claimed_at  TEXT,
+  result      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_status ON inbox(status, created_at DESC);
 `;
 
 const projectDbs = new Map(); // key: `${project.id}::${project.path}` → { db, project, dir, uploadsDir }
