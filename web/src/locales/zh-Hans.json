@@ -103,7 +103,8 @@
     },
     "token": "访问令牌",
     "tokenTitle": "访问令牌",
-    "tokenPrompt": "请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。"
+    "tokenPrompt": "请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。",
+    "githubRepo": "GitHub 仓库"
   },
   "ai": {
     "title": "AI 助手",

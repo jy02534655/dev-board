@@ -103,7 +103,8 @@
     },
     "token": "Access token",
     "tokenTitle": "Access token",
-    "tokenPrompt": "Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser."
+    "tokenPrompt": "Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser.",
+    "githubRepo": "GitHub repository"
   },
   "ai": {
     "title": "AI Assistant",

@@ -31,6 +31,18 @@
             <el-option v-for="t in themeOptions" :key="t.value" :label="t.label" :value="t.value" />
           </el-select>
           <el-button size="small" :icon="Key" text :title="$t('common.tokenTitle')" @click="configToken">{{ $t('common.token') }}</el-button>
+          <a
+            class="gh-link"
+            href="https://github.com/jy02534655/dev-board"
+            target="_blank"
+            rel="noopener noreferrer"
+            :title="$t('common.githubRepo')"
+            aria-label="GitHub"
+          >
+            <svg class="gh-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.49v-1.7c-2.78.62-3.37-1.35-3.37-1.35-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.07 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.27 2.75 1.05A9.4 9.4 0 0 1 12 6.84c.85 0 1.71.12 2.51.34 1.91-1.32 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.94-2.34 4.81-4.57 5.06.36.32.68.94.68 1.9v2.82c0 .27.18.6.69.49A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z" />
+            </svg>
+          </a>
         </div>
       </header>
 
@@ -211,6 +223,20 @@ onMounted(async () => {
 <style>
 .logo { display: flex; align-items: center; gap: 6px; }
 .logo__mark { color: var(--accent); font-size: 16px; }
+.gh-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-left: 4px;
+  border-radius: 6px;
+  color: var(--text-secondary, #666);
+  text-decoration: none;
+  transition: color 0.2s, background-color 0.2s;
+}
+.gh-link:hover { color: var(--accent); background-color: var(--fill, rgba(0,0,0,0.05)); }
+.gh-icon { display: block; }
 .page-refresh-fab {
   position: fixed;
   right: 26px;
