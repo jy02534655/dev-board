@@ -5,12 +5,12 @@
       <div class="section-header">
         <span class="section-title">{{ $t('sync.pageTitle') }}</span>
         <span class="section-count">{{ projects.length }}</span>
-        <div class="section-actions">
-          <el-button size="small" :loading="syncingAll" :disabled="!projects.length" @click="syncAll">
-            <el-icon><Refresh /></el-icon>{{ $t('sync.syncAll') }}
-          </el-button>
-          <el-button size="small" link @click="load">{{ $t('common.refresh') }}</el-button>
-        </div>
+      </div>
+      <div class="section-actions">
+        <el-button type="primary" size="small" :loading="syncingAll" :disabled="!projects.length" @click="syncAll">
+          <el-icon><Refresh /></el-icon>{{ $t('sync.syncAll') }}
+        </el-button>
+        <el-button size="small" @click="load">{{ $t('common.refresh') }}</el-button>
       </div>
 
       <div v-loading="loading">
@@ -189,6 +189,6 @@ onMounted(load);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   word-break: break-all;
 }
-.sync-card__footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
+.sync-card__footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 12px; border-top: 1px dashed var(--border); }
 .sync-card__footer .el-button + .el-button { margin-left: 0; }
 </style>
