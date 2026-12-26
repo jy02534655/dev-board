@@ -68,11 +68,21 @@ if %errorlevel%==0 (
   start /b "dev-board-server" /d "%~dp0server" cmd /c "npm start"
 )
 
+rem 桌面驱动 desktop-agent（Windows-MCP 常驻 HTTP 服务，随本窗口启停）
+netstat -ano | findstr /c:":8000 " | findstr /c:"LISTENING" >nul
+if %errorlevel%==0 (
+  echo   - 桌面驱动 8000 已在运行，跳过重复启动
+) else (
+  echo   - 后台启动桌面驱动（Windows-MCP streamable-http，127.0.0.1:8000）...
+  start /b "desktop-agent-mcp" cmd /c "uvx windows-mcp serve --transport streamable-http --port 8000"
+)
+
 echo.
 echo --------------------------------------------
 echo   后端 API ：http://127.0.0.1:5180
 echo   前端页面 ：http://localhost:5175
-echo   本窗口保持运行；关闭本窗口即同时停止前后端
+echo   桌面驱动 ：http://127.0.0.1:8000/mcp（Windows-MCP，随本窗口启停）
+echo   本窗口保持运行；关闭本窗口即同时停止前后端与桌面驱动
 echo --------------------------------------------
 echo.
 
