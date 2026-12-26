@@ -154,4 +154,18 @@ router.post('/chat', async (req, res) => {
   }
 });
 
+// POST /api/ai/key/rotate — 密钥轮换：{ model_id, new_key } → 更新 api_key + 记录轮换历史（脱敏）
+router.post('/key/rotate', (req, res) => {
+  const { model_id, new_key } = req.body || {};
+  if (!model_id) return res.status(400).json({ success: false, errors: [{ field: 'model_id', message: 'model_id 必填' }] });
+  const r = cfg.rotateKey(model_id, new_key);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+
+// GET /api/ai/key/rotation — 读取密钥轮换历史（脱敏，不含明文）
+router.get('/key/rotation', (_req, res) => {
+  res.json({ success: true, data: cfg.getRotationLog() });
+});
+
 export default router;

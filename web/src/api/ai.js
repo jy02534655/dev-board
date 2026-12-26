@@ -47,3 +47,13 @@ export function getAiUpdateDraft(payload) {
 export function chatWithAi(payload) {
   return ajaxPostBack('/ai/chat', payload);
 }
+
+/** 密钥轮换：{ model_id, new_key } → { rotated, old_key_masked, new_key_masked } */
+export function rotateAiKey(payload) {
+  return ajaxPostBack('/ai/key/rotate', payload);
+}
+
+/** 读取密钥轮换历史（脱敏） */
+export function getKeyRotation() {
+  return ajaxBack('/ai/key/rotation');
+}

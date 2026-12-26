@@ -107,6 +107,51 @@
         </div>
       </div>
     </div>
+
+    <div class="page-section">
+      <div class="section-header">
+        <span class="section-title">{{ $t('key.title') }}</span>
+        <el-button size="small" @click="loadRotation">
+          <el-icon><Refresh /></el-icon>{{ $t('common.refresh') }}
+        </el-button>
+      </div>
+      <div class="key-hint">{{ $t('key.hint') }}</div>
+
+      <el-card shadow="never" class="key-card">
+        <div class="key-list">
+          <div v-for="m in models" :key="m.id" class="key-row">
+            <div class="key-row__main">
+              <span class="key-row__name">{{ m.name }}</span>
+              <el-tag size="small" :type="m.api_key ? 'success' : 'info'" effect="light">{{ m.api_key ? $t('key.hasKey') : $t('key.noKey') }}</el-tag>
+            </div>
+            <el-button size="small" link type="primary" @click="openRotate(m)">{{ $t('key.rotate') }}</el-button>
+          </div>
+          <BrandEmpty v-if="!models.length" :text="$t('key.title')" :hint="$t('key.noModels')" />
+        </div>
+
+        <div class="key-history">
+          <div class="key-history__title">{{ $t('key.historyTitle') }}</div>
+          <BrandEmpty v-if="!rotationLog.length" :text="$t('key.noHistory')" :hint="$t('key.noHistoryHint')" />
+          <div v-for="(h, i) in rotationLog" :key="i" class="key-history__item">
+            <span class="key-history__model">{{ h.model_name || h.model_id }}</span>
+            <span class="key-history__time">{{ formatTime(h.rotated_at) }}</span>
+            <span class="key-history__change">{{ h.old_key_masked }} → {{ h.new_key_masked }}</span>
+          </div>
+        </div>
+      </el-card>
+    </div>
+
+    <el-dialog v-model="rotateVisible" :title="$t('key.rotateTitle')" width="460px">
+      <el-form label-width="90px">
+        <el-form-item :label="$t('key.newKey')">
+          <el-input v-model="rotateForm.new_key" type="password" show-password :placeholder="$t('key.newKeyPlaceholder')" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="rotateVisible = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="rotating" @click="onRotate">{{ $t('key.confirmRotate') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -114,8 +159,8 @@
 import { ref, reactive, onMounted, computed, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Promotion, Delete } from '@element-plus/icons-vue';
-import { getAiConfig, saveAiConfig, setActiveModel, getAiStatus, chatWithAi } from '@/api/ai';
+import { Plus, Promotion, Delete, Refresh } from '@element-plus/icons-vue';
+import { getAiConfig, saveAiConfig, setActiveModel, getAiStatus, chatWithAi, rotateAiKey, getKeyRotation } from '@/api/ai';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
@@ -139,6 +184,34 @@ const chatLoading = ref(false);
 const chatError = ref('');
 const chatBoxRef = ref(null);
 const activeModelName = computed(() => models.value.find((m) => m.id === active.value)?.name || '');
+
+// 密钥管理 + 轮换
+const rotationLog = ref([]);
+const rotateVisible = ref(false);
+const rotateForm = reactive({ model_id: '', new_key: '' });
+const rotating = ref(false);
+
+const loadRotation = async () => {
+  try { rotationLog.value = await getKeyRotation(); } catch { rotationLog.value = []; }
+};
+
+const openRotate = (m) => {
+  rotateForm.model_id = m.id;
+  rotateForm.new_key = '';
+  rotateVisible.value = true;
+};
+
+const onRotate = async () => {
+  if (!rotateForm.new_key.trim()) return ElMessage.warning(t('key.newKeyRequired'));
+  rotating.value = true;
+  try {
+    const r = await rotateAiKey({ model_id: rotateForm.model_id, new_key: rotateForm.new_key.trim() });
+    ElMessage.success(t('key.rotated', { name: r?.model_name || rotateForm.model_id }));
+    rotateVisible.value = false;
+    await loadAll();
+    await loadRotation();
+  } catch { /* 错误已由 request 层提示 */ } finally { rotating.value = false; }
+};
 
 const loadAll = async () => {
   loading.value = true;
@@ -232,7 +305,14 @@ const onSendChat = async () => {
 
 const onClearChat = () => { chatMessages.value = []; chatError.value = ''; };
 
-onMounted(loadAll);
+const formatTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+onMounted(() => { loadAll(); loadRotation(); });
 </script>
 
 <style scoped>
@@ -266,4 +346,19 @@ onMounted(loadAll);
 .chat-error { font-size: 12px; color: var(--danger); }
 .chat-input-row { display: flex; gap: 8px; align-items: flex-end; }
 .chat-input-row .el-textarea { flex: 1; }
+
+/* 密钥管理 + 轮换 */
+.key-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; line-height: 1.6; }
+.key-card { display: flex; flex-direction: column; gap: 16px; }
+.key-list { display: flex; flex-direction: column; gap: 8px; }
+.key-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.key-row:last-child { border-bottom: none; }
+.key-row__main { display: flex; align-items: center; gap: 8px; }
+.key-row__name { font-size: 14px; font-weight: 500; }
+.key-history { border-top: 1px solid var(--border); padding-top: 12px; }
+.key-history__title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.key-history__item { display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 4px 0; }
+.key-history__model { font-weight: 500; min-width: 90px; }
+.key-history__time { color: var(--text-tertiary); }
+.key-history__change { font-family: var(--mono, monospace); color: var(--text-secondary); }
 </style>

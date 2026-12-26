@@ -79,3 +79,55 @@ export function removeModel(id) {
   saveConfig(cfg);
   return { data: { removed: id } };
 }
+
+// ─── 密钥轮换（安全审计：避免密钥散落手改 JSON，形成轮换历史） ───
+const ROTATION_FILE = path.join(CONFIG_DIR, 'key-rotation.json');
+
+function maskKey(key) {
+  if (!key) return '';
+  const s = String(key);
+  if (s.length <= 4) return '****';
+  return `${s.slice(0, 2)}****${s.slice(-2)}`;
+}
+
+function readRotationLog() {
+  try {
+    if (!fs.existsSync(ROTATION_FILE)) return [];
+    const raw = JSON.parse(fs.readFileSync(ROTATION_FILE, 'utf8'));
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+
+function writeRotationLog(log) {
+  try {
+    if (!fs.existsSync(CONFIG_DIR)) fs.mkdirSync(CONFIG_DIR, { recursive: true });
+    fs.writeFileSync(ROTATION_FILE, JSON.stringify(log, null, 2), 'utf8');
+  } catch { /* 忽略 */ }
+}
+
+// 轮换某模型的 API Key：更新 api_key，记录轮换历史（旧密钥脱敏）
+export function rotateKey(modelId, newKey) {
+  const key = String(newKey || '').trim();
+  if (!key) return { errors: [{ field: 'new_key', message: '新密钥不能为空' }] };
+  const cfg = loadConfig();
+  const model = cfg.models.find((m) => m.id === modelId);
+  if (!model) return { errors: [{ field: 'model_id', message: '模型不存在' }] };
+  const oldMasked = maskKey(model.api_key);
+  model.api_key = key;
+  saveConfig(cfg);
+  const log = readRotationLog();
+  log.unshift({
+    model_id: modelId,
+    model_name: model.name,
+    rotated_at: new Date().toISOString(),
+    old_key_masked: oldMasked,
+    new_key_masked: maskKey(key),
+  });
+  writeRotationLog(log.slice(0, 100)); // 保留最近 100 条
+  return { data: { model_id: modelId, rotated: true, old_key_masked: oldMasked, new_key_masked: maskKey(key) } };
+}
+
+// 读取轮换历史（脱敏，不含明文）
+export function getRotationLog() {
+  return readRotationLog();
+}
