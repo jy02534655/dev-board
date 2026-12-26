@@ -60,13 +60,14 @@ if not exist "%~dp0web\node_modules" (
 echo [启动] 服务...
 echo.
 
-netstat -ano | findstr /c:":5180 " | findstr /c:"LISTENING" >nul
-if %errorlevel%==0 (
-  echo   - 后端 5180 已在运行，跳过重复启动
-) else (
-  echo   - 后台启动后端（127.0.0.1:5180）...
-  start /b "dev-board-server" /d "%~dp0server" cmd /c "npm start"
+rem 后端每次运行都强制重启（先结束占用 5180 的旧进程），保证重跑即加载最新代码；
+rem 旧进程未随窗口退出（start /b 残留）时也不会再连到旧服务。
+echo   - 重启后端（结束旧进程并加载最新代码，127.0.0.1:5180）...
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr /c:":5180 " ^| findstr /c:"LISTENING"') do (
+  taskkill /F /PID %%a >nul 2>nul
 )
+ping -n 2 127.0.0.1 >nul
+start /b "dev-board-server" /d "%~dp0server" cmd /c "npm start"
 
 rem 桌面驱动 desktop-agent（Windows-MCP 常驻 HTTP 服务，随本窗口启停）
 netstat -ano | findstr /c:":8000 " | findstr /c:"LISTENING" >nul
@@ -78,10 +79,11 @@ if %errorlevel%==0 (
 
 echo.
 echo --------------------------------------------
-echo   后端 API ：http://127.0.0.1:5180
+echo   后端 API ：http://127.0.0.1:5180（每次运行强制重启，加载最新代码）
 echo   前端页面 ：http://localhost:5175
-echo   桌面驱动 ：http://127.0.0.1:8000/mcp（Windows-MCP，随本窗口启停）
-echo   本窗口保持运行；关闭本窗口即同时停止前后端与桌面驱动
+echo   桌面驱动 ：http://127.0.0.1:8000/mcp（Windows-MCP，端口占用即跳过）
+echo   关闭本窗口停止前端；后端/桌面驱动为后台子进程，
+echo   残留时重新运行本脚本会强制重启后端。
 echo --------------------------------------------
 echo.
 
