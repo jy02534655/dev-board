@@ -22,7 +22,7 @@
         </div>
         <div v-if="streaming" class="ai-msg ai-msg--assistant">
           <div class="ai-msg__role">AI</div>
-          <div class="ai-msg__content">{{ replyBuf }}<span class="ai-cursor">▍</span></div>
+          <div class="ai-msg__content">{{ $t('ai.sent') }}</div>
         </div>
       </div>
 
@@ -37,7 +37,8 @@
           <div class="ai-inbox__row">
             <el-tag size="small" :type="inboxTagType(it.status)" effect="light">{{ $t('ai.inbox.' + it.status) }}</el-tag>
             <span class="ai-inbox__entity">{{ entityLabel(it.entity) }}</span>
-            <span class="ai-inbox__title-text">{{ it.title || it.content.slice(0, 40) }}</span>
+            <span v-if="it.status === 'done'" class="ai-inbox__title-text">{{ it.result }}</span>
+            <span v-else class="ai-inbox__title-text">{{ it.title || it.content.slice(0, 40) }}</span>
           </div>
         </div>
       </div>
@@ -67,7 +68,7 @@ import { ElMessage } from 'element-plus';
 import { ChatDotRound } from '@element-plus/icons-vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import { aiChatContext, aiChatOpen } from '@/composition/aiChat';
-import { getInbox } from '@/api/inbox';
+import { getInbox, createInbox } from '@/api/inbox';
 import { useProjectStore } from '@/composition/projectStore';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -78,7 +79,6 @@ const visible = ref(false);
 const messages = ref([]);
 const input = ref('');
 const streaming = ref(false);
-const replyBuf = ref('');
 const boxRef = ref(null);
 const inbox = ref([]);
 
@@ -94,50 +94,25 @@ const send = async () => {
   const text = input.value.trim();
   if (!text || streaming.value) return;
   const projectId = ctx.value.projectId || currentProjectId.value || null;
+  if (!projectId) return ElMessage.warning(t('ai.noProject'));
   messages.value.push({ role: 'user', content: text });
   input.value = '';
   streaming.value = true;
-  replyBuf.value = '';
-  const history = messages.value.slice(0, -1);
   try {
-    const res = await fetch('/api/ai/chat/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: [{ role: 'user', content: text }],
-        project_id: projectId,
-        history,
-        record_id: ctx.value.recordId || null,
-        entity: ctx.value.entity || null,
-      }),
+    // 方案 B：写入收件箱，由当前 agent 通过 MCP 拉取处理回写（不调模型 API）
+    await createInbox({
+      project_id: projectId,
+      entity: 'chat',
+      entity_id: ctx.value.recordId || '',
+      title: text.slice(0, 40),
+      content: text,
     });
-    if (!res.body) throw new Error('no stream');
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() || '';
-      for (const line of lines) {
-        const s = line.trim();
-        if (!s.startsWith('data:')) continue;
-        const payload = s.slice(5).trim();
-        if (!payload) continue;
-        let j = null;
-        try { j = JSON.parse(payload); } catch { continue; }
-        if (j.type === 'delta' && j.text) replyBuf.value += j.text;
-        else if (j.type === 'error') throw new Error(j.message || t('ai.chatFailed'));
-      }
-    }
-    if (replyBuf.value) messages.value.push({ role: 'assistant', content: replyBuf.value });
+    await loadInbox();
   } catch (e) {
     ElMessage.error(e.message || t('ai.chatFailed'));
+    messages.value.pop();
   } finally {
     streaming.value = false;
-    replyBuf.value = '';
     await nextTick();
     if (boxRef.value) boxRef.value.scrollTop = boxRef.value.scrollHeight;
   }

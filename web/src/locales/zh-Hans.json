@@ -218,6 +218,8 @@
       "done": "已完成"
     },
     "inboxItem": "草稿：{title}",
+    "sent": "已发送，等待 agent 处理",
+    "noProject": "请先在顶部选择项目",
     "key": {
       "title": "密钥管理",
       "hint": "管理各模型的 API Key，支持轮换并记录历史；密钥脱敏显示，不在前端明文暴露。",
@@ -267,6 +269,7 @@
   },
   "message": {
     "saveSuccess": "保存成功",
+    "saveFail": "保存失败",
     "deleteSuccess": "删除成功",
     "networkError": "网络错误，请稍后重试",
     "timeout": "请求超时，请稍后重试",

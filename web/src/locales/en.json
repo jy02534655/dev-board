@@ -218,6 +218,8 @@
       "done": "Done"
     },
     "inboxItem": "Draft: {title}",
+    "sent": "Sent, waiting for agent",
+    "noProject": "Select a project first at the top",
     "key": {
       "title": "Key Management",
       "hint": "Manage each model's API Key with rotation and history; keys are masked and never exposed in plaintext on the frontend.",
@@ -267,6 +269,7 @@
   },
   "message": {
     "saveSuccess": "Saved",
+    "saveFail": "Save failed",
     "deleteSuccess": "Deleted",
     "networkError": "Network error, please retry",
     "timeout": "Request timed out, please retry",
