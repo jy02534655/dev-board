@@ -94,7 +94,7 @@ server.tool(
   'sync_project_constraints',
   '把 dev-board 最新通用约束托管块同步到已登记项目的 AGENTS.md（版本变化时原地更新，保留块外自定义内容）。规则变更后必须评估并调用。传 project_ids 可只同步指定项目；dry_run=true 只预览不写入。',
   {
-    project_ids: z.array(z.string()).optional().describe('只同步这些项目 id；省略则同步全部适用已登记项目（跳过 dev-board 自身与临时测试项目）'),
+    project_ids: z.array(z.string()).optional().describe('只同步这些项目；省略则同步全部已登记项目（跳过 dev-board 自身）'),
     dry_run: z.boolean().optional().describe('只预览将执行的动作，不写入文件'),
   },
   async (args) => {
@@ -107,7 +107,7 @@ server.tool(
 // ─── Bug ───
 server.tool(
   'list_bugs',
-  '查询 Bug 列表。可按 project_id / plan_id / category(分类=type) / status / severity / focus(重点关注) / archived 过滤，q 为多关键词模糊搜索（空格分隔，AND）。默认只返回未归档；archived=all 返回全部（含归档）。',
+  '查询 Bug 列表，按 project_id / plan_id / category / status / severity / focus / archived 过滤，q 模糊搜索；默认不含归档。',
   {
     ...projectFilter,
     plan_id: z.string().optional(),
@@ -202,7 +202,7 @@ server.tool(
 // ─── 计划 ───
 server.tool(
   'list_plans',
-  '查询计划列表。可按 project_id / category(分类) / status / priority 过滤，q 为多关键词模糊搜索；gap 可筛闭环缺口（no_requirement / no_test_case / no_test_record / no_pass，逗号分隔）。',
+  '查询计划列表，按 project_id / category / status / priority 过滤，q 模糊搜索；gap 可筛闭环缺口。',
   {
     ...projectFilter,
     q: z.string().optional(),
@@ -235,7 +235,7 @@ server.tool(
 );
 server.tool(
   'create_plan',
-  '创建计划。必须先关联至少 1 条需求（requirement_ids，来自需求台账）；config 为动态配置（summary / acceptance / checklist / test_cases / linked_bugs / fields）。',
+  '创建计划，必须先关联至少 1 条需求（requirement_ids）；config 为动态配置（summary/acceptance/test_cases 等）。',
   {
     project_id: projectIdSchema,
     title: z.string().max(256),
@@ -344,10 +344,10 @@ server.tool(
     command: z.string().max(1024),
     params: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
     timeout: z.number().int().min(1).max(7200).optional(),
-    gate: z.enum(['none', 'confirm']).optional().describe('执行门控：confirm 表示高风险脚本，REST 与 MCP 均需显式 confirm=true 与 confirm_note 复核理由'),
+    gate: z.enum(['none', 'confirm']).optional().describe('执行门控：confirm=高风险脚本，需 confirm=true 并给复核理由'),
     secret_params: z.array(z.string()).optional().describe('敏感参数名列表，其值在命令行预览与执行输出/历史中遮蔽为 ***'),
     description: z.string().max(20000).optional(),
-    schedule: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('定时调度：JSON 字符串或对象 { kind: every|daily|cron, ... }；gate=confirm 的脚本不会被调度自动触发'),
+    schedule: z.union([z.string(), z.record(z.string(), z.any())]).optional().describe('定时调度：{ kind: every|daily|cron, ... }；gate=confirm 不被调度自动触发'),
     retry_policy: z.record(z.string(), z.any()).optional().describe('重试策略 { max_attempts, backoff_ms, retry_on }'),
     notify: z.record(z.string(), z.any()).optional().describe('完成通知 { enabled, url, on, headers }'),
     params_schema: z.array(z.any()).optional().describe('参数定义数组 [{ name, type, ... }]'),
@@ -467,24 +467,24 @@ server.tool(
 // ─── 执行 ───
 server.tool(
   'run_script',
-  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及本次指定 Bug 状态）。可传临时 params（与脚本静态 params 浅合并，值 null 表示移除该参数）覆盖 --plan 等参数，并可指定本次关联 bug_id / plan_id。'
-    + '硬约束：同一脚本已在运行/排队时返回 status=skipped（本次不重复起进程）；同项目有别的脚本在运行则返回 status=queued 并排队，前一个结束后自动开始——被跳过/排队要照实记录，不要绕过 dev-board 手动再起一份。'
-    + '可选 profile（名称或 id）：按脚本 profiles 合并参数（profile.params < 运行时 params）。',
+  '一键执行脚本（异步，立即返回 run 记录；结果落 test_run 并回写关联及指定 Bug 状态）。可传临时 params 覆盖 --plan 等参数，并指定本次 bug_id / plan_id。'
+    + '硬约束：同一脚本已在运行/排队时返回 status=skipped；同项目别的脚本在跑则 status=queued 并排队——被跳过/排队要照实记录，不要绕过手动再起。'
+    + '可选 profile（名称或 id）合并参数（profile.params < 运行时 params）。',
   {
     script_id: idSchema,
     params: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional()
-      .describe('临时参数覆盖，如 {"--plan": "DROP-003"}；展开为 --plan=DROP-003'),
+      .describe('临时参数覆盖，如 --plan=DROP-003'),
     bug_id: z.string().nullable().optional().describe('本次运行记录的 Bug id；省略则取首个已关联 Bug，null 表示不绑定'),
     plan_id: z.string().nullable().optional().describe('本次运行记录的计划 id；省略则取 Bug 所属计划或首个已关联计划'),
     mode: z.enum(['skip', 'wait']).optional()
-      .describe('冲突处理：skip（默认）同一脚本已在运行/排队则跳过；wait 排队等待它结束'),
-    profile: z.string().optional().describe('按名称或 id 选用脚本 profiles 中的参数集（优先级低于运行时 params）'),
+      .describe('冲突处理：skip 跳过 / wait 排队等待'),
+    profile: z.string().optional().describe('按名称/id 选用 profiles 参数集（优先级低于运行时 params）'),
     confirm: z.literal(true).optional()
-      .describe('显式确认：执行脚本会启动本地子进程，必须传 confirm=true 才会触发，防止无人工介入时误执行'),
+      .describe('显式确认：执行脚本会启动子进程，必须 confirm=true'),
     confirm_note: z.string().max(500).optional()
       .describe('人工复核说明（gate=confirm 的高风险脚本必填，说明为何执行）'),
     session_id: z.string().max(128).optional()
-      .describe('同一 Agent 会话/任务的标识：同一次工作里多次调用共享同一个 session_id，便于按会话聚合调用链（建议传，如任务编号或 UUID）'),
+      .describe('同一 Agent 会话标识（如任务编号/UUID），多次调用共享，便于按会话聚合'),
   },
   async (args) => {
     if (args.confirm !== true) return fail('执行脚本需要显式确认', [{ field: 'confirm', message: '请传 confirm=true 以确认启动本地子进程执行脚本' }]);
@@ -510,7 +510,7 @@ server.tool(
 // ─── 测试记录 / 人工验证 ───
 server.tool(
   'list_test_runs',
-  '查询测试记录（按时间倒序，含脚本执行 kind=script 与人工验证 kind=manual）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤（session_id 聚合同一 Agent 会话的调用链）。默认不返回 output（瘦身），需要正文请用 get_execution_logs。',
+  '查询测试记录（脚本执行 + 人工验证，按时间倒序）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤；默认不返回 output，正文用 get_execution_logs。',
   {
     ...projectFilter,
     script_id: z.string().optional(),
@@ -518,7 +518,7 @@ server.tool(
     plan_id: z.string().optional(),
     kind: z.enum(['script', 'manual']).optional(),
     status: z.string().optional(),
-    session_id: z.string().optional().describe('按会话聚合：只返回该 session_id 的执行记录（Agent 工作链追踪）'),
+    session_id: z.string().optional().describe('只返回该 session_id 的执行记录'),
     ...pageParams,
   },
   async (args) => listResult(m.listTestRuns({
@@ -574,7 +574,7 @@ server.tool(
 );
 server.tool(
   'verify_bug',
-  '记录一次人工验证（不执行脚本）：写一条 kind=manual、status=passed/failed 的 test_run，并把 Bug 状态推进到 target_status（默认 passed→closed、failed→open；也可传 verified）。',
+  '记录人工验证（不执行脚本）：写 kind=manual 的 test_run 并推进 Bug 状态（passed→closed / failed→open）。',
   {
     bug_id: idSchema,
     result: z.enum(['passed', 'failed']).describe('人工验证结论：passed 验证通过 / failed 验证未通过'),
@@ -613,9 +613,9 @@ server.tool(
   {
     project_id: projectIdSchema,
     title: z.string().max(160).optional(),
-    category: z.string().max(32).optional().describe('分类，推荐 需求规格/规范/决策/设计/资产目录/计划索引/评审报告/测试报告/Bug 记录；省略时按路径规则归类'),
+    category: z.string().max(32).optional().describe('分类（推荐 需求/规范/设计/资产目录等）；省略按路径规则归类'),
     path: z.string().max(500).optional().describe('项目内相对 .md 路径；省略时按 category 自动放到收录目录'),
-    content: z.string().min(1).max(800000).describe('Markdown 正文；若传了 title，正文首个 # 一级标题会同步为 title'),
+    content: z.string().min(1).max(800000).describe('Markdown 正文；传 title 时首个 # 标题同步为 title'),
     client_request_id: z.string().optional(),
   },
   async (args) => libWriteResult(await lw.createDoc(args)),
@@ -637,7 +637,7 @@ server.tool(
 
 server.tool(
   'list_acceptance',
-  '查询验收清单条目。可按 project_id / q / series（编号系列，如 A/B/I/U）/ coverage 过滤；coverage 为「验收→需求→计划→测试记录」派生覆盖状态（covered 已覆盖 / in_progress 进行中 / failed 测试未通过 / unlinked 未关联需求），返回同时带 coverage_counts 计数。系列清单见 get_acceptance_series。',
+  '查询验收清单条目，按 project_id / q / series（编号系列）/ coverage（派生覆盖状态）过滤；返回 coverage_counts。',
   {
     ...projectFilter,
     q: z.string().optional(),
@@ -665,7 +665,7 @@ server.tool(
 server.tool('get_acceptance_series', '查询验收清单编号系列清单及数量', { ...projectFilter }, async (args) => ok(m.getAcceptanceSeries(args.project_id).data));
 server.tool(
   'get_acceptance_gaps',
-  '验收编号缺口：列出需求台账写了验收编号、但验收清单里没有对应条目的需求。区间写法（T1–T12）按展开后的逐个编号判定，斜杠写法逐个判定；返回 total_requirements / unregistered_requirements / empty_requirements / unresolved_total / by_series / items。',
+  '验收编号缺口：需求台账写了验收编号但验收清单缺对应条目的需求；返回缺口统计与明细。',
   { ...projectFilter },
   async (args) => ok(m.getAcceptanceGaps({ projectId: args.project_id }).data),
 );
@@ -748,7 +748,7 @@ server.tool(
     project_id: projectIdSchema,
     id: z.string().min(1).max(64).describe('台账编号'),
     kind: z.enum(['requirement', 'pending', 'decision', 'anomaly']).optional().describe('条目类型，默认 requirement'),
-    section: z.string().max(200).optional().describe('目标章节标题（不带 #）；kind=requirement 建议指定；省略则自动归类'),
+    section: z.string().max(200).optional().describe('目标章节标题（不带 #）；省略则自动归类'),
     category: z.string().max(200).optional().describe('section 的别名，仅创建时用于指定章节'),
     title: z.string().min(1).describe('标题/待拍板事项/决策内容/异常涉及条目（随 kind 而定）'),
     type: z.string().max(100).optional().describe('仅 kind=anomaly：异常类型列'),
