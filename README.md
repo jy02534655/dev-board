@@ -17,11 +17,19 @@
 
 | 需求：派生状态 + 闭环缺口 | 计划：来源需求 + 测试记录 |
 |:---:|:---:|
-| ![需求台账](docs/images/screenshots/01-requirements.webp) | ![计划管理](docs/images/screenshots/02-plans.webp) |
+| ![需求台账](docs/imges/需求.png) | ![计划管理](docs/imges/计划.png) |
 | **Bug：状态 / 严重度 / 复现缩略图** | **测试脚本：功能说明 + 一键执行** |
-| ![Bug 管理](docs/images/screenshots/03-bugs.webp) | ![测试脚本](docs/images/screenshots/04-scripts.webp) |
+| ![Bug 管理](docs/imges/bug.png) | ![测试脚本](docs/imges/测试脚本.png) |
 | **测试记录：脚本执行 + 人工验证** | **资料：文档库 + 验收清单** |
-| ![测试记录](docs/images/screenshots/05-test-runs.webp) | ![资料库](docs/images/screenshots/06-library.webp) |
+| ![测试记录](docs/imges/测试记录.png) | ![资料库](docs/imges/资料.png) |
+| **项目：卡片网格 + 状态统计** | **分类：分类管理** |
+| ![项目](docs/imges/项目.png) | ![分类](docs/imges/分类.png) |
+| **同步：进度弹窗 + 冲突解决** | **约束：硬约束管理** |
+| ![同步](docs/imges/同步.png) | ![约束](docs/imges/约束.png) |
+| **菜单：菜单管理** | **执行计划：执行确认** |
+| ![菜单](docs/imges/菜单.png) | ![执行计划](docs/imges/执行计划.png) |
+| **执行测试：测试执行** | |
+| ![执行测试](docs/imges/执行测试.png) | |
 
 ## 核心特性
 
