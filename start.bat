@@ -73,11 +73,7 @@ netstat -ano | findstr /c:":8000 " | findstr /c:"LISTENING" >nul
 if %errorlevel%==0 (
   echo   - 桌面驱动 8000 已在运行，跳过重复启动
 ) else (
-  echo   - 后台启动桌面驱动（Windows-MCP streamable-http，127.0.0.1:8000）...
   start /b "desktop-agent-mcp" cmd /c "uvx windows-mcp serve --transport streamable-http --port 8000"
-  rem 启动后汇报当前打开的 AI 客户端（进程名 + 窗口名），便于配置目标客户端
-  echo   - 当前打开的 AI 客户端窗口：
-  powershell -NoProfile -Command "Get-Process | Where-Object { $_.MainWindowTitle -ne '' } | Select-Object ProcessName, MainWindowTitle | Format-Table -AutoSize" 2>nul
 )
 
 echo.
