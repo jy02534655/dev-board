@@ -156,7 +156,6 @@
     <template #footer>
       <div class="detail-actions">
         <el-button type="primary" @click="$emit('edit', req)">{{ $t('common.edit') }}</el-button>
-        <el-button @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button v-if="canCreatePlan" @click="$emit('createPlan', req)">{{ $t('requirement.createPlan') }}</el-button>
         <el-button v-if="req && req.kind === 'requirement'" :loading="archiving" @click="toggleArchive">
           {{ req.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}
@@ -173,17 +172,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { getRequirement, getRequirementChanges, archiveRequirement, addRequirement, editRequirement } from '@/api/requirement';
 import CopyId from '@/components/CopyId.vue';
-const aiChatRef = ref(null);
-// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
-const reloadReq = async () => {
-  const row = req.value;
-  if (!row?.key) return;
-  try { const full = await getRequirement(row.key, row.project_id); if (full) req.value = full; } catch { /* request 层已提示 */ }
-};
-
-// AI 调整：把生成的字段写回当前需求，再刷新详情与列表
-
-// AI 录入新需求（与列表页同一创建链路，成功后通知列表刷新）
+// 详情展示 ai_opinion 字段（历史数据）
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['openPlan', 'openCase', 'openRun', 'goBug', 'openAcceptance', 'edit', 'createPlan', 'refresh']);

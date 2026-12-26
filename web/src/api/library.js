@@ -57,10 +57,6 @@ export function syncLibrary(projectId) {
 export function checkRequirement(key, projectId) {
   return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/check`, { project_id: projectId });
 }
-/** AI 意见落库 */
-export function saveRequirementAiOpinion(key, opinion, projectId) {
-  return ajaxPostBack(`/requirements/${encodeURIComponent(key)}/ai-opinion`, { opinion, project_id: projectId });
-}
 /** 删除需求 */
 export function removeRequirement(key, projectId) {
   return ajaxDeleteBack(`/requirements/${encodeURIComponent(key)}`, projectId ? { project_id: projectId } : {});

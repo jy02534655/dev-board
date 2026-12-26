@@ -11,7 +11,6 @@
     <template #footer>
       <div class="detail-actions">
         <el-button v-if="type === 'requirement' && req" @click="$emit('editReq', req)">{{ $t('common.edit') }}</el-button>
-        <el-button v-if="type === 'requirement' && req" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button type="primary" @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
     </template>

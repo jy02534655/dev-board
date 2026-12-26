@@ -5,7 +5,6 @@
       <div class="detail-actions">
         <el-button type="primary" @click="onEdit">{{ $t('common.edit') }}</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
-        <el-button v-if="plan" @click="aiChatRef?.show()">{{ $t('ai.askAi') }}</el-button>
         <el-button v-if="plan" :type="plan.status === 'archived' ? 'warning' : 'info'" plain @click="onArchive">
           {{ plan.status === 'archived' ? $t('plan.unarchive') : $t('plan.archive') }}
         </el-button>
@@ -234,9 +233,6 @@ const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['closed', 'edit', 'updated', 'deleted']);
 
 const plan = ref(null);
-const aiChatRef = ref(null);
-
-// AI 录入新计划（与列表页一致：必须关联需求，成功后通知列表刷新）
 const planBugs = ref([]);
 // 计划级人工验证（写 kind=manual 的 test_run）
 const verifyVisible = ref(false);
