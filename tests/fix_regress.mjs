@@ -50,7 +50,7 @@ const sec = m.createScript({
 });
 if (sec.errors) { console.error('注册密钥脚本失败', sec.errors); process.exit(1); }
 const secRun = await waitFinal(m.runScript(sec.data.id).data.id);
-const secRow = m.getTestRun(secRun.id).data;
+const secRow = m.getTestRun(secRun.id, undefined, true).data;
 const secLog = fs.existsSync(secRun.log_path) ? fs.readFileSync(secRun.log_path, 'utf8') : '';
 ok('敏感参数：运行成功', secRun.status === 'passed', JSON.stringify(secRun).slice(0, 200));
 ok('敏感参数：DB 记录脱敏', !JSON.stringify(secRow).includes(SECRET));

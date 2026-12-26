@@ -387,7 +387,7 @@ const PLAN_GAP_SQL = {
   ) = 'failed'`,
 };
 
-export function listPlans({ projectId, q, category, status, priority, gap, page, limit } = {}) {
+export function listPlans({ projectId, q, category, status, priority, gap, summary, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
   const entries = planEntries(projectId);
@@ -442,7 +442,7 @@ export function listPlans({ projectId, q, category, status, priority, gap, page,
     }
   }
   const list = rawList.map((row) => enriched.get(`${row.project_id}:${row.id}`) || slimPlan(row));
-  return pageResult(list, total, pg);
+  return pageResult(applySummary(list, 'plan', summary), total, pg);
 }
 
 export function getPlanCategories({ projectId } = {}) {
@@ -874,7 +874,7 @@ function attachBugMedia(list) {
   }
 }
 
-export function listBugs({ projectId, planId, q, category, status, severity, focus, archived, page, limit } = {}) {
+export function listBugs({ projectId, planId, q, category, status, severity, focus, archived, summary, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
@@ -923,7 +923,7 @@ export function listBugs({ projectId, planId, q, category, status, severity, foc
     const plan = planCache.get(cacheKey);
     if (plan) row.linked_plan = plan;
   }
-  return pageResult(list, total, pg);
+  return pageResult(applySummary(list, 'bug', summary), total, pg);
 }
 
 export function getBugCategories({ projectId } = {}) {
@@ -1092,7 +1092,7 @@ function latestRunsForScripts(entry, scriptIds) {
   return map;
 }
 
-export function listScripts({ projectId, q, type, regex, includeLatestRun = false, page, limit } = {}) {
+export function listScripts({ projectId, q, type, regex, includeLatestRun = false, summary, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = planEntries(projectId);
   const makeWhere = (entry, alias = 's') => {
@@ -1140,7 +1140,7 @@ export function listScripts({ projectId, q, type, regex, includeLatestRun = fals
       for (const s of list) if (s.project_id === pid) s.latest_run = latest.get(s.id) || null;
     }
   }
-  return pageResult(list, total, pg);
+  return pageResult(applySummary(list, 'script', summary), total, pg);
 }
 export function getScript(id, projectId) {
   const loc = locate('script', id, projectId);
@@ -1318,10 +1318,34 @@ export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status,
   }
   return pageResult(list, total, pg);
 }
-export function getTestRun(id, projectId) {
+// ─── 列表摘要模式（summary=1）：只保留核心字段，减少 AI 运行期 token；默认行为不变 ───
+const SUMMARY_FIELDS = {
+  requirement: ['id', 'key', 'title', 'status', 'category', 'derived_status', 'plan_count', 'impl_status', 'archived'],
+  plan: ['id', 'title', 'category', 'status', 'priority', 'requirement_ids', 'test_case_count', 'test_run_total', 'closure_gaps'],
+  bug: ['id', 'title', 'type', 'severity', 'status', 'plan_id', 'archived'],
+  script: ['id', 'name', 'type', 'command', 'timeout', 'gate', 'tags'],
+};
+function applySummary(list, kind, summary) {
+  if (!summary || !Array.isArray(list)) return list;
+  const keys = SUMMARY_FIELDS[kind];
+  if (!keys) return list;
+  return list.map((row) => {
+    const out = {};
+    for (const k of keys) if (row[k] !== undefined) out[k] = row[k];
+    return out;
+  });
+}
+
+export function getTestRun(id, projectId, includeOutput = false) {
   const loc = locate('test_run', id, projectId);
   if (loc.errors) return locError(loc);
-  return { data: loc.row };
+  const row = loc.row;
+  // 摘要模式（默认）：不下发全量 output（最长 200KB/条），AI 运行期拿摘要+日志路径；include_output=1 取全文
+  if (!includeOutput && row && Object.prototype.hasOwnProperty.call(row, 'output')) {
+    const { output, ...rest } = row;
+    return { data: rest };
+  }
+  return { data: row };
 }
 function createTestRun(entry, { scriptId = null, bugId = null, planId = null, kind = 'script', status = 'running', scriptSnapshot = null, triggerSource = 'manual', triggerActor = '', attempt = 1, maxAttempts = 1, paramsJson = '{}', envFingerprint = null, sessionId = '', clientRequestId = null }) {
   const id = genId('run');
@@ -3042,7 +3066,7 @@ function enrichRequirementRows(rawList) {
   return rawList.map((raw) => enriched.get(`${raw.project_id}:${raw.key}`)).filter(Boolean);
 }
 
-export function listRequirements({ projectId, q, kind, status, gap, derived, sort, page, limit } = {}) {
+export function listRequirements({ projectId, q, kind, status, gap, derived, sort, summary, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = libEntries(projectId);
   const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
@@ -3097,7 +3121,7 @@ export function listRequirements({ projectId, q, kind, status, gap, derived, sor
     rawList = res.list;
     total = res.total;
   }
-  return pageResult(enrichRequirementRows(rawList), total, paging);
+  return pageResult(applySummary(enrichRequirementRows(rawList), 'requirement', summary), total, paging);
 }
 
 // 需求统计：服务端 SQL 聚合派生状态与缺口，不再把全量需求读入内存

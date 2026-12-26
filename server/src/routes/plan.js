@@ -13,6 +13,7 @@ router.get('/', (req, res) => {
     status: req.query.status,
     priority: req.query.priority,
     gap: req.query.gap,
+    summary: req.query.summary === '1' || req.query.summary === 'true',
     page: req.query.page,
     limit: req.query.limit,
   });

@@ -33,7 +33,7 @@ router.post('/clear', (req, res) => {
   res.json({ success: true, data: r.data });
 });
 router.get('/:id', (req, res) => {
-  const r = m.getTestRun(req.params.id, req.query.project_id);
+  const r = m.getTestRun(req.params.id, req.query.project_id, req.query.include_output === '1' || req.query.include_output === 'true');
   if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

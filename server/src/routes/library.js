@@ -85,6 +85,7 @@ requirementsRouter.get('/', (req, res) => {
     gap: req.query.gap,
     derived: req.query.derived,
     sort: req.query.sort,
+    summary: req.query.summary === '1' || req.query.summary === 'true',
     page: req.query.page,
     limit: req.query.limit,
   });

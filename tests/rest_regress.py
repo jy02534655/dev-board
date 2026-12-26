@@ -119,7 +119,7 @@ run_id = r['data']['id']
 rr = None
 for _ in range(30):
     time.sleep(0.5)
-    st, rr = call('GET', f'/test-runs/{run_id}', params={'project_id': pid})
+    st, rr = call('GET', f'/test-runs/{run_id}', params={'project_id': pid, 'include_output': 1})
     if rr['data']['status'] != 'running': break
 check('脚本执行完成且输出正常', rr['data']['status'] == 'passed' and rr['data']['exit_code'] == 0 and '123' in (rr['data']['output'] or ''), (rr['data']['status'], rr['data']['exit_code'], (rr['data']['output'] or '')[:60]))
 st, r = call('GET', '/test-runs', params={'project_id': pid})

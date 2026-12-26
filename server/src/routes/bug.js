@@ -14,6 +14,7 @@ router.get('/', (req, res) => {
     severity: req.query.severity,
     focus: req.query.focus,
     archived: req.query.archived,
+    summary: req.query.summary === '1' || req.query.summary === 'true',
     page: req.query.page,
     limit: req.query.limit,
   });
