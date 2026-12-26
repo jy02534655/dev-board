@@ -62,7 +62,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted, watch } from 'vue';
+import { ref, nextTick, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { ChatDotRound } from '@element-plus/icons-vue';
@@ -127,7 +127,25 @@ const openInbox = (it) => { ElMessage.info(t('ai.inboxItem', { title: it.title |
 const inboxTagType = (s) => ({ pending: 'warning', claimed: 'primary', done: 'success' }[s] || 'info');
 const entityLabel = (e) => ({ bug: 'Bug', plan: '计划', requirement: '需求' }[e] || e);
 
-onMounted(loadInbox);
+// WebSocket：agent 回写 inbox 后后端广播，前端自动刷新（自动回填，不逐字）
+let ws = null;
+const connectWs = () => {
+  try {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onmessage = (ev) => {
+      try {
+        const j = JSON.parse(ev.data);
+        if (j.type === 'inbox:new' || j.type === 'inbox:updated') loadInbox();
+      } catch { /* ignore */ }
+    };
+    ws.onclose = () => { setTimeout(connectWs, 3000); }; // 断线重连
+  } catch { /* ignore */ }
+};
+const closeWs = () => { try { ws?.close(); } catch { /* ignore */ } };
+
+onMounted(() => { loadInbox(); connectWs(); });
+onUnmounted(closeWs);
 </script>
 
 <style scoped>

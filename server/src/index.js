@@ -1,5 +1,6 @@
 // index.js — Express 入口：挂载路由 + 统一 JSON 错误处理（默认仅本机访问）
 import express from 'express';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import projectRoutes from './routes/project.js';
 import planRoutes from './routes/plan.js';
@@ -18,6 +19,8 @@ import syncRoutes from './routes/sync.js';
 import categoryRoutes from './routes/category.js';
 import eventsRoutes from './routes/events.js';
 import summaryRoutes from './routes/summary.js';
+import inboxRoutes from './routes/inbox.js';
+import { initWs } from './core/wsHub.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -109,6 +112,7 @@ app.use('/api/categories', categoryRoutes);
 // 插件化架构：事件出口（SSE）+ 摘要接口（规则汇总 + 未读/已处理状态）
 app.use('/api/events', eventsRoutes);
 app.use('/api/summary', summaryRoutes);
+app.use('/api/inbox', inboxRoutes);
 
 // /api 下未匹配路由统一 JSON 404
 app.use('/api', (req, res) => {
@@ -144,8 +148,10 @@ startAutoBackup({
 // 定时同步：每分钟检查已配置且间隔到期的项目（DEVBOARD_SYNC_TICK_MS=0 关闭）
 startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
 
+const httpServer = http.createServer(app);
+initWs(httpServer);
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
-const server = app.listen(PORT, HOST, () => {
-  const actualPort = server.address()?.port || PORT;
+httpServer.listen(PORT, HOST, () => {
+  const actualPort = httpServer.address()?.port || PORT;
   console.log(`dev-board server listening on http://${HOST}:${actualPort}`);
 });

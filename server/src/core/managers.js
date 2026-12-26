@@ -21,6 +21,7 @@ import {
 } from './closure.js';
 import { initProjectConstraints } from './constraints.js';
 import { recordChangeLog } from './libraryWrite.js';
+import { broadcast } from './wsHub.js';
 
 // ─── 通用辅助 ───
 function genId(prefix) {
@@ -3115,6 +3116,7 @@ export function createInboxMessage({ project_id, entity, entity_id = '', title =
   const id = genId('inbox');
   pRun(entry, 'INSERT INTO inbox (id, project_id, entity, entity_id, title, content, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     [id, project_id, entity, String(entity_id || ''), String(title || ''), String(content || ''), 'pending', now()]);
+  broadcast({ type: 'inbox:new', project_id, id, status: 'pending' });
   return { data: { id, status: 'pending' } };
 }
 
@@ -3132,6 +3134,7 @@ export function claimInbox(id, claimed_by = '') {
   if (!row) return { errors: [{ field: 'id', message: '消息不存在' }] };
   if (row.status !== 'pending') return { errors: [{ field: 'id', message: `消息已被 ${row.claimed_by || '他人'} 认领` }] };
   pRun(entry, 'UPDATE inbox SET status = ?, claimed_by = ?, claimed_at = ? WHERE id = ?', ['claimed', claimed_by, now(), id]);
+  broadcast({ type: 'inbox:updated', project_id: row.project_id, id, status: 'claimed' });
   return { data: { id, status: 'claimed' } };
 }
 
@@ -3142,6 +3145,7 @@ export function replyInbox(id, result = '') {
   if (!row) return { errors: [{ field: 'id', message: '消息不存在' }] };
   if (row.status !== 'claimed') return { errors: [{ field: 'id', message: '消息未认领，无法回写' }] };
   pRun(entry, 'UPDATE inbox SET status = ?, result = ?, updated_at = ? WHERE id = ?', ['done', String(result || ''), now(), id]);
+  broadcast({ type: 'inbox:updated', project_id: row.project_id, id, status: 'done', result: String(result || '') });
   return { data: { id, status: 'done', result: String(result || '') } };
 }
 

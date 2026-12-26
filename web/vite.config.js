@@ -16,6 +16,10 @@ export default defineConfig({
         target: 'http://localhost:5180',
         changeOrigin: true,
       },
+      '/ws': {
+        target: 'ws://localhost:5180',
+        ws: true,
+      },
     },
   },
   // vite preview（UI 冒烟用）同样需要 /api 代理；目标可用 DEVBOARD_API_TARGET 覆盖到临时测试端口
