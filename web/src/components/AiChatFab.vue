@@ -14,6 +14,24 @@
         <el-tag size="small" type="info" effect="light">{{ $t('ai.ctxRecord', { id: ctx.recordId }) }}</el-tag>
       </div>
 
+      <!-- 目标 AI 客户端临时切换（发送即投递到该客户端） -->
+      <div class="ai-target">
+        <span class="ai-target__label">{{ $t('desktopAgent.targetPlaceholder') }}</span>
+        <el-select
+          v-model="targetClient"
+          size="small"
+          style="width:200px"
+          :placeholder="$t('desktopAgent.targetPlaceholder')"
+          filterable
+          allow-create
+          default-first-option
+          clearable
+          @change="onTargetClientChange"
+        >
+          <el-option v-for="c in targetClientOptions" :key="c" :label="c" :value="c" />
+        </el-select>
+      </div>
+
       <div class="ai-msgs" ref="boxRef">
         <BrandEmpty v-if="!messages.length" :text="$t('ai.chatEmpty')" :hint="$t('ai.chatEmptyHint')" />
         <div v-for="(m, i) in messages" :key="i" class="ai-msg" :class="'ai-msg--' + m.role">
@@ -70,7 +88,7 @@ import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import { aiChatContext, aiChatOpen } from '@/composition/aiChat';
 import { getInbox, createInbox } from '@/api/inbox';
 import { dispatchInbox } from '@/api/desktopAgent';
-import { targetClient } from '@/composition/desktopAgent';
+import { targetClient, saveTargetClient } from '@/composition/desktopAgent';
 import { useProjectStore } from '@/composition/projectStore';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -83,10 +101,25 @@ const input = ref('');
 const streaming = ref(false);
 const boxRef = ref(null);
 const inbox = ref([]);
+// 目标客户端临时切换：对话框内下拉，选项 = 当前已配置 + 本对话框用过的
+const targetClientOptions = ref([]);
+const onTargetClientChange = async (val) => {
+  const title = String(val || '').trim();
+  await saveTargetClient(title);
+  if (title && !targetClientOptions.value.includes(title)) {
+    targetClientOptions.value = [title, ...targetClientOptions.value];
+  }
+};
 
 const ctx = aiChatContext;
 
-const open = () => { visible.value = true; loadInbox(); };
+const open = () => {
+  visible.value = true;
+  if (targetClient.value && !targetClientOptions.value.includes(targetClient.value)) {
+    targetClientOptions.value = [targetClient.value, ...targetClientOptions.value];
+  }
+  loadInbox();
+};
 const onClose = () => { /* 保持 messages */ };
 
 // 监听卡片/详情页的打开触发
@@ -171,6 +204,8 @@ onUnmounted(closeWs);
 }
 .el-button.ai-fab { width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 20px; }
 .ai-ctx { margin-bottom: 10px; }
+.ai-target { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ai-target__label { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
 .ai-msgs { display: flex; flex-direction: column; gap: 10px; height: 300px; overflow-y: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-soft); }
 .ai-msg { display: flex; flex-direction: column; gap: 3px; max-width: 85%; }
 .ai-msg--user { align-self: flex-end; }

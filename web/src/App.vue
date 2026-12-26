@@ -234,6 +234,9 @@ onMounted(async () => {
   applyTheme(saved);
   await loadProjects();
   await loadTargetClient();
+  if (targetClient.value && !targetClientOptions.value.includes(targetClient.value)) {
+    targetClientOptions.value = [targetClient.value, ...targetClientOptions.value];
+  }
   // 首次使用令牌模式时，用令牌换取 HttpOnly Cookie（供图片/EventSource/日志新窗口复用）
   if (getAuthToken()) { try { await fetch('/api/projects', { headers: { Authorization: `Bearer ${getAuthToken()}` } }); } catch { /* ignore */ } }
 });

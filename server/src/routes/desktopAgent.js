@@ -35,7 +35,7 @@ router.post('/dispatch/:id', (req, res) => {
   if (item.errors) return res.status(409).json({ success: false, errors: item.errors });
 
   const script = 'E:/游戏/desktop-agent/dispatch.mjs';
-  const args = ['--client', client, '--prompt', content, '--project', projectId, '--inbox-id', inboxId];
+  const args = [script, '--client', client, '--prompt', content, '--project', projectId, '--inbox-id', inboxId];
   try {
     const child = spawn('node', args, { cwd: 'E:/游戏/desktop-agent', windowsHide: true, detached: true, stdio: 'ignore' });
     child.on('error', () => { /* 进程启动失败由回写超时兜底 */ });
