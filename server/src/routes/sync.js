@@ -35,7 +35,13 @@ router.get('/state', (req, res) => {
     }
     config = JSON.stringify(cfg);
   } catch { /* 坏 JSON 原样返回 */ }
-  res.json({ success: true, data: row ? { ...row, config } : { provider: '', config, cursor: '', last_sync_at: null, last_status: '', last_error: '', sync_interval_min: null } });
+  const pendingConflicts = sync.countPendingConflicts(entry);
+  res.json({
+    success: true,
+    data: row
+      ? { ...row, config, pending_conflicts: pendingConflicts }
+      : { provider: '', config, cursor: '', last_sync_at: null, last_status: '', last_error: '', sync_interval_min: null, pending_conflicts: pendingConflicts },
+  });
 });
 
 // 保存同步配置（token 等密钥存本地 .dev-board/，该目录已 gitignored）
@@ -114,31 +120,52 @@ router.post('/stream', async (req, res) => {
   try { res.end(); } catch { /* ignore */ }
 });
 
-// 待手动合并的冲突：GET /api/sync/conflicts?project_id=
+// 待手动合并的冲突：GET /api/sync/conflicts?project_id=&status=pending|resolved|all
 router.get('/conflicts', (req, res) => {
   const r = resolveProject(req.query.project_id);
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   const entry = getProjectDb(req.query.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  const status = String(req.query.status || 'pending');
+  const where = status === 'all' ? 'project_id = ?'
+    : status === 'resolved' ? "project_id = ? AND resolution <> ''"
+      : "project_id = ? AND resolution = ''";
   const rows = entry.db.prepare(
-    'SELECT id, table_name, row_id, local_json, remote_json, resolution, created_at FROM sync_merge_conflict WHERE project_id = ? ORDER BY created_at DESC',
+    `SELECT id, table_name, row_id, local_json, remote_json, resolution, resolved_at, created_at FROM sync_merge_conflict WHERE ${where} ORDER BY created_at DESC`,
   ).all(entry.project.id);
   const data = rows.map((x) => ({
     id: x.id, table: x.table_name, row_id: x.row_id,
     local: JSON.parse(x.local_json || '{}'),
     remote: JSON.parse(x.remote_json || '{}'),
-    resolution: x.resolution, created_at: x.created_at,
+    resolution: x.resolution, resolved_at: x.resolved_at, created_at: x.created_at,
   }));
   res.json({ success: true, data });
 });
 
-// 手动合并冲突：POST /api/sync/resolve  body {project_id, resolutions:[{table,row_id,choice,manual?}]}
+// 手动合并冲突：POST /api/sync/resolve
+//   body {project_id, resolutions:[{id, choice:'local'|'remote'|'manual', manual?}]} 逐条合并
+//   body {project_id, strategy:'local'|'remote'} 快速处理（全部以本地/远程为准）
 router.post('/resolve', (req, res) => {
   const r = resolveProject(req.body?.project_id);
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   const entry = getProjectDb(req.body.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
-  const out = sync.resolveMergeConflicts(entry, { resolutions: req.body?.resolutions || [] });
+  const out = sync.resolveMergeConflicts(entry, { resolutions: req.body?.resolutions || [], strategy: req.body?.strategy || '' });
+  if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
+  res.json({ success: true, data: out.data });
+});
+
+// 以本地覆盖云端：POST /api/sync/push  body {project_id, provider?, confirm}
+// 不拉取、不合并，直接推本地全量快照（本地大改/清理后重建云端基线用），需 confirm=true
+router.post('/push', async (req, res) => {
+  const r = resolveProject(req.body?.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  if (req.body?.confirm !== true) {
+    return res.status(400).json({ success: false, errors: [{ field: 'confirm', message: '覆盖推送需 confirm=true 确认（云端快照将被本地全量覆盖）' }] });
+  }
+  const entry = getProjectDb(req.body.project_id);
+  if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
+  const out = await sync.pushLocalToCloud(entry, { providerName: req.body?.provider });
   if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
   res.json({ success: true, data: out.data });
 });

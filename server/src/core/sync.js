@@ -7,6 +7,31 @@ import { pAll, pGet, pRun, now, listProjectDbs } from './db.js';
 // 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
 export const SYNC_TABLES = ['plan', 'bug', 'script', 'link', 'test_run', 'attachment', 'doc', 'acceptance', 'requirement'];
 
+// 合并身份列：acceptance/requirement 的主键是 key，id 只是展示编号（允许重复，如 A1 与 A1__2），
+// 其余表主键是 id。统一按主键合并，避免把不同行判成同一行（旧实现一律按 id，产生假冲突并丢行）。
+export const SYNC_TABLE_KEY = { acceptance: 'key', requirement: 'key' };
+export function tableKey(table) {
+  return SYNC_TABLE_KEY[table] || 'id';
+}
+
+// 行内容比较：按列名排序后比较，避免列顺序不同导致误判
+function stableRow(row) {
+  if (!row) return '';
+  return JSON.stringify(Object.keys(row).sort().map((k) => [k, row[k]]));
+}
+
+function countRows(tables) {
+  return Object.values(tables || {}).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0);
+}
+
+// 未解决冲突数（resolution 为空串表示待合并）
+export function countPendingConflicts(entry) {
+  if (!entry) return 0;
+  try {
+    return entry.db.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE project_id = ? AND resolution = ''").get(entry.project.id).c;
+  } catch { return 0; }
+}
+
 const providers = new Map();
 export function registerProvider(name, impl) {
   if (!name || !impl) throw new Error('Provider 需要 name 与 impl');
@@ -54,32 +79,12 @@ export function exportForSync(entry) {
   return { data: { meta: { project_id: entry.project.id, exported_at: now() }, tables } };
 }
 
-function readTable(entry, table) {
-  return pAll(entry, `SELECT * FROM ${table}`);
-}
-
-// LWW 合并：同 id 取 updated_at/created_at 较新者；本地独有保留、远端独有合入
-function mergeTable(localRows, remoteRows) {
-  const map = new Map(localRows.map((r) => [r.id, r]));
-  let remoteWins = 0;
-  let localWins = 0;
-  for (const remote of remoteRows) {
-    if (!remote || !remote.id) continue;
-    const local = map.get(remote.id);
-    if (!local) { map.set(remote.id, remote); continue; }
-    const lt = String(local.updated_at || local.created_at || '');
-    const rt = String(remote.updated_at || remote.created_at || '');
-    if (rt > lt) { map.set(remote.id, remote); remoteWins++; }
-    else localWins++;
-  }
-  return { rows: [...map.values()], remoteWins, localWins };
-}
-
-// 冲突感知合并：以 last_sync_at 为基线做三方合并。
+// 冲突感知合并：以 last_sync_at 为基线做三方合并，行身份按表主键（tableKey）。
 // 双方自基线后都改过且内容不同 → 冲突（落 sync_merge_conflict，交给手动合并）；
-// 只有一方改过 → LWW 取新者；一方独有 → 合入。
-function mergeTableConflicts(entry, localRows, remoteRows, baseTime) {
-  const map = new Map(localRows.map((r) => [r.id, r]));
+// 只有一方改过 → LWW 取新者；一方独有 → 合入；内容完全一致 → 保留本地。
+function mergeTableConflicts(table, localRows, remoteRows, baseTime) {
+  const kc = tableKey(table);
+  const map = new Map(localRows.filter((r) => r && r[kc]).map((r) => [r[kc], r]));
   const conflicts = [];
   let remoteWins = 0;
   let localWins = 0;
@@ -89,20 +94,20 @@ function mergeTableConflicts(entry, localRows, remoteRows, baseTime) {
     const t = Date.parse(row.updated_at || row.created_at || '') || 0;
     return t > baseMs;
   };
-  const sameRow = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   for (const remote of remoteRows) {
-    if (!remote || !remote.id) continue;
-    const local = map.get(remote.id);
-    if (!local) { map.set(remote.id, remote); continue; }
+    if (!remote || !remote[kc]) continue;
+    const local = map.get(remote[kc]);
+    if (!local) { map.set(remote[kc], remote); continue; }
+    if (stableRow(local) === stableRow(remote)) { localWins++; continue; }
     const localChanged = changedSince(local);
     const remoteChanged = changedSince(remote);
-    if (localChanged && remoteChanged && !sameRow(local, remote)) {
-      conflicts.push({ table: '', row_id: remote.id, local, remote });
+    if (localChanged && remoteChanged) {
+      conflicts.push({ table, row_id: remote[kc], local, remote });
       continue; // 冲突行暂不入合并结果，等手动解决
     }
     const lt = String(local.updated_at || local.created_at || '');
     const rt = String(remote.updated_at || remote.created_at || '');
-    if (rt > lt) { map.set(remote.id, remote); remoteWins++; }
+    if (rt > lt) { map.set(remote[kc], remote); remoteWins++; }
     else localWins++;
   }
   return { rows: [...map.values()], conflicts, remoteWins, localWins };
@@ -161,32 +166,30 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
     } catch { /* 日志写入失败不阻塞同步结果 */ }
   };
   try {
-    // 1. push 本地全量
+    // 1. 导出本地全量（作为合并基准；不改库）
     emit('export');
-    const pushData = exportForSync(entry);
-    if (pushData.errors) return pushData;
-    const pushRes = await provider.push(entry.project.id, pushData.data, config);
-    emit('push', { pushed: pushRes?.pushed ?? null });
-    // 2. pull 远端
+    const localExport = exportForSync(entry);
+    if (localExport.errors) return localExport;
+    const localTables = localExport.data.tables;
+    // 2. 先 pull 远端：先推送会把远端改动覆盖掉，之后拉回来的只是自己刚推的快照，
+    //    冲突判定与「以远端为准」都会失真，因此顺序固定为 拉取 → 合并 → 写回 → 推送。
+    emit('pull');
     const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
     emit('pull', { pulled: pullRes?.pulled ?? null });
     const remoteTables = (pullRes && pullRes.tables) || {};
-    // 3. 冲突感知合并（三方：以 last_sync_at 为基线）
+    // 3. 冲突感知合并（三方：以 last_sync_at 为基线；行身份按表主键）
     const baseTime = state?.last_sync_at || null;
     const merged = {};
     const conflicts = [];
     const stats = { remoteWins: 0, localWins: 0, added: 0 };
     for (const t of SYNC_TABLES) {
-      const local = readTable(entry, t);
-      const m = mergeTableConflicts(entry, local, remoteTables[t] || [], baseTime);
+      const local = localTables[t] || [];
+      const m = mergeTableConflicts(t, local, remoteTables[t] || [], baseTime);
       merged[t] = m.rows;
       stats.remoteWins += m.remoteWins;
       stats.localWins += m.localWins;
       stats.added += m.rows.length - local.length;
-      for (const c of m.conflicts) {
-        c.table = t;
-        conflicts.push(c);
-      }
+      conflicts.push(...m.conflicts);
     }
     emit('merge', { stats, conflicts: conflicts.length });
     // 有冲突：不自动覆盖，落 sync_merge_conflict 交手动合并，返回冲突清单
@@ -205,15 +208,21 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
       return {
         data: {
           provider: name,
-          pushed: pushRes?.pushed ?? null,
+          pushed: null,
           pulled: pullRes?.pulled ?? null,
           conflicts: conflicts.map((c) => ({ table: c.table, row_id: c.row_id, local: c.local, remote: c.remote })),
           state: { provider: name, cursor: (pullRes && pullRes.cursor) || state?.cursor || '', last_sync_at: state?.last_sync_at, last_status: 'conflict' },
         },
       };
     }
+    // 4. 写回本地（全表替换式：本地 ∪ 远端，按主键与 LWW 取胜）
+    emit('apply');
     const written = applyMerged(entry, merged);
     emit('apply', { written });
+    // 5. 推送合并结果，让远端与本地一致（大快照由 provider 分片写入）
+    emit('push');
+    const pushRes = await provider.push(entry.project.id, { meta: { project_id: entry.project.id, exported_at: now() }, tables: merged }, config);
+    emit('push', { pushed: pushRes?.pushed ?? null });
     const nextCursor = (pullRes && pullRes.cursor) || state?.cursor || '';
     const st = saveState(entry, {
       provider: name, cursor: nextCursor, last_sync_at: now(), last_status: 'ok', last_error: '',
@@ -307,47 +316,159 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
   }
 }
 
-// 手动合并冲突：逐行应用用户选择的版本（local/remote/manual），标记已解决
-export function resolveMergeConflicts(entry, { resolutions = [] } = {}) {
+// 以本地覆盖云端：把本地全量快照直接推上去（不拉取、不合并）。
+// 用于本地大改/清理后重建云端基线——否则下次「拉取→合并」会把云端旧行当成远端独有行合回本地。
+// 待合并冲突一并按「以本地为准」结清（本地已覆盖云端，冲突不再有意义）。
+export async function pushLocalToCloud(entry, { providerName } = {}) {
+  const state = getState(entry);
+  const name = providerName || state?.provider;
+  if (!name || !providers.has(name)) {
+    return {
+      errors: [{
+        field: 'provider',
+        message: `未配置同步后端（已注册：${listProviders().join(' / ') || '无'}；先调 PUT /api/sync/config 配置）`,
+      }],
+    };
+  }
+  const provider = providers.get(name);
+  const config = parseJson(state?.config, {});
+  const startedAtMs = Date.now();
+  const logSync = (status, extra = {}) => {
+    try {
+      pRun(entry,
+        `INSERT INTO sync_log (id, project_id, provider, status, pushed, pulled, duration_ms, error, started_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [`log_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.project.id, name,
+          status, extra.pushed ?? null, null, Date.now() - startedAtMs,
+          String(extra.error || '').slice(0, 500), new Date(startedAtMs).toISOString(), now()]);
+    } catch { /* 日志写入失败不阻塞推送结果 */ }
+  };
+  try {
+    const local = exportForSync(entry);
+    if (local.errors) return local;
+    const pushRes = await provider.push(entry.project.id, local.data, config);
+    entry.db.prepare("UPDATE sync_merge_conflict SET resolution = 'local', resolved_at = ? WHERE project_id = ? AND resolution = ''")
+      .run(now(), entry.project.id);
+    const st = saveState(entry, {
+      provider: name, cursor: state?.cursor || '', last_sync_at: now(), last_status: 'ok', last_error: '',
+    });
+    logSync('push', { pushed: pushRes?.pushed ?? null });
+    return {
+      data: {
+        provider: name,
+        pushed: pushRes?.pushed ?? null,
+        state: { provider: st.provider, cursor: st.cursor, last_sync_at: st.last_sync_at, last_status: st.last_status },
+      },
+    };
+  } catch (err) {
+    saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
+    logSync('error', { error: String(err.message || err).slice(0, 500) });
+    return { errors: [{ field: 'provider', message: `覆盖推送失败：${String(err.message || err).slice(0, 300)}` }] };
+  }
+}
+
+// 手动合并冲突：逐行应用用户选择的版本（local/remote/manual），或按 strategy 批量定版
+// resolutions: [{ id, choice, manual? }]（id 为冲突记录 id；兼容 table+row_id 定位）
+// strategy: 'local' | 'remote' → 全部待合并冲突一次处理（快速处理）
+export function resolveMergeConflicts(entry, { resolutions = [], strategy = '' } = {}) {
   if (!entry) return { errors: [{ field: 'project_id', message: '项目库无法打开' }] };
-  if (!Array.isArray(resolutions) || !resolutions.length) {
-    return { errors: [{ field: 'resolutions', message: 'resolutions 不能为空' }] };
+  const pending = entry.db.prepare(
+    "SELECT * FROM sync_merge_conflict WHERE project_id = ? AND resolution = '' ORDER BY created_at",
+  ).all(entry.project.id);
+  if (!pending.length) return { data: { resolved: 0, remaining: 0 } };
+  const targets = [];
+  if (strategy === 'local' || strategy === 'remote') {
+    for (const c of pending) targets.push({ conflict: c, choice: strategy });
+  } else {
+    if (!Array.isArray(resolutions) || !resolutions.length) {
+      return { errors: [{ field: 'resolutions', message: 'resolutions 或 strategy 至少提供一个' }] };
+    }
+    const byId = new Map(pending.map((c) => [c.id, c]));
+    for (const r of resolutions) {
+      const choice = r.choice === 'remote' ? 'remote' : r.choice === 'manual' ? 'manual' : 'local';
+      const c = (r.id && byId.get(r.id)) || pending.find((x) => x.table_name === r.table && String(x.row_id) === String(r.row_id));
+      if (!c) continue;
+      targets.push({ conflict: c, choice, manual: r.manual });
+    }
+    if (!targets.length) {
+      return { errors: [{ field: 'resolutions', message: '没有匹配到待合并冲突（可能已解决，请刷新列表）' }] };
+    }
   }
   const db = entry.db;
+  const resolvedAt = now();
+  // 先校验待写入的行：手动版本必须是带主键的对象，否则整批拒绝，避免"标记已解决却没写库"
+  const invalid = targets.filter(({ conflict: c, choice, manual }) => {
+    const row = choice === 'remote' ? parseJson(c.remote_json, {})
+      : choice === 'manual' ? manual
+        : parseJson(c.local_json, {});
+    return !row || typeof row !== 'object' || !row[tableKey(c.table_name)];
+  });
+  if (invalid.length) {
+    return {
+      errors: [{
+        field: 'manual',
+        message: `以下冲突的行数据缺少主键，无法写入：${invalid.map((x) => `${x.conflict.table_name}:${x.conflict.row_id}`).join('、')}`,
+      }],
+    };
+  }
   db.exec('BEGIN');
   try {
-    const resolvedIds = new Set();
-    for (const r of resolutions) {
-      const choice = r.choice;
-      const row = choice === 'remote' ? r.remote : (choice === 'manual' ? (r.manual || r.local) : r.local);
-      if (!row || !row.id) continue;
+    for (const { conflict: c, choice, manual } of targets) {
+      if (!SYNC_TABLES.includes(c.table_name)) continue;
+      const local = parseJson(c.local_json, {});
+      const remote = parseJson(c.remote_json, {});
+      const row = choice === 'remote' ? remote
+        : choice === 'manual' ? (manual && typeof manual === 'object' ? manual : null)
+          : local;
+      const kc = tableKey(c.table_name);
+      if (!row || typeof row !== 'object' || !row[kc]) continue;
+      // 合并即一次本地修改：刷新 updated_at，避免下一次 LWW 被更旧的远端版本覆盖
+      if (Object.prototype.hasOwnProperty.call(row, 'updated_at')) row.updated_at = resolvedAt;
       const cols = Object.keys(row);
-      if (!cols.length) continue;
-      db.prepare(`INSERT OR REPLACE INTO ${r.table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
-        .run(...cols.map((c) => row[c]));
-      resolvedIds.add(`${r.table}::${r.row_id}`);
-      db.prepare('UPDATE sync_merge_conflict SET resolution = ?, resolved_at = ? WHERE project_id = ? AND table_name = ? AND row_id = ?')
-        .run(choice, now(), entry.project.id, r.table, r.row_id);
+      db.prepare(`INSERT OR REPLACE INTO ${c.table_name} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+        .run(...cols.map((k) => row[k]));
+      db.prepare('UPDATE sync_merge_conflict SET resolution = ?, resolved_at = ? WHERE id = ?')
+        .run(choice, resolvedAt, c.id);
     }
     db.exec('COMMIT');
-    return { data: { resolved: resolvedIds.size } };
   } catch (err) {
     db.exec('ROLLBACK');
     return { errors: [{ field: 'resolve', message: `合并失败：${String(err.message || err).slice(0, 200)}` }] };
   }
+  const remaining = countPendingConflicts(entry);
+  // 解决后的本地状态作为新的合并基线：下一次同步不会把刚定版的行又判成冲突
+  saveState(entry, remaining
+    ? { last_status: 'conflict', last_error: `${remaining} 行冲突待手动合并`, last_sync_at: resolvedAt }
+    : { last_status: 'ok', last_error: '', last_sync_at: resolvedAt });
+  try {
+    pRun(entry,
+      `INSERT INTO sync_log (id, project_id, provider, status, pushed, pulled, duration_ms, error, started_at, finished_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [`log_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, entry.project.id,
+        entry.db.prepare('SELECT provider FROM sync_state WHERE project_id = ?').get(entry.project.id)?.provider || '',
+        'resolved', null, null, 0, '', resolvedAt, resolvedAt]);
+  } catch { /* 日志写入失败不阻塞合并结果 */ }
+  return { data: { resolved: targets.length, remaining } };
 }
 
-// 定时同步：间隔到期且已配置的项目自动同步（interval 存 sync_state.sync_interval_min）
-export function runScheduledSyncs() {
+// 定时同步是否该跑：已配置间隔 + 无未合并冲突 + 距上次尝试已过间隔
+// （间隔按 sync_state.updated_at＝上次尝试时间计算，失败/冲突也会刷新，避免每分钟重试）
+export function shouldRunScheduled(entry, state, nowMs = Date.now()) {
+  const interval = Number(state?.sync_interval_min);
+  if (!state?.provider || !Number.isFinite(interval) || interval <= 0) return false;
+  if (countPendingConflicts(entry)) return false;
+  const lastAttempt = Date.parse(state.updated_at || state.last_sync_at || '') || 0;
+  if (lastAttempt && nowMs - lastAttempt < interval * 60 * 1000) return false;
+  return true;
+}
+
+export async function runScheduledSyncs() {
   let synced = 0;
   for (const entry of listProjectDbs()) {
     try {
       const st = getState(entry);
-      const interval = Number(st?.sync_interval_min);
-      if (!st?.provider || !Number.isFinite(interval) || interval <= 0) continue;
-      const last = st.last_sync_at ? Date.parse(st.last_sync_at) : 0;
-      if (last && Date.now() - last < interval * 60 * 1000) continue;
-      const out = syncProject(entry, {});
+      if (!shouldRunScheduled(entry, st)) continue;
+      const out = await syncProject(entry, {});
       if (!out.errors) synced += 1;
     } catch (err) {
       console.error(`[sync] 定时同步项目「${entry.project.name}」失败:`, err.message);
@@ -358,16 +479,108 @@ export function runScheduledSyncs() {
 
 export function startSyncTick({ intervalMs = 60 * 1000 } = {}) {
   if (!intervalMs || intervalMs <= 0) return null;
-  const timer = setInterval(() => {
+  let running = false; // 上一轮还没跑完（大快照分片推送可能超过一个 tick）时不叠加新轮次
+  const timer = setInterval(async () => {
+    if (running) return;
+    running = true;
     try {
-      const n = runScheduledSyncs();
+      const n = await runScheduledSyncs();
       if (n) console.log(`[sync] 定时同步完成 ${n} 个项目`);
     } catch (err) {
       console.error('[sync] 定时同步轮询失败:', err.message);
+    } finally {
+      running = false;
     }
   }, intervalMs);
   if (timer.unref) timer.unref();
   return timer;
+}
+
+// ─── 大快照分片：整份 payload 塞进 sync_blob 单行时，PostgREST / D1 容易撞 statement timeout ───
+// 规则：payload ≤ BLOB_CHUNK_BYTES 仍写单行（兼容旧快照）；超过则按行切块，
+// 清单行 project_id=<项目> 记 { __chunked, gen, chunks }，分片行 project_id=<项目>::<gen>::c<i>。
+// gen 隔离新旧分片：全部分片写完才切清单，中途失败旧快照仍完整可读。
+const BLOB_CHUNK_BYTES = 1024 * 1024;
+const CHUNK_SEP = '::';
+
+export function splitSnapshot(payload) {
+  const chunks = [];
+  let cur = {};
+  let bytes = 0;
+  const flush = () => {
+    if (!Object.keys(cur).length) return;
+    chunks.push({ meta: payload?.meta || {}, tables: cur });
+    cur = {};
+    bytes = 0;
+  };
+  for (const [table, rows] of Object.entries(payload?.tables || {})) {
+    for (const row of rows || []) {
+      const size = Buffer.byteLength(JSON.stringify(row), 'utf8') + 2;
+      if (bytes + size > BLOB_CHUNK_BYTES) flush();
+      if (!cur[table]) cur[table] = [];
+      cur[table].push(row);
+      bytes += size;
+    }
+  }
+  flush();
+  return chunks;
+}
+
+export function joinSnapshotChunks(chunks) {
+  const tables = {};
+  for (const c of chunks || []) {
+    for (const [table, rows] of Object.entries(c?.tables || {})) {
+      if (!tables[table]) tables[table] = [];
+      tables[table].push(...rows);
+    }
+  }
+  return { tables };
+}
+
+async function pruneSnapshotChunks(adapter, projectId, keepKeys = []) {
+  const keys = await adapter.list(`${projectId}${CHUNK_SEP}`);
+  const keep = new Set(keepKeys);
+  const stale = keys.filter((k) => !keep.has(k));
+  if (stale.length) await adapter.del(stale);
+}
+
+// 导出便于单测：分片写入/读回（adapter 只需实现 put/get/list/del）
+export async function pushSnapshotBlob(adapter, projectId, payload) {
+  const text = JSON.stringify(payload);
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes <= BLOB_CHUNK_BYTES) {
+    await adapter.put(projectId, text);
+    await pruneSnapshotChunks(adapter, projectId, []);
+    return countRows(payload?.tables);
+  }
+  const gen = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const chunks = splitSnapshot(payload);
+  const keys = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const key = `${projectId}${CHUNK_SEP}${gen}${CHUNK_SEP}c${i}`;
+    await adapter.put(key, JSON.stringify(chunks[i]));
+    keys.push(key);
+  }
+  await adapter.put(projectId, JSON.stringify({ __chunked: true, gen, chunks: chunks.length, meta: payload?.meta || {}, updated_at: now() }));
+  await pruneSnapshotChunks(adapter, projectId, keys);
+  return countRows(payload?.tables);
+}
+
+export async function pullSnapshotBlob(adapter, projectId) {
+  const text = await adapter.get(projectId);
+  if (!text) return { tables: {}, pulled: 0 };
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { throw new Error('云端快照不是合法 JSON，可能被截断；请重新推送，或改用「恢复」重建'); }
+  if (!parsed.__chunked) return { tables: parsed.tables || {}, pulled: countRows(parsed.tables) };
+  const total = Number(parsed.chunks) || 0;
+  const chunks = [];
+  for (let i = 0; i < total; i++) {
+    const part = await adapter.get(`${projectId}${CHUNK_SEP}${parsed.gen}${CHUNK_SEP}c${i}`);
+    if (!part) throw new Error(`云端快照分片缺失（${i + 1}/${total}），请重新推送或从云端恢复`);
+    chunks.push(JSON.parse(part));
+  }
+  const merged = joinSnapshotChunks(chunks);
+  return { tables: merged.tables, pulled: countRows(merged.tables) };
 }
 
 // ─── Provider：http（通用 HTTP 网关） ───
@@ -426,6 +639,26 @@ function tursoFriendlyError(err, config) {
   if (!String(config.tursoUrl || '').trim()) return 'Turso 未配置 Database URL（libsql:// 开头）';
   return `Turso 同步失败：${msg.slice(0, 200)}`;
 }
+function tursoAdapter(client) {
+  return {
+    async put(key, payload) {
+      await client.execute(`INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
+        [key, payload, now()]);
+    },
+    async get(key) {
+      const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [key]);
+      return row.rows?.length ? row.rows[0][0] : null;
+    },
+    async list(prefix) {
+      const row = await client.execute(`SELECT project_id FROM sync_blob WHERE project_id LIKE ?`, [`${prefix}%`]);
+      return (row.rows || []).map((r) => r[0]);
+    },
+    async del(keys) {
+      for (const key of keys) await client.execute(`DELETE FROM sync_blob WHERE project_id = ?`, [key]);
+    },
+  };
+}
 registerProvider('turso', {
   capabilities: () => ({ auto: true, incremental: true, protocol: 'libsql-replica' }),
   async push(projectId, payload, config = {}) {
@@ -433,11 +666,8 @@ registerProvider('turso', {
     const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
     try {
       await client.execute(`CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)`);
-      await client.execute(`INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?)
-        ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at`,
-        [projectId, JSON.stringify(payload), now()]);
-      const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
-      return { pushed: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+      const pushed = await pushSnapshotBlob(tursoAdapter(client), projectId, payload);
+      return { pushed };
     } catch (err) {
       throw new Error(tursoFriendlyError(err, config));
     } finally {
@@ -448,10 +678,8 @@ registerProvider('turso', {
     const { createClient } = await import('@libsql/client');
     const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
     try {
-      const row = await client.execute(`SELECT payload FROM sync_blob WHERE project_id = ?`, [projectId]);
-      if (!row.rows?.length) return { tables: {}, cursor: '', pulled: 0 };
-      const payload = JSON.parse(row.rows[0][0]);
-      return { tables: payload.tables || {}, cursor: '', pulled: payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0 };
+      const { tables, pulled } = await pullSnapshotBlob(tursoAdapter(client), projectId);
+      return { tables, cursor: '', pulled };
     } catch (err) {
       throw new Error(tursoFriendlyError(err, config));
     } finally {
@@ -474,6 +702,30 @@ async function d1Query(endpoint, headers, sql, params = []) {
   return await res.json();
 }
 
+function d1Adapter(endpoint, headers) {
+  return {
+    async put(key, payload) {
+      await d1Query(endpoint, headers,
+        'INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at',
+        [key, payload, now()]);
+    },
+    async get(key) {
+      const result = await d1Query(endpoint, headers, 'SELECT payload FROM sync_blob WHERE project_id = ?', [key]);
+      const rows = result?.result?.[0]?.results || [];
+      return rows.length ? rows[0].payload : null;
+    },
+    async list(prefix) {
+      const result = await d1Query(endpoint, headers, 'SELECT project_id FROM sync_blob WHERE project_id LIKE ?', [`${prefix}%`]);
+      return (result?.result?.[0]?.results || []).map((r) => r.project_id);
+    },
+    async del(keys) {
+      for (const key of keys) {
+        await d1Query(endpoint, headers, 'DELETE FROM sync_blob WHERE project_id = ?', [key]);
+      }
+    },
+  };
+}
+
 registerProvider('cloudflare', {
   capabilities: () => ({ auto: false, incremental: false, protocol: 'd1-rest' }),
   async push(projectId, payload, config = {}) {
@@ -484,11 +736,8 @@ registerProvider('cloudflare', {
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
     await d1Query(endpoint, headers, 'CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
-    await d1Query(endpoint, headers,
-      'INSERT INTO sync_blob (project_id, payload, updated_at) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload, updated_at=excluded.updated_at',
-      [projectId, JSON.stringify(payload), now()]);
-    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
-    return { pushed: count };
+    const pushed = await pushSnapshotBlob(d1Adapter(endpoint, headers), projectId, payload);
+    return { pushed };
   },
   async pull(projectId, _cursor, config = {}) {
     const { accountId, databaseId, apiToken } = config;
@@ -497,12 +746,8 @@ registerProvider('cloudflare', {
     }
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
-    const result = await d1Query(endpoint, headers, 'SELECT payload FROM sync_blob WHERE project_id = ?', [projectId]);
-    const rows = result?.result?.[0]?.results || [];
-    if (!rows.length) return { tables: {}, cursor: '', pulled: 0 };
-    const payload = JSON.parse(rows[0].payload);
-    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
-    return { tables: payload.tables || {}, cursor: '', pulled: count };
+    const { tables, pulled } = await pullSnapshotBlob(d1Adapter(endpoint, headers), projectId);
+    return { tables, cursor: '', pulled };
   },
 });
 
@@ -521,6 +766,49 @@ function supabaseFriendlyError(err, config) {
   if (!String(config.supabaseUrl || '').trim()) return 'Supabase 未配置 Project URL';
   return `Supabase 同步失败：${msg.slice(0, 200)}`;
 }
+function supabaseAdapter(base, headers) {
+  const tableUrl = `${base}/rest/v1/sync_blob`;
+  return {
+    async put(key, payload) {
+      const res = await fetch(tableUrl, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify([{ project_id: key, payload, updated_at: now() }]),
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Supabase 拒绝 push：${res.status} ${text.slice(0, 200)}`);
+      }
+    },
+    async get(key) {
+      const res = await fetch(`${tableUrl}?project_id=eq.${encodeURIComponent(key)}&select=payload`, { headers });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Supabase 拒绝 pull：${res.status} ${text.slice(0, 200)}`);
+      }
+      const rows = await res.json().catch(() => []);
+      return Array.isArray(rows) && rows.length ? rows[0].payload : null;
+    },
+    async list(prefix) {
+      const res = await fetch(`${tableUrl}?project_id=like.${encodeURIComponent(prefix)}*&select=project_id`, { headers });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Supabase 拒绝查询分片：${res.status} ${text.slice(0, 200)}`);
+      }
+      const rows = await res.json().catch(() => []);
+      return Array.isArray(rows) ? rows.map((r) => r.project_id) : [];
+    },
+    async del(keys) {
+      if (!keys.length) return;
+      const list = keys.map((k) => encodeURIComponent(`"${k}"`)).join(',');
+      const res = await fetch(`${tableUrl}?project_id=in.(${list})`, { method: 'DELETE', headers });
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Supabase 拒绝清理旧分片：${res.status} ${text.slice(0, 200)}`);
+      }
+    },
+  };
+}
 registerProvider('supabase', {
   capabilities: () => ({ auto: false, incremental: false, protocol: 'postgrest-snapshot' }),
   async push(projectId, payload, config = {}) {
@@ -529,23 +817,13 @@ registerProvider('supabase', {
       throw new Error('supabase provider 需要配置 supabaseUrl 与 anonKey');
     }
     const base = String(supabaseUrl).replace(/\/+$/, '');
-    const url = `${base}/rest/v1/sync_blob`;
-    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: anonKey,
-        Authorization: `Bearer ${anonKey}`,
-        Prefer: 'resolution=merge-duplicates',
-      },
-      body: JSON.stringify([{ project_id: projectId, payload: JSON.stringify(payload), updated_at: now() }]),
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`Supabase 拒绝 push：${res.status} ${text.slice(0, 200)}`);
+    const headers = { apikey: anonKey, Authorization: `Bearer ${anonKey}` };
+    try {
+      const pushed = await pushSnapshotBlob(supabaseAdapter(base, headers), projectId, payload);
+      return { pushed };
+    } catch (err) {
+      throw new Error(supabaseFriendlyError(err, config));
     }
-    return { pushed: count };
   },
   async pull(projectId, _cursor, config = {}) {
     const { supabaseUrl, anonKey } = config;
@@ -553,18 +831,12 @@ registerProvider('supabase', {
       throw new Error('supabase provider 需要配置 supabaseUrl 与 anonKey');
     }
     const base = String(supabaseUrl).replace(/\/+$/, '');
-    const url = `${base}/rest/v1/sync_blob?project_id=eq.${encodeURIComponent(projectId)}&select=payload`;
-    const res = await fetch(url, {
-      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` },
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`Supabase 拒绝 pull：${res.status} ${text.slice(0, 200)}`);
+    const headers = { apikey: anonKey, Authorization: `Bearer ${anonKey}` };
+    try {
+      const { tables, pulled } = await pullSnapshotBlob(supabaseAdapter(base, headers), projectId);
+      return { tables, cursor: '', pulled };
+    } catch (err) {
+      throw new Error(supabaseFriendlyError(err, config));
     }
-    const rows = await res.json().catch(() => []);
-    if (!Array.isArray(rows) || !rows.length) return { tables: {}, cursor: '', pulled: 0 };
-    const payload = JSON.parse(rows[0].payload);
-    const count = payload.tables ? Object.values(payload.tables).reduce((a, r) => a + (Array.isArray(r) ? r.length : 0), 0) : 0;
-    return { tables: payload.tables || {}, cursor: '', pulled: count };
   },
 });

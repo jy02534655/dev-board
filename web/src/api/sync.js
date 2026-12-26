@@ -54,19 +54,29 @@ export async function* syncStream(projectId, provider, signal) {
   } finally { try { reader.cancel(); } catch { /* ignore */ } }
 }
 
-/** 待手动合并的冲突列表 */
-export function getConflicts(projectId) {
-  return ajaxBack('/sync/conflicts', { project_id: projectId });
+/** 待手动合并的冲突列表（status: pending 默认 / resolved / all） */
+export function getConflicts(projectId, status = 'pending') {
+  return ajaxBack('/sync/conflicts', { project_id: projectId, status });
 }
 
-/** 手动合并冲突：resolutions = [{table, row_id, choice: 'local'|'remote'|'manual', manual?}] */
-export function resolveConflicts(projectId, resolutions) {
-  return ajaxPostBack('/sync/resolve', { project_id: projectId, resolutions });
+/**
+ * 手动合并冲突
+ * - 逐条：{ resolutions: [{ id, choice: 'local'|'remote'|'manual', manual? }] }
+ * - 快速：{ strategy: 'local'|'remote' }（全部以本地/远程为准）
+ */
+export function resolveConflicts(projectId, payload) {
+  const body = Array.isArray(payload) ? { resolutions: payload } : (payload || {});
+  return ajaxPostBack('/sync/resolve', { project_id: projectId, ...body });
 }
 
 /** 从云端恢复（全量覆盖本地，需 confirm=true） */
 export function restoreFromCloud(projectId, provider) {
   return ajaxPostBack('/sync/restore', { project_id: projectId, provider, confirm: true });
+}
+
+/** 以本地覆盖云端（不拉取不合并，需确认） */
+export function pushLocalToCloud(projectId, provider) {
+  return ajaxPostBack('/sync/push', { project_id: projectId, provider, confirm: true });
 }
 
 /** 同步记录列表（分页，时间倒序）——用 ajaxBackRaw 保留 total 等分页字段 */

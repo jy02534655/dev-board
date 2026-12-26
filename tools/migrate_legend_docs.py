@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS requirement (
   related        TEXT NOT NULL DEFAULT '',
   plan_ids       TEXT NOT NULL DEFAULT '[]',
   bug_ids        TEXT NOT NULL DEFAULT '[]',
+  test_group_ids TEXT NOT NULL DEFAULT '[]',
   extra          TEXT NOT NULL DEFAULT '{}',
   archived       INTEGER NOT NULL DEFAULT 0,
   verified_at    TEXT,

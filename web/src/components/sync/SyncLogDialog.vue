@@ -10,7 +10,7 @@
       </el-table-column>
       <el-table-column :label="$t('sync.logStatus')" width="90">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.status === 'ok' ? 'success' : 'danger'">{{ row.status === 'ok' ? $t('sync.tagOk') : $t('sync.tagError') }}</el-tag>
+          <el-tag size="small" :type="statusTagType(row.status)">{{ statusText(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column :label="$t('sync.logPushed')" width="90" prop="pushed" />
@@ -69,6 +69,12 @@ const clearing = ref(false);
 const formatTime = (iso) => {
   try { return new Date(iso).toLocaleString('zh-CN', { hour12: false }); } catch { return iso || '—'; }
 };
+
+const statusTagType = (s) => (s === 'ok' ? 'success' : (s === 'resolved' || s === 'push') ? 'warning' : 'danger');
+const statusText = (s) => (s === 'ok' ? t('sync.tagOk')
+  : s === 'resolved' ? t('sync.tagResolved')
+    : s === 'push' ? t('sync.tagPushed')
+      : t('sync.tagError'));
 
 const load = async () => {
   if (!projectId.value) return;

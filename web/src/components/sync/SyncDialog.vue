@@ -69,6 +69,9 @@
         <el-button type="warning" :loading="restoring" :disabled="!form.provider" @click="onRestore">
           <el-icon><Download /></el-icon>{{ $t('sync.restore') }}
         </el-button>
+        <el-button type="danger" plain :loading="pushingLocal" :disabled="!form.provider" @click="onPushLocal">
+          <el-icon><Upload /></el-icon>{{ $t('sync.pushLocal') }}
+        </el-button>
       </el-form-item>
     </el-form>
 
@@ -79,10 +82,14 @@
     </template>
 
     <div v-if="lastResult" class="sync-result">
-      <el-tag size="small" :type="lastResult.restored ? 'warning' : 'success'">{{ lastResult.restored ? $t('sync.resultRestored') : $t('sync.resultOk') }}</el-tag>
+      <el-tag size="small" :type="lastResult.restored ? 'warning' : lastResult.pushedLocal ? 'danger' : 'success'">
+        {{ lastResult.restored ? $t('sync.resultRestored') : lastResult.pushedLocal ? $t('sync.resultPushLocal') : $t('sync.resultOk') }}
+      </el-tag>
       <span>{{ lastResult.restored
         ? $t('sync.resultRestoreText', { pulled: lastResult.pulled ?? '-' })
-        : $t('sync.resultText', { pushed: lastResult.pushed ?? '-', pulled: lastResult.pulled ?? '-' }) }}</span>
+        : lastResult.pushedLocal
+          ? $t('sync.resultPushLocalText', { pushed: lastResult.pushed ?? '-' })
+          : $t('sync.resultText', { pushed: lastResult.pushed ?? '-', pulled: lastResult.pulled ?? '-' }) }}</span>
     </div>
   </el-dialog>
 </template>
@@ -91,8 +98,8 @@
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Refresh, Download } from '@element-plus/icons-vue';
-import { getSyncProviders, getSyncState, saveSyncConfig, syncNow, restoreFromCloud } from '@/api/sync';
+import { Refresh, Download, Upload } from '@element-plus/icons-vue';
+import { getSyncProviders, getSyncState, saveSyncConfig, syncNow, restoreFromCloud, pushLocalToCloud } from '@/api/sync';
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['synced']);
@@ -103,6 +110,7 @@ const providers = ref([]);
 const saving = ref(false);
 const syncing = ref(false);
 const restoring = ref(false);
+const pushingLocal = ref(false);
 const stateLoading = ref(false);
 const state = ref({ provider: '', last_sync_at: null, last_status: '', last_error: '' });
 const savedSummary = ref(null);
@@ -253,6 +261,27 @@ const onRestore = async () => {
       const r = await restoreFromCloud(projectId.value, form.value.provider);
       lastResult.value = { ...r, restored: true };
       ElMessage.success(t('sync.restoreDone'));
+      emit('synced');
+      await loadState();
+    } catch { /* 错误已由 request 层提示 */ }
+  });
+};
+
+// 以本地覆盖云端：本地大改/清理后重建云端基线，避免下次同步把云端旧行合回本地
+const onPushLocal = async () => {
+  if (!form.value.provider) return;
+  try {
+    await ElMessageBox.confirm(
+      t('sync.pushLocalConfirm'),
+      t('sync.pushLocal'),
+      { type: 'warning', confirmButtonText: t('sync.pushLocal'), cancelButtonText: t('common.cancel') },
+    );
+  } catch { return; /* 用户取消 */ }
+  await runWithMinLoading(pushingLocal, async () => {
+    try {
+      const r = await pushLocalToCloud(projectId.value, form.value.provider);
+      lastResult.value = { ...r, pushedLocal: true };
+      ElMessage.success(t('sync.pushLocalDone'));
       emit('synced');
       await loadState();
     } catch { /* 错误已由 request 层提示 */ }

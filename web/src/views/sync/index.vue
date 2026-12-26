@@ -41,6 +41,9 @@
             <div v-if="states[p.id]?.last_error" class="sync-card__error">{{ states[p.id].last_error }}</div>
             <div class="sync-card__footer">
               <el-button size="small" link type="primary" @click="openLog(p.id)">{{ $t('sync.openLog') }}</el-button>
+              <el-button v-if="states[p.id]?.pending_conflicts" size="small" type="warning" @click="openConflict(p.id)">
+                <el-icon><Warning /></el-icon>{{ $t('sync.mergeConflict', { n: states[p.id].pending_conflicts }) }}
+              </el-button>
               <el-button v-if="states[p.id]?.provider" size="small" type="success" :loading="syncingId === p.id" @click="syncOne(p)">
                   <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
                 </el-button>
@@ -57,14 +60,14 @@
     <SyncDialog ref="dialogRef" @synced="load" />
     <SyncLogDialog ref="logRef" />
     <SyncProgressDialog ref="progressRef" @done="onSyncDone" />
-    <SyncConflictDialog ref="conflictRef" @resolved="load" />
+    <SyncConflictDialog ref="conflictRef" @resolved="onConflictsResolved" />
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { Refresh, Download } from '@element-plus/icons-vue';
+import { Refresh, Download, Warning } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { getAllProjects } from '@/api/project';
 import { getSyncState, syncNow, restoreFromCloud } from '@/api/sync';
@@ -89,9 +92,12 @@ const dialogRef = ref(null);
 const logRef = ref(null);
 const progressRef = ref(null);
 const conflictRef = ref(null);
+const conflictProjectId = ref('');
 
-const tagType = (status) => ({ ok: 'success', error: 'danger', configured: 'info' }[status] || 'info');
-const tagText = (status) => ({ ok: t('sync.tagOk'), error: t('sync.tagError'), configured: t('sync.tagConfigured') }[status] || status);
+const tagType = (status) => ({ ok: 'success', error: 'danger', conflict: 'warning', configured: 'info' }[status] || 'info');
+const tagText = (status) => ({
+  ok: t('sync.tagOk'), error: t('sync.tagError'), conflict: t('sync.tagConflict'), configured: t('sync.tagConfigured'),
+}[status] || status);
 
 const formatFull = (iso) => {
   try { return new Date(iso).toLocaleString('zh-CN', { hour12: false }); } catch { return iso; }
@@ -113,6 +119,10 @@ const load = async () => {
 
 const openDialog = (pid) => { dialogRef.value?.showDialog(pid); };
 const openLog = (pid) => { logRef.value?.showDialog(pid); };
+const openConflict = (pid) => {
+  conflictProjectId.value = pid;
+  conflictRef.value?.showDialog(pid);
+};
 
 // 单项目立即同步（卡片按钮）：流式进度弹窗，完成后刷新；若有冲突转手动合并弹窗
 const syncOne = (p) => {
@@ -121,17 +131,27 @@ const syncOne = (p) => {
 };
 
 const onSyncDone = async (data) => {
+  const pid = syncingId.value; // 冲突弹窗必须打开到刚同步的项目，而不是当前选中项目
   syncingId.value = '';
   if (data?.conflicts?.length) {
-    conflictRef.value?.showDialog(currentProjectId.value || '');
+    openConflict(pid);
     return;
   }
   ElMessage.success(t('sync.syncDone'));
   await load();
 };
 
-const onSyncConflict = (n) => {
-  conflictRef.value?.showDialog(currentProjectId.value || '');
+// 冲突处理完：全部解决后自动同步一次，把本地定版结果推到云端
+const onConflictsResolved = async ({ remaining } = {}) => {
+  const pid = conflictProjectId.value;
+  await load();
+  if (remaining) return;
+  const p = projects.value.find((x) => x.id === pid);
+  if (p && states.value[pid]?.provider) {
+    ElMessage.info(t('sync.syncAfterMerge'));
+    syncingId.value = pid;
+    progressRef.value?.showDialog(pid, states.value[pid]?.provider || '');
+  }
 };
 
 // 单项目从云端恢复（卡片按钮，需二次确认）
