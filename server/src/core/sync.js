@@ -2,7 +2,7 @@
 // 协议（v1 快照式）：本地导出 SYNC_TABLES → push → pull → 按 updated_at/created_at 做 LWW 合并写回
 // 冲突策略：最后写入胜出（updated_at 比较，缺省回退 created_at）；同步状态持久化在 sync_state
 // Provider 首批：http（通用 HTTP 网关，D1 Worker / Fly.io / 自建 VPS 共用协议）、turso（libSQL 嵌入式副本）
-import { pAll, pGet, pRun, now } from './db.js';
+import { pAll, pGet, pRun, now, listProjectDbs } from './db.js';
 
 // 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
 export const SYNC_TABLES = ['plan', 'bug', 'script', 'link', 'test_run', 'attachment', 'doc', 'acceptance', 'requirement'];

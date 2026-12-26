@@ -10,6 +10,7 @@ const routes = [
   { path: '/test-runs', name: 'test-runs', component: () => import('@/views/testrun/index.vue'), meta: { title: '测试记录' } },
   { path: '/library', name: 'library', component: () => import('@/views/library/index.vue'), meta: { title: '资料' } },
   { path: '/categories', name: 'categories', component: () => import('@/views/category/index.vue'), meta: { title: '分类管理' } },
+  { path: '/sync', name: 'sync', component: () => import('@/views/sync/index.vue'), meta: { title: '云端同步' } },
   { path: '/constraints', name: 'constraints', component: () => import('@/views/constraints/index.vue'), meta: { title: '约束管理' } },
   { path: '/menu-manage', name: 'menu-manage', component: () => import('@/views/menumgr/index.vue'), meta: { title: '菜单管理' } },
 ];
