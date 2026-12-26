@@ -121,7 +121,7 @@ const load = async () => {
   loading.value = true;
   try {
     const r = await getTestGroupList({ project_id: currentProjectId.value });
-    groups.value = Array.isArray(r?.list) ? r.list : [];
+    groups.value = Array.isArray(r?.data) ? r.data : [];
   } finally { loading.value = false; }
 };
 

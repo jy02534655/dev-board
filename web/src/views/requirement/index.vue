@@ -105,7 +105,6 @@
                   :type="derivedType(r.derived_status)"
                   effect="dark"
                 >{{ $t('requirement.derived.' + r.derived_status) }}</el-tag>
-                <span v-if="r.category" class="req-card__cat">{{ r.category }}</span>
               </div>
             </div>
 
@@ -504,13 +503,11 @@ registerPageRefresher(search);
 .req-card { transition: box-shadow 0.15s; }
 .req-card:hover { box-shadow: var(--shadow-md); }
 .req-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.req-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.req-card__title-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.req-card__badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .req-card__lead { display: flex; align-items: center; gap: 2px; flex: none; }
 .req-card__id { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
-.req-card__cat { font-size: 12px; color: var(--text-tertiary); white-space: nowrap; }
-.req-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.req-card__title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-.req-card__title-row .req-card__title { flex: 1; }
 .req-card__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-tertiary); margin-bottom: 8px; }
 .req-card__meta span { display: flex; align-items: center; gap: 4px; }
 .req-card__meta-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
