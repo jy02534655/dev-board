@@ -4,7 +4,6 @@
   <el-dialog v-model="isShow" :fullscreen="true" :show-close="false" :title="$t('ai.title')" @close="onClose">
     <div v-if="!configured" class="ai-empty">
       <div>{{ $t('ai.notConfigured') }}</div>
-      <el-button size="small" style="margin-top: 10px" @click="goAiConfig">{{ $t('ai.configTitle') }}</el-button>
     </div>
     <template v-else>
       <div class="ai-layout">
@@ -143,7 +142,6 @@
 
 <script setup>
 import { ref, reactive, computed, nextTick } from 'vue';
-import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { MagicStick, Loading } from '@element-plus/icons-vue';
@@ -153,7 +151,6 @@ import { saveRequirementAiOpinion } from '@/api/library';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 
 const { t } = useI18n({ useScope: 'global' });
-const router = useRouter();
 const props = defineProps({
   entity: { type: String, default: 'bug' }, // bug | requirement | plan
   projectId: { type: String, default: '' },
@@ -263,11 +260,6 @@ const onModelChange = async () => {
   } catch {
     ElMessage.warning(t('ai.modelSwitchFailed'));
   }
-};
-
-const goAiConfig = () => {
-  hideDialog();
-  router.push({ name: 'ai-config' });
 };
 
 const insertNewline = () => {

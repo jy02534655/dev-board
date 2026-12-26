@@ -49,34 +49,13 @@
 </template>
 
 <script setup>
-import { ref, onMounted, markRaw } from 'vue';
-import { Rank, Folder, Tickets, Collection, Warning, Reading, PriceTag, Cpu, VideoPlay, Share, Key, Setting, Menu, Files } from '@element-plus/icons-vue';
+import { ref, onMounted } from 'vue';
+import { Rank } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
+import { ALL_NAV_ITEMS, resolveNavOrder } from '@/navigation';
 
 const { t } = useI18n();
-
-const DEFAULT_NAV_ORDER = [
-  'projects', 'requirements', 'plans', 'bugs', 'library',
-  'categories', 'test-groups', 'scripts', 'test-runs', 'sync', 'constraints',
-  'ai-config', 'menu-manage',
-];
-
-const ALL_NAV_ITEMS = {
-  projects:    { route: 'projects',    icon: markRaw(Folder),     i18nKey: 'nav.projects' },
-  requirements:{ route: 'requirements',icon: markRaw(Tickets),   i18nKey: 'nav.requirements' },
-  plans:       { route: 'plans',       icon: markRaw(Collection), i18nKey: 'nav.plans' },
-  bugs:        { route: 'bugs',        icon: markRaw(Warning),    i18nKey: 'nav.bugs' },
-  library:     { route: 'library',     icon: markRaw(Reading),    i18nKey: 'nav.library' },
-  categories:  { route: 'categories',  icon: markRaw(PriceTag),   i18nKey: 'nav.categories' },
-  'test-groups': { route: 'test-groups', icon: markRaw(Files), i18nKey: 'nav.testGroups' },
-  scripts:     { route: 'scripts',     icon: markRaw(Cpu),        i18nKey: 'nav.scripts' },
-  'test-runs': { route: 'test-runs',  icon: markRaw(VideoPlay),  i18nKey: 'nav.testRuns' },
-  sync:        { route: 'sync',        icon: markRaw(Share),      i18nKey: 'nav.cloudSync' },
-  constraints: { route: 'constraints', icon: markRaw(Key),        i18nKey: 'nav.constraints' },
-  'ai-config': { route: 'ai-config',   icon: markRaw(Setting),    i18nKey: 'nav.aiConfig' },
-  'menu-manage':{ route: 'menu-manage',icon: markRaw(Menu),      i18nKey: 'nav.menuManage' },
-};
 
 const menuList = ref([]);
 const dragIndex = ref(-1);
@@ -86,12 +65,9 @@ const isDragging = ref(false);
 
 const loadOrder = () => {
   const saved = localStorage.getItem('devboard-nav-order');
-  const order = saved ? JSON.parse(saved) : DEFAULT_NAV_ORDER;
-  const fullOrder = [...order];
-  for (const key of DEFAULT_NAV_ORDER) {
-    if (!fullOrder.includes(key)) fullOrder.push(key);
-  }
-  menuList.value = fullOrder.map(key => ({ ...ALL_NAV_ITEMS[key], _key: key }));
+  // resolveNavOrder 合并默认顺序并过滤配置中已不存在的残留 key（避免幽灵条目）
+  const keys = resolveNavOrder(saved);
+  menuList.value = keys.map(key => ({ ...ALL_NAV_ITEMS[key], _key: key }));
 };
 
 const saveOrder = () => {

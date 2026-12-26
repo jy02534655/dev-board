@@ -95,8 +95,9 @@ import { ref, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
-import { Folder, Tickets, Collection, Warning, Cpu, VideoPlay, Reading, Fold, Expand, Key, Refresh, Share, PriceTag, Menu as MenuIcon, Files } from '@element-plus/icons-vue';
+import { Fold, Expand, Key, Refresh } from '@element-plus/icons-vue';
 import { useActiveRefresher } from '@/composition/table/pageRefresh';
+import { resolveNavOrder, ALL_NAV_ITEMS } from '@/navigation';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
@@ -157,36 +158,9 @@ const applyTheme = (val) => {
   localStorage.setItem('devboard-theme', val);
 };
 
-const DEFAULT_NAV_ORDER = [
-  'projects', 'requirements', 'plans', 'bugs', 'library',
-  'categories', 'test-groups', 'scripts', 'test-runs', 'sync', 'constraints',
-  'menu-manage',
-];
-
-const ALL_NAV_ITEMS = {
-  projects:    { route: 'projects',    icon: Folder,     i18nKey: 'nav.projects' },
-  requirements:{ route: 'requirements',icon: Tickets,   i18nKey: 'nav.requirements' },
-  plans:       { route: 'plans',       icon: Collection, i18nKey: 'nav.plans' },
-  bugs:        { route: 'bugs',        icon: Warning,    i18nKey: 'nav.bugs' },
-  library:     { route: 'library',     icon: Reading,    i18nKey: 'nav.library' },
-  categories:  { route: 'categories',  icon: PriceTag,   i18nKey: 'nav.categories' },
-  'test-groups': { route: 'test-groups', icon: Files,    i18nKey: 'nav.testGroups' },
-  scripts:     { route: 'scripts',     icon: Cpu,        i18nKey: 'nav.scripts' },
-  'test-runs': { route: 'test-runs',  icon: VideoPlay,  i18nKey: 'nav.testRuns' },
-  sync:        { route: 'sync',        icon: Share,      i18nKey: 'nav.cloudSync' },
-  constraints: { route: 'constraints', icon: Key,        i18nKey: 'nav.constraints' },
-  'menu-manage':{ route: 'menu-manage',icon: MenuIcon,   i18nKey: 'nav.menuManage' },
-};
-
 const navItems = computed(() => {
   const saved = localStorage.getItem('devboard-nav-order');
-  const order = saved ? JSON.parse(saved) : DEFAULT_NAV_ORDER;
-  // 确保所有默认项都在（新增项追加到末尾）
-  const fullOrder = [...order];
-  for (const key of DEFAULT_NAV_ORDER) {
-    if (!fullOrder.includes(key)) fullOrder.push(key);
-  }
-  return fullOrder.map(key => ALL_NAV_ITEMS[key]).filter(Boolean);
+  return resolveNavOrder(saved).map((key) => ALL_NAV_ITEMS[key]);
 });
 
 const onLocaleChange = (val) => {
