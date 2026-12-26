@@ -1,0 +1,21 @@
+{
+  "category": {
+    "pageTitle": "分类管理",
+    "totalCount": "共 {n} 个分类",
+    "searchPlaceholder": "搜索分类名称",
+    "noMatch": "没有匹配的分类",
+    "emptyHint": "先在计划 / Bug / 资料中为记录设置分类，这里会按组列出并支持改名与删除。",
+    "emptyGroup": "暂无分类",
+    "renameTitle": "重命名分类",
+    "oldName": "当前名称",
+    "newName": "新名称",
+    "newNamePlaceholder": "输入新的分类名称",
+    "deleteConfirm": "确认删除分类「{name}」？该分类下的 {entity} 将被清空分类（不删除实体本身）。",
+    "renameDone": "已重命名 {count} 条",
+    "deleteDone": "已清空 {count} 条",
+    "entityPlan": "计划分类",
+    "entityBug": "Bug 分类",
+    "entityDoc": "文档分类",
+    "count": "{n} 条"
+  }
+}

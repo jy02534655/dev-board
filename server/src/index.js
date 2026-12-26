@@ -15,8 +15,6 @@ import { docsRouter, acceptanceRouter, requirementsRouter, librarySyncRouter } f
 import backupRoutes from './routes/backup.js';
 import syncRoutes from './routes/sync.js';
 import categoryRoutes from './routes/category.js';
-import eventsRoutes from './routes/events.js';
-import summaryRoutes from './routes/summary.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -93,13 +91,12 @@ app.use('/api/test-runs', testRunRoutes);
 app.use('/api/attachments', attachmentRoutes);
 app.use('/api/files', fileRoutes);
 app.use('/api/templates', templateRoutes);
-app.use('/api/events', eventsRoutes);
-app.use('/api/summary', summaryRoutes);
 app.use('/api/approvals', approvalRoutes);
 app.use('/api/docs', docsRouter);
 app.use('/api/acceptance', acceptanceRouter);
 app.use('/api/requirements', requirementsRouter);
 app.use('/api/library', librarySyncRouter);
+app.use('/api/categories', categoryRoutes);
 app.use('/api', backupRoutes);
 app.use('/api/sync', syncRoutes);
 
@@ -138,7 +135,7 @@ startAutoBackup({
 startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
 
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
-app.listen(PORT, HOST, () => {
-  const actualPort = app.server ? app.server.address()?.port || PORT : PORT;
+const server = app.listen(PORT, HOST, () => {
+  const actualPort = server.address()?.port || PORT;
   console.log(`dev-board server listening on http://${HOST}:${actualPort}`);
 });

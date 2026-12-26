@@ -1,0 +1,21 @@
+{
+  "category": {
+    "pageTitle": "Categories",
+    "totalCount": "{n} categories total",
+    "searchPlaceholder": "Search category name",
+    "noMatch": "No matching categories",
+    "emptyHint": "Set a category on plans / bugs / docs first; they will be grouped here for rename and delete.",
+    "emptyGroup": "No categories",
+    "renameTitle": "Rename Category",
+    "oldName": "Current name",
+    "newName": "New name",
+    "newNamePlaceholder": "Enter the new category name",
+    "deleteConfirm": "Delete category \"{name}\"? Categories of {entity} under it will be cleared (entities are not deleted).",
+    "renameDone": "Renamed {count} item(s)",
+    "deleteDone": "Cleared {count} item(s)",
+    "entityPlan": "Plan categories",
+    "entityBug": "Bug categories",
+    "entityDoc": "Doc categories",
+    "count": "{n} items"
+  }
+}
