@@ -12,6 +12,10 @@
         </el-button>
       </div>
 
+      <el-tabs v-model="activeTab" class="type-tabs" @tab-change="onTabChange">
+        <el-tab-pane v-for="tp in tabNames" :key="tp" :name="tp" :label="tabLabel(tp)" />
+      </el-tabs>
+
       <div class="filter-bar">
         <el-input
           v-model="filters.q"
@@ -23,9 +27,6 @@
         >
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <el-select v-model="filters.type" clearable class="filter-bar__select" :placeholder="$t('script.filter.allTypes')" @change="search">
-          <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
-        </el-select>
         <el-input
           v-model="filters.regex"
           clearable
@@ -77,7 +78,9 @@
             </div>
             <div class="script-card__title-row">
               <span class="script-card__title" :title="row.name">{{ row.name }}</span>
-              <el-tag size="small" :type="typeTag(row.type)" effect="plain">{{ $t('script.type.' + row.type) }}</el-tag>
+              <div class="script-card__tags">
+                <el-tag v-for="tag in allTags(row)" :key="tag" size="small" :type="typeTag(tag)" effect="plain">{{ $t('script.type.' + tag) }}</el-tag>
+              </div>
             </div>
             <div class="script-card__desc">
               <div class="script-card__desc-label">{{ $t('script.description') }}</div>
@@ -99,6 +102,7 @@
                   <el-icon><VideoPlay /></el-icon>{{ $t('script.run') }}
                 </el-button>
                 <el-button size="small" link type="primary" @click="openLink(row)">{{ $t('script.link') }}</el-button>
+                <el-button size="small" link type="primary" @click="openQuickTags(row)">{{ $t('script.quickTag') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
               </div>
@@ -124,6 +128,18 @@
     <ScriptEdit ref="dialogRef" @submitSuccess="() => dataStore.refreshTable({ state: 0 })" />
     <ScriptLink ref="linkRef" @changed="() => dataStore.refresh({ state: 1 })" />
     <ScriptRun ref="runRef" @started="onRunStarted" />
+
+    <el-dialog v-model="quickTagDialog" :title="$t('script.tags')" width="420px" :close-on-click-modal="false">
+      <div class="quick-tag-list">
+        <el-checkbox v-for="s in types" :key="s" :model-value="quickTagState.tags.includes(s)" @change="toggleQuickTag(s)">
+          {{ $t('script.type.' + s) }}
+        </el-checkbox>
+      </div>
+      <template #footer>
+        <el-button @click="quickTagDialog = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="quickTagSaving" @click="saveQuickTags">{{ $t('common.save') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -136,7 +152,7 @@ import { Plus, Search, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
-import { getScriptList, removeScript } from '@/api/script';
+import { getScriptList, removeScript, editScript } from '@/api/script';
 import { getApprovals, decideApproval } from '@/api/approval';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -152,14 +168,16 @@ const { currentProjectId } = useProjectStore();
 const route = useRoute();
 const router = useRouter();
 
-const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+const types = ['unit', 'e2e', 'human-sim', 'audit', 'resident', 'integration', 'other'];
+const tabNames = ['all', ...types];
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
 const queryDefaults = { q: '', type: '', regex: '' };
 const qf = filtersFromQuery(route, queryDefaults);
-const filters = reactive({ q: qf.q, type: qf.type, regex: qf.regex });
+const filters = reactive({ q: qf.q, regex: qf.regex });
+const activeTab = ref(tabNames.includes(qf.type) ? (qf.type === '' ? 'all' : qf.type) : 'all');
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录）
-const syncQuery = () => syncFiltersToQuery(router, route, filters, queryDefaults);
+const syncQuery = () => syncFiltersToQuery(router, route, { q: filters.q, regex: filters.regex, type: activeTab.value === 'all' ? '' : activeTab.value }, queryDefaults);
 
 const dataStore = compositionTableData({
   requestFun: getScriptList,
@@ -174,7 +192,7 @@ const dataStore = compositionTableData({
 
 const buildParams = () => ({
   q: filters.q.trim() || undefined,
-  type: filters.type || undefined,
+  type: activeTab.value === 'all' ? undefined : activeTab.value,
   regex: filters.regex.trim() || undefined,
   include_latest_run: true,
 });
@@ -184,7 +202,9 @@ const search = () => {
   syncQuery();
   return dataStore.loadByParams(buildParams());
 };
-const resetFilters = () => { filters.q = ''; filters.type = ''; filters.regex = ''; search(); };
+const resetFilters = () => { filters.q = ''; filters.regex = ''; activeTab.value = 'all'; search(); };
+const onTabChange = () => { search(); };
+const tabLabel = (tp) => tp === 'all' ? t('script.filter.allTypes') : t('script.type.' + tp);
 
 // 浮动刷新按钮（App.vue）：重查列表 + 待审操作
 registerPageRefresher(async () => { await Promise.all([search(), loadApprovals()]); });
@@ -204,8 +224,38 @@ watch(currentProjectId, (id) => {
 const openLink = (row) => { linkRef.value?.showDialogByData(0, row); };
 
 const typeTag = (tp) => ({
-  unit: 'primary', e2e: 'success', 'human-sim': 'warning', audit: 'info', other: 'info',
+  unit: 'primary', e2e: 'success', 'human-sim': 'warning', audit: 'info', resident: 'danger', integration: '', other: 'info',
 }[tp] || 'info');
+
+const allTags = (row) => {
+  const tags = Array.isArray(row.tags) ? row.tags : [];
+  return tags.includes(row.type) ? tags : [row.type, ...tags];
+};
+
+// 快速标签编辑
+const quickTagState = reactive({ id: '', tags: [] });
+const quickTagDialog = ref(false);
+const quickTagSaving = ref(false);
+const openQuickTags = (row) => {
+  quickTagState.id = row.id;
+  quickTagState.tags = Array.isArray(row.tags) ? [...row.tags] : [];
+  quickTagDialog.value = true;
+};
+const toggleQuickTag = (tag) => {
+  const idx = quickTagState.tags.indexOf(tag);
+  if (idx >= 0) quickTagState.tags.splice(idx, 1);
+  else quickTagState.tags.push(tag);
+};
+const saveQuickTags = async () => {
+  quickTagSaving.value = true;
+  try {
+    await editScript({ id: quickTagState.id, project_id: currentProjectId.value, tags: quickTagState.tags });
+    ElMessage.success(t('message.saveSuccess'));
+    quickTagDialog.value = false;
+    dataStore.refresh({ state: 1 });
+  } catch { ElMessage.error(t('message.saveFail')); }
+  finally { quickTagSaving.value = false; }
+};
 
 const hasParams = (row) => row.params && typeof row.params === 'object' && Object.keys(row.params).length > 0;
 const paramsText = (row) => {
@@ -248,13 +298,13 @@ const onRemove = (row) => {
 </script>
 
 <style scoped>
+.type-tabs :deep(.el-tabs__item) { font-size: 13px; padding: 0 16px; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;
   background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
 }
 .filter-bar__search { width: 340px; }
-.filter-bar__select { width: 170px; }
 .filter-bar__regex { width: 220px; }
 .script-card { display: flex; flex-direction: column; }
 .script-card__header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
@@ -262,6 +312,8 @@ const onRemove = (row) => {
 .script-card__id { flex: none; white-space: nowrap; font-size: 12px; color: var(--text-secondary); }
 .script-card__title { font-size: 14px; font-weight: 500; color: var(--text-primary); line-height: 1.5; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .script-card__title-row .script-card__title { flex: 1; }
+.script-card__tags { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; flex: none; }
+.quick-tag-list { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; }
 .script-card__desc {
   background: var(--bg-secondary); border: 1px solid var(--border); border-left: 3px solid var(--el-color-primary);
   border-radius: 4px; padding: 8px 10px; margin-bottom: 10px;

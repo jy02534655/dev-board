@@ -5,11 +5,16 @@
     "name": "脚本名称",
     "nameRequired": "请输入脚本名称",
     "typeRequired": "请选择类型",
+    "tags": "标签",
+    "quickTag": "标签",
+    "tagsHint": "可多选标签，用于分类筛选；一个脚本可同时归属多个标签",
     "type": {
       "unit": "单元测试",
       "e2e": "端到端",
       "human-sim": "仿真人",
       "audit": "审计",
+      "resident": "常驻",
+      "integration": "集成测试",
       "other": "其他"
     },
     "project": "项目",
@@ -84,7 +89,9 @@
       "e2e": "端到端模板",
       "humanSim": "仿真人模板",
       "audit": "审计模板",
-      "other": "其他模板"
+      "resident": "常驻模板",
+      "other": "其他模板",
+      "tags": "标签模板"
     },
     "approvalTitle": "待确认操作（MCP 发起）",
     "approvalUpdate": "更新脚本",

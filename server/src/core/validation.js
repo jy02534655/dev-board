@@ -6,7 +6,7 @@ export const PLAN_STATUSES = ['planning', 'in_progress', 'done', 'archived'];
 export const PLAN_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const BUG_SEVERITIES = ['critical', 'high', 'normal', 'low'];
 export const BUG_STATUSES = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
-export const SCRIPT_TYPES = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+export const SCRIPT_TYPES = ['unit', 'e2e', 'human-sim', 'audit', 'resident', 'integration', 'other'];
 // 脚本执行门控：none=默认无额外确认（沿用现有 confirm=true / 前端确认框）；confirm=高风险，REST 与 MCP 均需显式确认+复核理由
 export const SCRIPT_GATES = ['none', 'confirm'];
 export const LINK_SOURCE_TYPES = ['bug', 'plan'];
@@ -28,7 +28,7 @@ const BUG_FIELDS = [
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
   'focus', 'focus_reason', 'raw_md', ...META_FIELDS,
 ];
-const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', 'schedule', 'retry_policy', 'notify', 'params_schema', 'profiles', ...META_FIELDS];
+const SCRIPT_FIELDS = ['project_id', 'name', 'type', 'command', 'description', 'params', 'timeout', 'gate', 'secret_params', 'tags', 'schedule', 'retry_policy', 'notify', 'params_schema', 'profiles', ...META_FIELDS];
 const LINK_FIELDS = ['project_id', 'source_type', 'source_id', 'script_id', 'relation_type', ...META_FIELDS];
 const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...META_FIELDS];
 const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', 'allow_duplicate_key', ...META_FIELDS];
@@ -269,12 +269,20 @@ export function validateScript(body, { partial = false } = {}) {
     params: { type: 'object' },
     timeout: { type: 'integer' },
     gate: { type: 'string', enum: SCRIPT_GATES },
+    tags: { type: 'array' },
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
   if (body.timeout !== undefined && body.timeout !== null && (body.timeout < 1 || body.timeout > 7200)) {
     errors.push({ field: 'timeout', message: 'timeout 取值范围 1-7200 秒' });
+  }
+  if (body.tags && Array.isArray(body.tags)) {
+    for (const tag of body.tags) {
+      if (typeof tag !== 'string' || !SCRIPT_TYPES.includes(tag)) {
+        errors.push({ field: 'tags', message: `标签 "${tag}" 不在允许列表中，允许值：${SCRIPT_TYPES.join(', ')}` });
+      }
+    }
   }
   if (body.params && isObject(body.params)) {
     for (const [k, v] of Object.entries(body.params)) {

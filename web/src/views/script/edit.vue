@@ -26,6 +26,12 @@
           <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
         </el-select>
       </el-form-item>
+      <el-form-item :label="$t('script.tags')">
+        <el-select v-model="form.tags" multiple filterable clearable style="width:100%">
+          <el-option v-for="s in types" :key="s" :label="$t('script.type.' + s)" :value="s" />
+        </el-select>
+        <div class="field-hint">{{ $t('script.tagsHint') }}</div>
+      </el-form-item>
       <el-form-item :label="$t('script.description')">
         <el-input v-model="form.description" type="textarea" :rows="6" :placeholder="$t('script.descriptionPlaceholder')" />
       </el-form-item>
@@ -66,7 +72,7 @@ import { useProjectStore } from '@/composition/projectStore';
 const { t } = useI18n({ useScope: 'global' });
 const { projects, currentProjectId } = useProjectStore();
 
-const types = ['unit', 'e2e', 'human-sim', 'audit', 'other'];
+const types = ['unit', 'e2e', 'human-sim', 'audit', 'resident', 'integration', 'other'];
 const gates = ['none', 'confirm'];
 // 新建脚本模板：选类型后自动填充名称/命令/类型，降低录入成本
 const templates = [
@@ -74,6 +80,7 @@ const templates = [
   { type: 'e2e', label: t('script.template.e2e'), name: '端到端-', command: 'run_e2e.cmd' },
   { type: 'human-sim', label: t('script.template.humanSim'), name: '仿真人-', command: 'human_sim.cmd' },
   { type: 'audit', label: t('script.template.audit'), name: '审计-', command: 'audit.cmd' },
+  { type: 'resident', label: t('script.template.resident'), name: '常驻-', command: '' },
   { type: 'other', label: t('script.template.other'), name: '其他-', command: '' },
 ];
 const applyTemplate = (type) => {
@@ -84,7 +91,7 @@ const applyTemplate = (type) => {
   if (!form.value.command) form.value.command = tp.command;
 };
 
-const form = ref({ id: undefined, project_id: null, name: '', type: 'unit', command: '', params: {}, timeout: 300, gate: 'none', secret_params: [] });
+const form = ref({ id: undefined, project_id: null, name: '', type: 'unit', command: '', params: {}, timeout: 300, gate: 'none', secret_params: [], tags: [] });
 const paramsText = ref('{}');
 const secretParamsText = ref('');
 const saving = ref(false);
@@ -101,6 +108,7 @@ const {
         id: data.id, project_id: data.project_id, name: data.name, type: data.type,
         command: data.command, description: data.description || '', params: data.params || {}, timeout: data.timeout || 300,
         gate: data.gate || 'none', secret_params: Array.isArray(data.secret_params) ? data.secret_params : [],
+        tags: Array.isArray(data.tags) ? data.tags : [],
       };
       paramsText.value = JSON.stringify(data.params || {}, null, 2);
       secretParamsText.value = (form.value.secret_params || []).join(', ');
@@ -108,7 +116,7 @@ const {
       form.value = {
         id: undefined,
         project_id: currentProjectId.value || projects.value[0]?.id || null,
-        name: '', type: 'unit', command: '', description: '', params: {}, timeout: 300, gate: 'none', secret_params: [],
+        name: '', type: 'unit', command: '', description: '', params: {}, timeout: 300, gate: 'none', secret_params: [], tags: [],
       };
       paramsText.value = '{}';
       secretParamsText.value = '';

@@ -5,11 +5,16 @@
     "name": "Script Name",
     "nameRequired": "Script name is required",
     "typeRequired": "Select a type",
+    "tags": "Tags",
+    "quickTag": "Tags",
+    "tagsHint": "Multi-select tags for filtering; a script can belong to multiple tags",
     "type": {
       "unit": "Unit Test",
       "e2e": "E2E",
       "human-sim": "Human Sim",
       "audit": "Audit",
+      "resident": "Resident",
+      "integration": "Integration",
       "other": "Other"
     },
     "project": "Project",
@@ -83,7 +88,9 @@
       "e2e": "E2E template",
       "humanSim": "Human-sim template",
       "audit": "Audit template",
-      "other": "Other template"
+      "resident": "Resident template",
+      "other": "Other template",
+      "tags": "Tags template"
     },
     "approvalTitle": "Pending approvals (from MCP)",
     "approvalUpdate": "Update script",
