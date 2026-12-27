@@ -37,11 +37,19 @@ export function createDoc(data) {
 export function updateDoc(id, data) {
   return ajaxPutBack(`/docs/${encodeURIComponent(id)}`, data);
 }
+/** 删除文档（源 Markdown 移入项目 .dev-board/trash 可恢复） */
+export function removeDoc(id, projectId) {
+  return ajaxDeleteBack(`/docs/${encodeURIComponent(id)}`, projectId ? { project_id: projectId } : {});
+}
 export function createAcceptance(data) {
   return ajaxPostBack('/acceptance', data);
 }
 export function updateAcceptance(key, data) {
   return ajaxPutBack(`/acceptance/${encodeURIComponent(key)}`, data);
+}
+/** 删除验收条目（回写 docs/验收清单.md 并同步派生表） */
+export function removeAcceptance(key, projectId) {
+  return ajaxDeleteBack(`/acceptance/${encodeURIComponent(key)}`, projectId ? { project_id: projectId } : {});
 }
 export function createRequirement(data) {
   return ajaxPostBack('/requirements', data);

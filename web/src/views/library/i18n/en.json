@@ -96,6 +96,8 @@
     "reqCheckAction": "Verify",
     "reqVerifiedDone": "Marked as verified",
     "reqArchive": "Archive",
-    "reqUnarchive": "Unarchive"
+    "reqUnarchive": "Unarchive",
+    "deleteDocConfirm": "Delete document \"{title}\"? Its source file {path} will be moved to the project's .dev-board/trash folder (recoverable) and removed from the library.",
+    "deleteAccConfirm": "Delete acceptance item \"{id}\"? Its row will be removed from docs/验收清单.md and the derived table will be re-synced."
   }
 }

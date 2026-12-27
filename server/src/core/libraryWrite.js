@@ -844,6 +844,67 @@ export async function updateDoc(id, body) {
   }
 }
 
+// 删除文档：把源 Markdown 移入项目 .dev-board/trash/<时间戳>/<原相对路径>（可恢复；该目录在同步排除列表内，不会被重新收录）
+function trashDocFile(entry, relPath) {
+  const projectRoot = path.resolve(entry.project.path);
+  const abs = path.resolve(projectRoot, relPath);
+  const relCheck = path.relative(projectRoot, abs);
+  if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+    return fieldError('path', '文档路径解析后超出项目根目录，拒绝删除');
+  }
+  if (!fs.existsSync(abs)) return { abs, trashAbs: null, trashed: null };
+  const stamp = now().replace(/[-:]/g, '').replace(/\..*$/, '').replace(/\+.*$/, '') || String(Date.now());
+  const baseTrashAbs = path.join(projectRoot, '.dev-board', 'trash', stamp, relPath);
+  fs.mkdirSync(path.dirname(baseTrashAbs), { recursive: true });
+  let trashAbs = baseTrashAbs;
+  let n = 2;
+  const ext = path.extname(baseTrashAbs);
+  while (fs.existsSync(trashAbs)) {
+    trashAbs = `${baseTrashAbs.slice(0, baseTrashAbs.length - ext.length)}-${n}${ext}`;
+    n += 1;
+  }
+  try {
+    fs.renameSync(abs, trashAbs);
+  } catch {
+    fs.copyFileSync(abs, trashAbs);
+    fs.unlinkSync(abs);
+  }
+  return { abs, trashAbs, trashed: path.relative(projectRoot, trashAbs).replace(/\\/g, '/') };
+}
+
+export async function deleteDoc(id, body) {
+  try {
+    body = body || {};
+    if (!body.project_id) return fieldError('project_id', '删除资料必须传 project_id（资料编号可能跨项目重复，避免误删）');
+    const loc = locateRow('doc', id, body.project_id);
+    if (loc.errors) return loc;
+    const { entry } = loc;
+    const pid = entry.project.id;
+
+    return await enqueue(pid, async () => {
+      const row = pGet(entry, 'SELECT * FROM doc WHERE id = ?', [id]);
+      if (!row) return fieldError('id', '记录不存在', true);
+      const moved = trashDocFile(entry, row.path);
+      if (moved.errors) return moved;
+      try {
+        pRun(entry, 'DELETE FROM doc WHERE id = ?', [id]);
+      } catch (e) {
+        // 库删除失败：把源文件移回原位，保证文件与记录一致
+        if (moved.trashAbs && fs.existsSync(moved.trashAbs)) {
+          try {
+            fs.mkdirSync(path.dirname(moved.abs), { recursive: true });
+            fs.renameSync(moved.trashAbs, moved.abs);
+          } catch { /* ignore rollback failure */ }
+        }
+        throw e;
+      }
+      return { data: { deleted: true, id: row.id, path: row.path, trashed_to: moved.trashed } };
+    });
+  } catch (e) {
+    return fieldError('server', `文档删除失败：${errMessage(e)}`);
+  }
+}
+
 // ─── 公开 API：acceptance ───
 export async function createAcceptance(body) {
   body = body || {};
@@ -948,6 +1009,57 @@ export async function updateAcceptance(key, body) {
       return { data: normalizeAcceptance(row) };
     } catch (e) {
       return fieldError('server', `验收条目更新失败：${errMessage(e)}`);
+    }
+  });
+}
+
+function applyAcceptanceDelete(text, existing) {
+  const parsed = parseMarkdown(text);
+  const found = findAccRowInTables(parsed.tables, existing.key);
+  if (!found) {
+    return fieldError('key', `docs/验收清单.md 中未找到 key=${existing.key} 对应的表格行（可能源文件已被手工改动）；请先调用 sync_library 同步后再删`);
+  }
+  const { table, rowIdx } = found;
+  table.rows.splice(rowIdx, 1);
+  return { text: commitTableEdit(parsed, table, renderTableLines(table.headers, table.rows)) };
+}
+
+export async function deleteAcceptance(key, body) {
+  body = body || {};
+  if (!body.project_id) return fieldError('project_id', '删除资料必须传 project_id（资料编号可能跨项目重复，避免误删）');
+  const loc = locateRow('acceptance', key, body.project_id);
+  if (loc.errors) return loc;
+  const { entry, row: existing } = loc;
+  const pid = entry.project.id;
+
+  return enqueue(pid, async () => {
+    try {
+      const srcFile = path.join(entry.project.path, 'docs', '验收清单.md');
+      if (!fs.existsSync(srcFile)) return fieldError('source', '源文件 docs/验收清单.md 不存在，无法回写');
+      const oldText = fs.readFileSync(srcFile, 'utf8');
+      const applied = applyAcceptanceDelete(oldText, existing);
+      if (applied.errors) return applied;
+
+      safeWriteFile(srcFile, applied.text);
+      try {
+        await runPythonSync(entry);
+      } catch (syncErr) {
+        safeWriteFile(srcFile, oldText);
+        return fieldError('sync', `同步派生表失败，已回滚源文件：${errMessage(syncErr)}`);
+      }
+      if (pGet(entry, 'SELECT key FROM acceptance WHERE key = ?', [key])) {
+        return fieldError('server', '同步完成但验收条目仍存在，删除未生效');
+      }
+      recordChangeLog(entry, {
+        entity: 'acceptance',
+        entityKey: key,
+        entityId: existing.id,
+        action: 'delete',
+        changes: [{ field: 'deleted', old: existing.must || existing.id, new: '' }],
+      });
+      return { data: { deleted: true, key, id: existing.id } };
+    } catch (e) {
+      return fieldError('server', `验收条目删除失败：${errMessage(e)}`);
     }
   });
 }

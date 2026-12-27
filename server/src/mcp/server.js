@@ -650,6 +650,12 @@ server.tool(
   },
   async (args) => libWriteResult(await lw.updateDoc(args.id, args)),
 );
+server.tool(
+  'delete_doc',
+  '删除资料库文档：删除 doc 记录并把项目内源 .md 移入 .dev-board/trash（可恢复，同步不会重新收录）。',
+  { id: idSchema, project_id: projectIdSchema },
+  async (args) => libWriteResult(await lw.deleteDoc(args.id, { project_id: args.project_id })),
+);
 
 server.tool(
   'list_acceptance',
@@ -723,6 +729,12 @@ server.tool(
     client_request_id: z.string().optional(),
   },
   async (args) => libWriteResult(await lw.updateAcceptance(args.key, args)),
+);
+server.tool(
+  'delete_acceptance',
+  '删除验收清单条目：从 docs/验收清单.md 移除对应行并同步派生表（被需求引用时会留下验收编号缺口）。',
+  { key: idSchema, project_id: projectIdSchema },
+  async (args) => libWriteResult(await lw.deleteAcceptance(args.key, { project_id: args.project_id })),
 );
 
 server.tool(

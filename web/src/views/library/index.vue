@@ -63,6 +63,7 @@
                   <div class="lib-card__actions card-actions-row">
                     <el-button size="small" link type="primary" @click.stop="openDoc(d)">{{ $t('lib.detail') }}</el-button>
                     <el-button size="small" link type="primary" @click.stop="openDocEdit(d)">{{ $t('common.edit') }}</el-button>
+                    <el-button size="small" link type="danger" @click.stop="onDocRemove(d)">{{ $t('common.delete') }}</el-button>
                   </div>
                 </div>
               </el-card>
@@ -140,6 +141,7 @@
                   <div class="lib-card__actions card-actions-row">
                     <el-button size="small" link type="primary" @click.stop="detailRef.show('acceptance', a)">{{ $t('lib.detail') }}</el-button>
                     <el-button size="small" link type="primary" @click.stop="editRef.show('acceptance', a)">{{ $t('common.edit') }}</el-button>
+                    <el-button size="small" link type="danger" @click.stop="onAccRemove(a)">{{ $t('common.delete') }}</el-button>
                   </div>
                 </div>
               </el-card>
@@ -179,6 +181,7 @@ import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
   getRequirementList, syncLibrary, createRequirement, checkRequirement, removeRequirement,
+  removeDoc, removeAcceptance,
 } from '@/api/library';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import LibraryDetail from './detail.vue';
@@ -380,6 +383,30 @@ const onEditSuccess = () => {
   loaders[tab.value]?.();
   loadDocMeta();
   loadAccMeta();
+};
+
+// 删除文档：源 Markdown 移入项目 .dev-board/trash 回收目录（可恢复）
+const onDocRemove = (d) => {
+  ElMessageBox.confirm(t('lib.deleteDocConfirm', { title: d.title, path: d.path }), t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removeDoc(d.id, currentProjectId.value);
+      ElMessage.success(t('message.deleteSuccess'));
+      if (docState.list.length === 1 && docState.page > 1) docState.page -= 1;
+      await loadDocs();
+      loadDocMeta();
+    }).catch(() => {});
+};
+
+// 删除验收条目：回写 docs/验收清单.md 并同步派生表
+const onAccRemove = (a) => {
+  ElMessageBox.confirm(t('lib.deleteAccConfirm', { id: a.id }), t('common.confirm'), { type: 'warning' })
+    .then(async () => {
+      await removeAcceptance(a.key, currentProjectId.value);
+      ElMessage.success(t('message.deleteSuccess'));
+      if (accState.list.length === 1 && accState.page > 1) accState.page -= 1;
+      await loadAcc();
+      loadAccMeta();
+    }).catch(() => {});
 };
 
 const onSyncLibrary = async () => {

@@ -42,6 +42,10 @@ docsRouter.get('/:id', (req, res) => {
 });
 docsRouter.post('/', handle((req) => lw.createDoc(req.body || {})));
 docsRouter.put('/:id', handle((req) => lw.updateDoc(req.params.id, req.body || {})));
+// 删除：DELETE /api/docs/:id?project_id=xxx
+docsRouter.delete('/:id', handle((req) => lw.deleteDoc(req.params.id, {
+  project_id: req.query.project_id || req.body?.project_id,
+})));
 
 export const acceptanceRouter = Router();
 
@@ -79,6 +83,10 @@ acceptanceRouter.get('/:key/changes', (req, res) => {
 });
 acceptanceRouter.post('/', handle((req) => lw.createAcceptance(req.body || {})));
 acceptanceRouter.put('/:key', handle((req) => lw.updateAcceptance(req.params.key, req.body || {})));
+// 删除：DELETE /api/acceptance/:key?project_id=xxx（回写 docs/验收清单.md 并同步派生表）
+acceptanceRouter.delete('/:key', handle((req) => lw.deleteAcceptance(req.params.key, {
+  project_id: req.query.project_id || req.body?.project_id,
+})));
 
 export const requirementsRouter = Router();
 

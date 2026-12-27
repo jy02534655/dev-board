@@ -96,6 +96,8 @@
     "reqCheckAction": "人工核验",
     "reqVerifiedDone": "已标记人工核验",
     "reqArchive": "归档",
-    "reqUnarchive": "开启"
+    "reqUnarchive": "开启",
+    "deleteDocConfirm": "确认删除文档「{title}」？源文件 {path} 将移入项目 .dev-board/trash 回收目录（可恢复），资料库不再展示该文档。",
+    "deleteAccConfirm": "确认删除验收条目「{id}」？将从 docs/验收清单.md 移除对应行并同步派生表。"
   }
 }

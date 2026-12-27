@@ -87,6 +87,9 @@ try {
   // 4.1.1 列表排序回归（默认更新时间倒序 + sort_by/sort_order + REST 透传）
   await runStep('列表排序回归', process.execPath, ['tests/sort_regress.mjs'], { DEVBOARD_BASE: BASE });
 
+  // 4.1.2 资料删除回归（文档回收站 + 验收清单回写删行 + 参数/跨项目保护）
+  await runStep('资料删除回归', process.execPath, ['tests/library_delete_regress.mjs'], { DEVBOARD_BASE: BASE });
+
   // 4.1.5 备份快照轮转单元（直连 core/backup.js）
   await runStep('备份单元', process.execPath, ['tests/backup_unit.mjs']);
 
