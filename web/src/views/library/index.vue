@@ -44,7 +44,6 @@
                 :key="d.id"
                 shadow="hover"
                 class="lib-card"
-                @click="openDoc(d)"
               >
                 <div class="lib-card__header">
                   <span class="lib-card__id mono">{{ d.id }}</span>
@@ -119,7 +118,6 @@
                 :key="a.key"
                 shadow="hover"
                 class="lib-card lib-card--col"
-                @click="detailRef.show('acceptance', a)"
               >
                 <div class="lib-card__top">
                   <span class="lib-card__id mono">{{ a.id }}</span>
