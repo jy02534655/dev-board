@@ -32,6 +32,7 @@
             <el-select v-model="docState.category" clearable class="filter-bar__select" :placeholder="$t('lib.filter.allCategories')" @change="searchDocs">
               <el-option v-for="c in categories" :key="c.category" :label="`${c.category}（${c.count}）`" :value="c.category" />
             </el-select>
+            <ListSort v-model:field="docState.sortBy" v-model:order="docState.sortOrder" :fields="docSortFields" @change="searchDocs" />
             <el-button type="primary" @click="searchDocs">{{ $t('common.search') }}</el-button>
             <el-button @click="resetDocs">{{ $t('common.reset') }}</el-button>
           </div>
@@ -100,6 +101,7 @@
             <el-select v-model="accState.coverage" clearable class="filter-bar__select" :placeholder="$t('lib.filter.allCoverage')" @change="searchAcc">
               <el-option v-for="c in coverageKeys" :key="c" :label="$t('lib.coverage.' + c)" :value="c" />
             </el-select>
+            <ListSort v-model:field="accState.sortBy" v-model:order="accState.sortOrder" :fields="accSortFields" @change="searchAcc" />
             <el-button type="primary" @click="searchAcc">{{ $t('common.search') }}</el-button>
             <el-button @click="resetAcc">{{ $t('common.reset') }}</el-button>
           </div>
@@ -182,6 +184,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import LibraryDetail from './detail.vue';
 import LibraryEdit from './edit.vue';import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -195,8 +198,10 @@ const kinds = ['requirement', 'pending', 'decision', 'anomaly'];
 const categories = ref([]);
 const series = ref([]);
 
-const docState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', category: '' });
-const accState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', series: '', coverage: '', counts: {} });
+const docState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', category: '', sortBy: 'updated_at', sortOrder: 'desc' });
+const accState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', series: '', coverage: '', counts: {}, sortBy: 'updated_at', sortOrder: 'desc' });
+const docSortFields = ['updated_at', 'created_at', 'title', 'category', 'path', 'size', 'id'];
+const accSortFields = ['updated_at', 'created_at', 'id', 'series', 'section', 'status', 'test_status', 'coverage'];
 const coverageKeys = ['covered', 'in_progress', 'failed', 'unlinked'];
 const coverageType = (c) => ({ covered: 'success', in_progress: 'warning', failed: 'danger', unlinked: 'info' }[c] || 'info');
 const reqState = reactive({ list: [], total: null, loading: false, page: 1, limit: 20, q: '', kind: '' });
@@ -210,11 +215,13 @@ const restoreQueryFilters = () => {
     if (route.query.series !== undefined) st.series = String(route.query.series || '');
     if (route.query.coverage !== undefined) st.coverage = String(route.query.coverage || '');
   }
+  if (route.query.sortBy !== undefined) st.sortBy = String(route.query.sortBy || 'updated_at') || 'updated_at';
+  if (route.query.sortOrder !== undefined) st.sortOrder = String(route.query.sortOrder) === 'asc' ? 'asc' : 'desc';
 };
 restoreQueryFilters();
 
 // 把当前 tab 的筛选写回地址栏（router.replace，不产生历史记录；goPlan/goBug 等跳转参数由对应页面自己管理）
-const queryDefaults = { tab: 'docs', q: '', category: '', series: '', coverage: '' };
+const queryDefaults = { tab: 'docs', q: '', category: '', series: '', coverage: '', sortBy: 'updated_at', sortOrder: 'desc' };
 const syncQuery = () => {
   const st = { docs: docState, acceptance: accState }[tab.value] || docState;
   syncFiltersToQuery(router, route, {
@@ -223,6 +230,8 @@ const syncQuery = () => {
     category: tab.value === 'docs' ? st.category : '',
     series: tab.value === 'acceptance' ? st.series : '',
     coverage: tab.value === 'acceptance' ? st.coverage : '',
+    sortBy: st.sortBy,
+    sortOrder: st.sortOrder,
   }, queryDefaults);
 };
 
@@ -257,6 +266,8 @@ const loadDocs = async () => {
       project_id: currentProjectId.value,
       q: docState.q.trim() || undefined,
       category: docState.category || undefined,
+      sort_by: docState.sortBy || undefined,
+      sort_order: docState.sortOrder || undefined,
       page: docState.page,
       limit: docState.limit,
     });
@@ -269,7 +280,7 @@ const loadDocMeta = async () => {
   try { categories.value = (await getDocCategories(currentProjectId.value)) || []; } catch { categories.value = []; }
 };
 const searchDocs = () => { docState.page = 1; loadDocs(); syncQuery(); };
-const resetDocs = () => { docState.q = ''; docState.category = ''; searchDocs(); };
+const resetDocs = () => { docState.q = ''; docState.category = ''; docState.sortBy = 'updated_at'; docState.sortOrder = 'desc'; searchDocs(); };
 const onDocSize = (size) => { docState.limit = size; docState.page = 1; loadDocs(); };
 
 const loadAcc = async () => {
@@ -281,6 +292,8 @@ const loadAcc = async () => {
       q: accState.q.trim() || undefined,
       series: accState.series || undefined,
       coverage: accState.coverage || undefined,
+      sort_by: accState.sortBy || undefined,
+      sort_order: accState.sortOrder || undefined,
       page: accState.page,
       limit: accState.limit,
     });
@@ -294,7 +307,7 @@ const loadAccMeta = async () => {
   try { series.value = (await getAcceptanceSeries(currentProjectId.value)) || []; } catch { series.value = []; }
 };
 const searchAcc = () => { accState.page = 1; loadAcc(); syncQuery(); };
-const resetAcc = () => { accState.q = ''; accState.series = ''; accState.coverage = ''; searchAcc(); };
+const resetAcc = () => { accState.q = ''; accState.series = ''; accState.coverage = ''; accState.sortBy = 'updated_at'; accState.sortOrder = 'desc'; searchAcc(); };
 const filterCoverage = (c) => { accState.coverage = accState.coverage === c ? '' : c; searchAcc(); };
 const onAccSize = (size) => { accState.limit = size; accState.page = 1; loadAcc(); };
 
@@ -404,7 +417,9 @@ watch(() => route.query, (q) => {
       || (q.q !== undefined && String(q.q || '') !== String(st.q || ''))
       || (q.tab === 'docs' && q.category !== undefined && String(q.category || '') !== String(st.category || ''))
       || (q.tab === 'acceptance' && ((q.series !== undefined && String(q.series || '') !== String(st.series || ''))
-        || (q.coverage !== undefined && String(q.coverage || '') !== String(st.coverage || ''))));
+        || (q.coverage !== undefined && String(q.coverage || '') !== String(st.coverage || ''))))
+      || (q.sortBy !== undefined && String(q.sortBy || 'updated_at') !== String(st.sortBy || 'updated_at'))
+      || (q.sortOrder !== undefined && (String(q.sortOrder) === 'asc' ? 'asc' : 'desc') !== String(st.sortOrder || 'desc'));
     tab.value = q.tab;
     if (q.q !== undefined) st.q = String(q.q || '');
     if (q.tab === 'docs' && q.category !== undefined) st.category = String(q.category || '');
@@ -412,6 +427,8 @@ watch(() => route.query, (q) => {
       if (q.series !== undefined) st.series = String(q.series || '');
       if (q.coverage !== undefined) st.coverage = String(q.coverage || '');
     }
+    if (q.sortBy !== undefined) st.sortBy = String(q.sortBy || 'updated_at') || 'updated_at';
+    if (q.sortOrder !== undefined) st.sortOrder = String(q.sortOrder) === 'asc' ? 'asc' : 'desc';
     if (changed) { st.page = 1; loaders[q.tab]?.(); }
   }
 });

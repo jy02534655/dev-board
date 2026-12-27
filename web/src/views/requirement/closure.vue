@@ -32,17 +32,16 @@
           <div v-else class="closure-empty">{{ $t('requirement.noPlans') }}</div>
         </el-tab-pane>
 
-        <el-tab-pane name="testCases" :label="`${$t('requirement.testCases')}（${cases.length}）`">
-          <div v-if="req.test_cases_note" class="closure-note">{{ req.test_cases_note }}</div>
-          <div v-if="cases.length" class="closure-list">
-            <div v-for="(c, i) in cases" :key="`${c.plan_id}-${i}`" class="closure-row" @click="$emit('openCase', casePayload(c))">
-              <span class="mono row-id">{{ caseKey(c) }}</span>
-              <span class="row-title" :title="caseTitle(c)">{{ caseTitle(c) || $t('requirement.caseNoTitle') }}</span>
-              <span class="row-plan mono" :title="c.plan_title">{{ c.plan_id }}</span>
+        <el-tab-pane name="testGroups" :label="`${$t('requirement.testGroups')}（${groups.length}）`">
+          <div v-if="groups.length" class="closure-list">
+            <div v-for="g in groups" :key="g.id" class="closure-row">
+              <span class="mono row-id">{{ g.id }}</span>
+              <span class="row-title" :title="g.name">{{ g.name }}</span>
+              <span class="row-stat">{{ $t('requirement.caseCount') }} {{ g.case_count }}</span>
               <span class="row-link">{{ $t('common.detail') }}</span>
             </div>
           </div>
-          <div v-else class="closure-empty">{{ $t('requirement.noTestCases') }}</div>
+          <div v-else class="closure-empty">{{ $t('requirement.noTestGroups') }}</div>
         </el-tab-pane>
 
         <el-tab-pane name="testRuns" :label="`${$t('requirement.testRuns')}（${runs.length}）`">
@@ -78,12 +77,12 @@ const tab = ref('plans');
 const loading = ref(false);
 
 const plans = computed(() => req.value?.plans || []);
-const cases = computed(() => req.value?.test_cases || []);
+const groups = computed(() => req.value?.test_groups || []);
 const runs = computed(() => req.value?.test_runs || []);
 
 const show = async (row, initialTab = 'plans') => {
   req.value = row || null;
-  tab.value = ['plans', 'testCases', 'testRuns'].includes(initialTab) ? initialTab : 'plans';
+  tab.value = ['plans', 'testGroups', 'testRuns'].includes(initialTab) ? initialTab : 'plans';
   visible.value = true;
   if (!row?.key) return;
   loading.value = true;
@@ -106,22 +105,6 @@ const runType = (s) => ({
   running: 'warning', queued: 'info', retrying: 'warning', passed: 'success',
   failed: 'danger', skipped: 'info', error: 'danger',
 }[s] || 'info');
-
-const caseKey = (c) => {
-  const tc = c?.case;
-  if (typeof tc === 'string') return tc;
-  return tc?.id || tc?.name || `#${(c?.index || 0) + 1}`;
-};
-const caseTitle = (c) => {
-  const tc = c?.case;
-  return tc && typeof tc === 'object' ? (tc.title || '') : '';
-};
-const casePayload = (c) => ({
-  planId: c.plan_id,
-  planTitle: c.plan_title,
-  tc: c.case,
-  index: c.index,
-});
 
 const formatDateTime = (iso) => {
   if (!iso) return '-';

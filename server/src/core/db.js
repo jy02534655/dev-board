@@ -332,6 +332,7 @@ function ensureSchema(db) {
   migrateBugArchiveVerify(db);
   migrateBugAiOpinion(db);
   migrateRequirementArchiveVerify(db);
+  migrateRequirementTestGroupIds(db);
   migrateRequirementAiOpinion(db);
   ensureRunIndexes(db);
   ensureScriptScheduleTable(db);
@@ -372,6 +373,13 @@ function migrateRequirementArchiveVerify(db) {
   const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
   if (!cols.includes('archived')) db.exec('ALTER TABLE requirement ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
   if (!cols.includes('verified_at')) db.exec('ALTER TABLE requirement ADD COLUMN verified_at TEXT');
+}
+// 迁移 requirement：老库补测试用例组关联（test_group_ids）列
+function migrateRequirementTestGroupIds(db) {
+  const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
+  if (!cols.includes('test_group_ids')) {
+    db.exec("ALTER TABLE requirement ADD COLUMN test_group_ids TEXT NOT NULL DEFAULT '[]'");
+  }
 }
 
 // 迁移 bug / requirement：老库补 AI 意见列（AI 生成的意见落库，详情页可回显）

@@ -42,6 +42,11 @@
         </span>
       </div>
 
+      <div v-if="filters.derived === 'pending_test'" class="pending-test-hint">
+        <el-icon><Warning /></el-icon>
+        <span>{{ $t('requirement.pendingTestHint') }}</span>
+      </div>
+
       <div class="filter-bar">
         <el-input
           v-model="filters.q"
@@ -59,6 +64,13 @@
         <el-select v-model="filters.gap" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('requirement.allGaps')" @change="search">
           <el-option v-for="g in gapKeys" :key="g" :label="$t('requirement.gap.' + g)" :value="g" />
         </el-select>
+        <ListSort
+          v-model:field="filters.sortBy"
+          v-model:order="filters.sortOrder"
+          :fields="sortFields"
+          :disabled="filters.sortClosure"
+          @change="search"
+        />
         <el-checkbox v-model="filters.sortClosure" @change="search">{{ $t('requirement.sortClosure') }}</el-checkbox>
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
@@ -112,8 +124,8 @@
               <span class="req-card__meta-link" @click.stop="openClosure(r, 'plans')">
                 <el-icon><Document /></el-icon>{{ $t('requirement.meta.plans') }} {{ r.plan_count }}
               </span>
-              <span class="req-card__meta-link" @click.stop="openClosure(r, 'testCases')">
-                <el-icon><Document /></el-icon>{{ $t('requirement.meta.testCases') }} {{ r.test_case_total }}
+              <span class="req-card__meta-link" @click.stop="openClosure(r, 'testGroups')">
+                <el-icon><Document /></el-icon>{{ $t('requirement.meta.testGroups') }} {{ r.test_group_total }}
               </span>
               <span class="req-card__meta-link" @click.stop="openClosure(r, 'testRuns')">
                 <el-icon><VideoPlay /></el-icon>{{ $t('requirement.meta.testRuns') }} {{ r.test_passed_total }}/{{ r.test_run_total }}
@@ -191,7 +203,7 @@ import { ref, reactive, computed, watch, onMounted, onDeactivated, nextTick } fr
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Plus, Search, Document, VideoPlay, CircleCheck } from '@element-plus/icons-vue';
+import { Plus, Search, Document, VideoPlay, CircleCheck, Warning } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
 import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -209,6 +221,7 @@ import LibraryEdit from '@/views/library/edit.vue';
 import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -222,9 +235,18 @@ const gapKeys = ['no_plan', 'no_test_case', 'no_test_record', 'no_pass', 'no_acc
 const gapChips = ['no_test_case', 'no_test_record', 'no_acceptance', 'done_without_pass'];
 
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
-const queryDefaults = { q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: 'true' };
+const queryDefaults = { q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: 'false', sortBy: 'updated_at', sortOrder: 'desc' };
 const qf = filtersFromQuery(route, queryDefaults);
-const filters = reactive({ q: qf.q, kind: qf.kind, derived: qf.derived, gap: qf.gap, sortClosure: qf.sortClosure !== 'false' });
+const filters = reactive({
+  q: qf.q,
+  kind: qf.kind,
+  derived: qf.derived,
+  gap: qf.gap,
+  sortClosure: qf.sortClosure === 'true',
+  sortBy: qf.sortBy || 'updated_at',
+  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+});
+const sortFields = ['updated_at', 'created_at', 'id', 'title', 'status', 'category', 'derived_status'];
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录）
 const syncQuery = () => {
@@ -234,6 +256,8 @@ const syncQuery = () => {
     derived: filters.derived,
     gap: filters.gap,
     sortClosure: filters.sortClosure,
+    sortBy: filters.sortBy,
+    sortOrder: filters.sortOrder,
   }, queryDefaults);
 };
 const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
@@ -252,6 +276,8 @@ const dataStore = compositionTableData({
     derived: filters.kind === 'requirement' && filters.derived !== 'all' ? filters.derived : undefined,
     gap: filters.gap || undefined,
     sort: filters.sortClosure ? 'closure' : undefined,
+    sort_by: filters.sortClosure ? undefined : filters.sortBy,
+    sort_order: filters.sortClosure ? undefined : filters.sortOrder,
   }),
   pageSize: 24,
   pageSizes: [12, 24, 36, 48, 60, 96],
@@ -351,7 +377,9 @@ const resetFilters = () => {
   filters.kind = 'requirement';
   filters.derived = 'all';
   filters.gap = '';
-  filters.sortClosure = true;
+  filters.sortClosure = false;
+  filters.sortBy = 'updated_at';
+  filters.sortOrder = 'desc';
   search();
 };
 
@@ -515,6 +543,15 @@ registerPageRefresher(search);
 .req-card__footer { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .req-card__time { font-size: 12px; color: var(--text-tertiary); }
 .req-card__actions { display: flex; gap: 4px; }
+.pending-test-hint {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px; margin-bottom: 12px;
+  background: color-mix(in srgb, var(--warning) 8%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--warning) 30%, var(--border));
+  border-radius: var(--radius);
+  font-size: 13px; color: var(--text-primary);
+}
+.pending-test-hint .el-icon { color: var(--warning); flex: none; }
 .filter-bar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 14px 16px; margin-bottom: 14px;

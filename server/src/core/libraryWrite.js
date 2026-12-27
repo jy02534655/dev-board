@@ -23,16 +23,16 @@ const EXCLUDE_DIRS = new Set(['.git', '.dev-board', '.godot', 'node_modules', '_
 
 // 与 tools/sync_legend_library.py 的 DOC_RULES / 兜底规则保持一致（正则均为通用语法）
 const DOC_RULES = [
-  [/^docs\/(PRD|总体需求文档概要|实现规格|界面交互需求|界面交互改版需求|界面交互改版-产品设计|数值表|验收清单|需求台账|17-高图块遮挡处理|18-P0可玩演示交互规格|Demo范围与地图开放状态表|ui_auto_hunt_preview)\./, '需求规格'],
-  [/^(P0-UI-UE-优化规格|P0-经验档与跨图主线-产品结论)\.md$/, '需求规格'],
-  [/^docs\/(自动测试规范|计划创建规范|DATA_SPEC|AI_ASSET_GUIDE|资源索引|原版数据自动提取说明|README)\.md$|^docs\/auto-test\/|^AGENTS\.md$/, '规范'],
-  [/^docs\/design\//, '设计'],
+  [/^docs\/(PRD|数值表|验收清单|实现规格)\.md$/, '需求规格'],
+  [/^docs\/规范\/|^docs\/指南\/|^docs\/auto-test\/|^AGENTS\.md$/, '规范'],
+  [/^docs\/设计专项\/|^docs\/design\//, '设计'],
+  [/^docs\/参考\//, '参考'],
   [/^docs\/decisions\//, '决策'],
-  [/^docs\/reviews\/|^research\/|^(架构缺口复核|需求完善度评审|wuxing-legend-未完成盘点|交接-半成品计划|UI-023-).*\.md$/, '评审报告'],
+  [/^docs\/reviews\/|^(架构缺口复核|需求完善度评审|wuxing-legend-未完成盘点|交接-半成品计划|UI-023-).*\.md$/, '评审报告'],
   [/^docs\/assets_catalog\//, '资产目录'],
   [/^docs\/plans\/(_archive\/)?README\.md$|^docs\/plans\/[^/]+\/README\.md$/, '计划索引'],
   [/^docs\/bugs\/README\.md$|^docs\/bugs\/00-|^docs\/bugs\/[^/]+\/待补全.*\.md$/, 'Bug 记录'],
-  [/^reports\/.*\.md$/, '测试报告'],
+  [/^docs\/reports\//, '测试报告'],
 ];
 
 function specificDocCategory(rel) {
@@ -196,12 +196,14 @@ function defaultDocRelPath(category, title) {
     .replace(/[. ]+$/g, '')
     .slice(0, 80) || '未命名文档';
   const dirByCat = {
+    需求规格: 'docs',
+    规范: 'docs/规范',
+    参考: 'docs/参考',
     决策: 'docs/decisions',
-    设计: 'docs/design',
+    设计: 'docs/设计专项',
     评审报告: 'docs/reviews',
     资产目录: 'docs/assets_catalog',
-    测试报告: 'reports',
-    规范: 'docs/auto-test',
+    测试报告: 'docs/reports',
   };
   const dir = dirByCat[category] || 'docs';
   return `${dir}/${base}.md`;

@@ -84,6 +84,9 @@ try {
   // 4.1 评审修复项回归（脱敏/通知/重试互斥/触发幂等）
   await runStep('修复项回归', process.execPath, ['tests/fix_regress.mjs']);
 
+  // 4.1.1 列表排序回归（默认更新时间倒序 + sort_by/sort_order + REST 透传）
+  await runStep('列表排序回归', process.execPath, ['tests/sort_regress.mjs'], { DEVBOARD_BASE: BASE });
+
   // 4.1.5 备份快照轮转单元（直连 core/backup.js）
   await runStep('备份单元', process.execPath, ['tests/backup_unit.mjs']);
 

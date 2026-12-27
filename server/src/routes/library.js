@@ -24,9 +24,12 @@ docsRouter.get('/', (req, res) => {
     projectId: req.query.project_id,
     q: req.query.q,
     category: req.query.category,
+    sortBy: req.query.sort_by,
+    sortOrder: req.query.sort_order,
     page: req.query.page,
     limit: req.query.limit,
   });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 docsRouter.get('/categories', (req, res) => {
@@ -48,9 +51,12 @@ acceptanceRouter.get('/', (req, res) => {
     q: req.query.q,
     series: req.query.series,
     coverage: req.query.coverage,
+    sortBy: req.query.sort_by,
+    sortOrder: req.query.sort_order,
     page: req.query.page,
     limit: req.query.limit,
   });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated, coverage_counts: r.coverage_counts || {} });
 });
 acceptanceRouter.get('/series', (req, res) => {
@@ -85,10 +91,13 @@ requirementsRouter.get('/', (req, res) => {
     gap: req.query.gap,
     derived: req.query.derived,
     sort: req.query.sort,
+    sortBy: req.query.sort_by,
+    sortOrder: req.query.sort_order,
     summary: req.query.summary === '1' || req.query.summary === 'true',
     page: req.query.page,
     limit: req.query.limit,
   });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 // 统计（派生状态 / 缺口 / 失效引用数）：必须在 /:key 之前

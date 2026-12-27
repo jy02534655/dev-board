@@ -7,7 +7,13 @@ import { validateCustomConstraints } from '../core/validation.js';
 const router = Router();
 
 router.get('/', (req, res) => {
-  const r = m.listProjects({ page: req.query.page, limit: req.query.limit });
+  const r = m.listProjects({
+    sortBy: req.query.sort_by,
+    sortOrder: req.query.sort_order,
+    page: req.query.page,
+    limit: req.query.limit,
+  });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 // 约束托管块状态盘点：权威版本 + 各项目 AGENTS.md 托管块版本对照（只读，不写盘；约束管理模块用）

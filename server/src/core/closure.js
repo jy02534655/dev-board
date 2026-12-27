@@ -125,6 +125,7 @@ export function requirementClosure(req, planMap, testStats) {
   const testTotal = plans.reduce((sum, p) => sum + (testStats[p.id]?.total || 0), 0);
   const testPassed = plans.reduce((sum, p) => sum + (testStats[p.id]?.passed || 0), 0);
   const lastFailed = plans.some((p) => (testStats[p.id]?.last_status || '') === 'failed');
+  const testGroupIds = Array.isArray(req.test_group_ids) ? req.test_group_ids : parseJson(req.test_group_ids || '[]', []);
   const testCaseTotal = plans.reduce((sum, p) => sum + planTestCaseTotal(p.config), 0);
   const acceptanceIds = Array.isArray(req.acceptance_ids) ? req.acceptance_ids : parseJson(req.acceptance_ids, []);
   // 缺口一律按「实际存在的计划」判断，避免残留编号把缺口吃掉
@@ -135,7 +136,7 @@ export function requirementClosure(req, planMap, testStats) {
 
   const gaps = [];
   if (!linkCount) gaps.push('no_plan');
-  if (linkCount && testCaseTotal === 0) gaps.push('no_test_case');
+  if (linkCount && testGroupIds.length === 0) gaps.push('no_test_case');
   if (linkCount && testTotal === 0) gaps.push('no_test_record');
   if (testTotal > 0 && testPassed === 0) gaps.push('no_pass');
   if (!acceptanceIds.length) gaps.push('no_acceptance');
@@ -157,6 +158,8 @@ export function requirementClosure(req, planMap, testStats) {
     plan_done_count: plans.filter((p) => p.status === 'done').length,
     plan_status_counts: planStatuses.reduce((acc, s) => { acc[s] = (acc[s] || 0) + 1; return acc; }, {}),
     test_case_total: testCaseTotal,
+    test_group_total: testGroupIds.length,
+    test_group_ids: testGroupIds,
     test_run_total: testTotal,
     test_passed_total: testPassed,
     acceptance_total: acceptanceIds.length,

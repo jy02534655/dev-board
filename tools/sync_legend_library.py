@@ -2,8 +2,9 @@
 # -*- coding: utf-8 -*-
 """同步项目资料库到 dev-board 项目库（本地 SQLite）：
 
-1. doc 表：扫描项目级文档（docs 根目录、根目录 md、decisions/auto-test/design/reviews/
-   assets_catalog、research、plans README、bugs 非条目文档、reports/**/*.md）共约 159 篇。
+1. doc 表：扫描项目级文档（docs 根目录、根目录 md、规范/指南/auto-test/design/设计专项/参考/
+   评审报告 reviews/、测试报告 reports/、plans README、bugs 非条目文档）共约 159 篇。
+   research/ 与 reports/ 下的运行产物不再作为文档源收录。
 2. acceptance 表：docs/验收清单.md 的编号表逐条结构化，并合并 §12 测试文件映射；
    提取关联计划 / Bug 编号（只保留库内已存在的）。
 3. requirement 表：docs/需求台账.md 主表（需求）+ 待拍板清单 + 产品裁决 + 异常条目，
@@ -33,19 +34,29 @@ DEFAULT_PROJECT_ROOT = Path(r"E:\游戏\我的传奇")
 
 # (正则, 分类)，按顺序匹配，命中的第一个规则生效
 DOC_RULES = [
-    (r"^docs/(PRD|总体需求文档概要|实现规格|界面交互需求|界面交互改版需求|界面交互改版-产品设计|数值表|验收清单|需求台账|"
-     r"17-高图块遮挡处理|18-P0可玩演示交互规格|Demo范围与地图开放状态表|ui_auto_hunt_preview)\.", "需求规格"),
-    (r"^(P0-UI-UE-优化规格|P0-经验档与跨图主线-产品结论)\.md$", "需求规格"),
-    (r"^docs/(自动测试规范|计划创建规范|DATA_SPEC|AI_ASSET_GUIDE|资源索引|原版数据自动提取说明|README)\.md$|^docs/auto-test/|^AGENTS\.md$", "规范"),
+    # 权威核心（根目录）
+    (r"^docs/(PRD|数值表|验收清单|实现规格)\.md$", "需求规格"),
+    # 规范/指南 子目录
+    (r"^docs/规范/", "规范"),
+    (r"^docs/指南/", "规范"),
+    (r"^docs/auto-test/", "规范"),
+    (r"^AGENTS\.md$", "规范"),
+    # 设计专项 子目录
+    (r"^docs/设计专项/", "设计"),
     (r"^docs/design/", "设计"),
+    # 参考 子目录
+    (r"^docs/参考/", "参考"),
+    # 其他子目录
     (r"^docs/decisions/", "决策"),
-    (r"^docs/reviews/|^research/|^(架构缺口复核|需求完善度评审|wuxing-legend-未完成盘点|交接-半成品计划|UI-023-).*\.md$", "评审报告"),
+    (r"^docs/reviews/|^(架构缺口复核|需求完善度评审|wuxing-legend-未完成盘点|交接-半成品计划|UI-023-).*\.md$", "评审报告"),
     (r"^docs/assets_catalog/", "资产目录"),
     (r"^docs/plans/(_archive/)?README\.md$|^docs/plans/[^/]+/README\.md$", "计划索引"),
     (r"^docs/bugs/README\.md$|^docs/bugs/00-|^docs/bugs/[^/]+/待补全.*\.md$", "Bug 记录"),
-    (r"^reports/.*\.md$", "测试报告"),
+    (r"^docs/reports/", "测试报告"),
+    # 根目录其他 md（兜底归入需求规格）
+    (r"^docs/[^/]+\.md$", "需求规格"),
 ]
-DOC_CATEGORY_ORDER = ["需求规格", "规范", "决策", "设计", "资产目录", "计划索引", "评审报告", "测试报告", "Bug 记录"]
+DOC_CATEGORY_ORDER = ["需求规格", "规范", "决策", "设计", "资产目录", "计划索引", "评审报告", "测试报告", "Bug 记录", "参考"]
 
 EXCLUDE_DIRS = {".git", ".dev-board", ".godot", "node_modules", "__pycache__"}
 
@@ -87,15 +98,17 @@ def collect_doc_files(root: Path, extra_rels: list[str] | None = None) -> list[t
     candidates: list[Path] = []
     candidates += list((root / "docs").glob("*.md")) + list((root / "docs").glob("*.html"))
     candidates += [p for p in root.glob("*.md") if p.name != "README.md" or True]
-    for sub in ["docs/auto-test", "docs/decisions", "docs/design", "docs/reviews",
-                "docs/assets_catalog", "docs/AI成本治理", "docs/plans", "docs/bugs", "research", "reports"]:
+    for sub in ["docs/auto-test", "docs/规范", "docs/指南", "docs/设计专项", "docs/参考",
+                "docs/decisions", "docs/design", "docs/reviews", "docs/reports",
+                "docs/assets_catalog", "docs/AI成本治理", "docs/plans", "docs/bugs"]:
         d = root / sub
         if d.exists():
             candidates += list(d.rglob("*.md"))
     candidates += [root / "AGENTS.md", root / "docs" / "plans" / "_archive" / "README.md"]
     # 已入库（含 API 录入时指定了自定义子路径）的文档，只要源文件还在磁盘上就继续收录，防止同步时丢失
+    # 只保留 docs/ 下的源文件；reports/latest 等运行产物即使曾入库也不继续保留
     for rel in (extra_rels or []):
-        if rel and not rel.endswith(".html"):
+        if rel and rel.startswith("docs/") and not rel.endswith(".html"):
             candidates.append(root / rel)
 
     seen = set()
@@ -371,6 +384,45 @@ def build_requirements(text: str, known_plans: list[str], known_bugs: list[str],
 
 SCHEMA_STATEMENTS = [s.strip() for s in PROJECT_SCHEMA.split(";") if s.strip()]
 
+# 行内容指纹（排除时间列/幂等键）：内容未变则沿用上次的 updated_at，只有新增或内容变更的行才刷新为源文件 mtime
+_FP_IGNORED_COLS = {"created_at", "updated_at", "client_request_id"}
+
+
+def _load_rows(conn, tbl: str, pk: str) -> dict:
+    cur = conn.execute(f"SELECT * FROM {tbl}")
+    cols = [d[0] for d in cur.description]
+    out = {}
+    for row in cur.fetchall():
+        d = dict(zip(cols, row))
+        out[d.get(pk)] = d
+    return out
+
+
+def _kept_updated_at(prev: dict, new_row: dict, mtime: str) -> str:
+    if not prev:
+        return mtime
+    for col, val in new_row.items():
+        if col in _FP_IGNORED_COLS:
+            continue
+        if str(prev.get(col)) != str(val):
+            return mtime
+    return prev.get("updated_at") or mtime
+
+
+def _latest_iso(*values: str | None) -> str:
+    """取多个 ISO 时间中最新者，并统一成同一种格式（+00:00 微秒），避免混格式字符串排序错乱。"""
+    best_dt = None
+    for v in values:
+        if not v:
+            continue
+        try:
+            dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if best_dt is None or dt > best_dt:
+            best_dt = dt
+    return best_dt.isoformat() if best_dt else ""
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -392,6 +444,18 @@ def main():
     prev_doc_ids: dict[str, str] = {}
     prev_crids: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
     prev_created: dict[str, dict] = {"doc": {}, "acceptance": {}, "requirement": {}}
+    prev_rows: dict[str, dict] = {"acceptance": {}, "requirement": {}}
+    # 变更留痕里记录过的最新变更时间：老库同步时用它作为行级 updated_at 的兜底/回填，
+    # 让「按更新时间倒序」对历史数据也有意义（不依赖被整文件 mtime 覆盖）
+    prev_change_at: dict[str, dict] = {"acceptance": {}, "requirement": {}}
+    try:
+        for ent, ek, ts in conn.execute(
+            "SELECT entity, entity_key, MAX(created_at) FROM change_log "
+            "WHERE entity IN ('requirement', 'acceptance') GROUP BY entity, entity_key"
+        ).fetchall():
+            prev_change_at.setdefault(ent, {})[ek] = ts
+    except sqlite3.OperationalError:
+        pass
     # 这三列只存在库里、不来自 Markdown（人工归档 / 核验 / AI 意见），重建表时要原样带回来
     prev_req_state: dict[str, dict] = {}
     for tbl, pk in (("doc", "id"), ("acceptance", "key"), ("requirement", "key")):
@@ -399,6 +463,8 @@ def main():
         if tcols:
             prev_crids[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, client_request_id FROM {tbl}").fetchall()} if "client_request_id" in tcols else {}
             prev_created[tbl] = {r[0]: r[1] for r in conn.execute(f"SELECT {pk}, created_at FROM {tbl}").fetchall()}
+            if tbl in prev_rows:
+                prev_rows[tbl] = _load_rows(conn, tbl, pk)
             if tbl == "doc":
                 prev_docs = {r[0]: (r[1] or "") for r in conn.execute("SELECT path, category FROM doc").fetchall()}
                 # 重建 doc 表时按 path 沿用旧行 id，保证自定义 id 及改 path 后 id 稳定
@@ -417,7 +483,7 @@ def main():
             conn.execute(f"DROP TABLE IF EXISTS {tbl}")
         for stmt in SCHEMA_STATEMENTS:
             conn.execute(stmt)
-        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created, prev_req_state, prev_doc_ids)
+        project_id = _populate(conn, root, args.project_id, now_iso(), prev_docs, prev_crids, prev_created, prev_req_state, prev_doc_ids, prev_rows, prev_change_at)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -428,9 +494,11 @@ def main():
     conn.close()
 
 
-def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict, prev_req_state=None, prev_doc_ids: dict[str, str] | None = None):
+def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[str, str], prev_crids: dict, prev_created: dict, prev_req_state=None, prev_doc_ids: dict[str, str] | None = None, prev_rows: dict | None = None, prev_change_at: dict | None = None):
     prev_req_state = prev_req_state or {}
     prev_doc_ids = prev_doc_ids or {}
+    prev_rows = prev_rows or {"acceptance": {}, "requirement": {}}
+    prev_change_at = prev_change_at or {"acceptance": {}, "requirement": {}}
     project_id = arg_project_id
     if not project_id:
         row = conn.execute("SELECT project_id FROM plan LIMIT 1").fetchone()
@@ -476,12 +544,24 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
     if acc_file.exists():
         acc_mtime = datetime.fromtimestamp(acc_file.stat().st_mtime, tz=timezone.utc).isoformat()
     for it in acc_items:
+        acc_new = {
+            "key": it["key"], "id": it["id"], "project_id": project_id, "series": it["series"],
+            "section": it["section"], "must": it["must"], "forbid": it["forbid"], "method": it["method"],
+            "status": it["status"], "test_file": it["test_file"], "test_type": it["test_type"],
+            "test_status": it["test_status"],
+            "plan_ids": json.dumps(it["plan_ids"], ensure_ascii=False),
+            "bug_ids": json.dumps(it["bug_ids"], ensure_ascii=False),
+        }
+        acc_updated = _latest_iso(
+            _kept_updated_at(prev_rows["acceptance"].get(it["key"]) or {}, acc_new, acc_mtime),
+            prev_change_at.get("acceptance", {}).get(it["key"]),
+        )
         conn.execute(
             "INSERT OR REPLACE INTO acceptance (key, id, project_id, series, section, must, forbid, method, status, test_file, test_type, test_status, plan_ids, bug_ids, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (it["key"], it["id"], project_id, it["series"], it["section"], it["must"], it["forbid"], it["method"], it["status"],
              it["test_file"], it["test_type"], it["test_status"],
-             json.dumps(it["plan_ids"], ensure_ascii=False), json.dumps(it["bug_ids"], ensure_ascii=False),
-             prev_created["acceptance"].get(it["key"]) or now, acc_mtime,
+             acc_new["plan_ids"], acc_new["bug_ids"],
+             prev_created["acceptance"].get(it["key"]) or now, acc_updated,
              prev_crids["acceptance"].get(it["key"])))
     acc_key_by_id = {}
     for it in acc_items:
@@ -501,14 +581,29 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
         req_created = prev_created["requirement"].get(r["key"]) or now
         if req_created > req_mtime:
             req_created = req_mtime
+        req_new = {
+            "key": r["key"], "id": r["id"], "project_id": project_id, "kind": r["kind"],
+            "category": r["category"], "title": r["title"], "status": r["status"], "basis": r["basis"],
+            "impl_status": r["impl_status"], "acceptance_raw": r["acceptance_raw"],
+            "acceptance_ids": json.dumps(r["acceptance_ids"], ensure_ascii=False), "related": r["related"],
+            "plan_ids": json.dumps(r["plan_ids"], ensure_ascii=False),
+            "bug_ids": json.dumps(r["bug_ids"], ensure_ascii=False),
+            "extra": json.dumps(r["extra"], ensure_ascii=False),
+            "archived": kept.get("archived", 0), "verified_at": kept.get("verified_at"),
+            "ai_opinion": kept.get("ai_opinion", ""),
+        }
+        req_updated = _latest_iso(
+            _kept_updated_at(prev_rows["requirement"].get(r["key"]) or {}, req_new, req_mtime),
+            prev_change_at.get("requirement", {}).get(r["key"]),
+        )
         conn.execute(
             "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, archived, verified_at, ai_opinion, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
-             r["acceptance_raw"], json.dumps(r["acceptance_ids"], ensure_ascii=False), r["related"],
-             json.dumps(r["plan_ids"], ensure_ascii=False), json.dumps(r["bug_ids"], ensure_ascii=False),
-             json.dumps(r["extra"], ensure_ascii=False),
+             r["acceptance_raw"], req_new["acceptance_ids"], r["related"],
+             req_new["plan_ids"], req_new["bug_ids"],
+             req_new["extra"],
              kept.get("archived", 0), kept.get("verified_at"), kept.get("ai_opinion", ""),
-             req_created, req_mtime,
+             req_created, req_updated,
              prev_crids["requirement"].get(r["key"])))
 
     by_cat = {}

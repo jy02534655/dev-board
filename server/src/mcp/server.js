@@ -31,7 +31,7 @@ const getFail = (fallback, r) => fail(r.ambiguous ? '记录在多个项目中存
 
 const idSchema = z.string().min(1);
 const projectIdSchema = z.string().min(1).describe('项目 id（先调 list_projects 获取）');
-const listResult = (r) => ok({
+const listResult = (r) => (r.errors ? fail('列表查询失败', r.errors) : ok({
   list: r.list,
   total: r.total,
   page: r.page,
@@ -39,13 +39,17 @@ const listResult = (r) => ok({
   total_pages: r.total_pages,
   has_more: r.has_more,
   paginated: r.paginated,
-});
+}));
 
 // 列表通用可选参数
 const projectFilter = { project_id: z.string().optional().describe('按项目过滤（省略则返回全部项目）') };
 const pageParams = {
   page: z.number().int().min(1).optional().describe('页码（省略则返回全部）'),
   limit: z.number().int().min(1).max(500).optional().describe('每页条数（省略则返回全部）'),
+};
+const sortParams = {
+  sort_by: z.string().optional().describe('排序字段（见工具说明，非法字段报错）'),
+  sort_order: z.enum(['asc', 'desc']).optional().describe('排序方向：asc 升序 / desc 降序（默认 desc）'),
 };
 
 // ─── 模板 ───
@@ -61,7 +65,7 @@ server.tool(
 );
 
 // ─── 项目 ───
-server.tool('list_projects', '列出项目（含计划/Bug/脚本数量及按状态细分统计；可选 page/limit 分页，省略则返回全部）', { ...pageParams }, async (args) => listResult(m.listProjects({ page: args.page, limit: args.limit })));
+server.tool('list_projects', '列出项目（含计划/Bug/脚本数量及按状态细分统计；可选 page/limit 分页，省略则返回全部；排序字段 created_at/name/id）', { ...sortParams, ...pageParams }, async (args) => listResult(m.listProjects({ sortBy: args.sort_by, sortOrder: args.sort_order, page: args.page, limit: args.limit })));
 server.tool(
   'create_project',
   '登记项目。数据会存到 <path>/.dev-board/ 本地目录（不进 git）。client_request_id 为幂等键，重试时保持不变。注册后自动写入通用硬约束到项目 AGENTS.md + 创建需求台账/验收清单骨架。',
@@ -107,7 +111,7 @@ server.tool(
 // ─── Bug ───
 server.tool(
   'list_bugs',
-  '查询 Bug 列表，按 project_id / plan_id / category / status / severity / focus / archived 过滤，q 模糊搜索；默认不含归档。',
+  '查询 Bug 列表，按 project_id / plan_id / category / status / severity / focus / archived 过滤，q 模糊搜索；默认不含归档。排序字段 created_at/updated_at/title/type/status/severity/focus/id。',
   {
     ...projectFilter,
     plan_id: z.string().optional(),
@@ -117,6 +121,7 @@ server.tool(
     severity: z.string().optional(),
     focus: z.boolean().optional().describe('true 只看重点关注（反复出现）'),
     archived: z.union([z.boolean(), z.literal('all')]).optional().describe('默认只返回未归档；false 未归档 / true 仅归档 / all 全部'),
+    ...sortParams,
     ...pageParams,
   },
   async (args) => listResult(m.listBugs({
@@ -128,6 +133,8 @@ server.tool(
     severity: args.severity,
     focus: args.focus,
     archived: args.archived,
+    sortBy: args.sort_by,
+    sortOrder: args.sort_order,
     page: args.page,
     limit: args.limit,
   })),
@@ -202,7 +209,7 @@ server.tool(
 // ─── 计划 ───
 server.tool(
   'list_plans',
-  '查询计划列表，按 project_id / category / status / priority 过滤，q 模糊搜索；gap 可筛闭环缺口。',
+  '查询计划列表，按 project_id / category / status / priority 过滤，q 模糊搜索；gap 可筛闭环缺口。排序字段 created_at/updated_at/title/category/priority/status/id。',
   {
     ...projectFilter,
     q: z.string().optional(),
@@ -210,6 +217,7 @@ server.tool(
     status: z.string().optional().describe('planning / in_progress / done / archived'),
     priority: z.string().optional().describe('P0 / P1 / P2 / P3'),
     gap: z.string().optional().describe('闭环缺口：no_requirement / no_test_case / no_test_record / no_pass'),
+    ...sortParams,
     ...pageParams,
   },
   async (args) => listResult(m.listPlans({
@@ -219,6 +227,8 @@ server.tool(
     status: args.status,
     priority: args.priority,
     gap: args.gap,
+    sortBy: args.sort_by,
+    sortOrder: args.sort_order,
     page: args.page,
     limit: args.limit,
   })),
@@ -325,11 +335,13 @@ server.tool(
 // ─── 脚本 ───
 server.tool(
   'list_scripts',
-  '查询测试脚本列表。可按 project_id 过滤，q 模糊搜索名称/命令。',
-  { ...projectFilter, q: z.string().optional(), ...pageParams },
+  '查询测试脚本列表。可按 project_id 过滤，q 模糊搜索名称/命令。排序字段 created_at/updated_at/name/type/id。',
+  { ...projectFilter, q: z.string().optional(), ...sortParams, ...pageParams },
   async (args) => listResult(m.listScripts({
     projectId: args.project_id,
     q: args.q,
+    sortBy: args.sort_by,
+    sortOrder: args.sort_order,
     page: args.page,
     limit: args.limit,
   })),
@@ -510,7 +522,7 @@ server.tool(
 // ─── 测试记录 / 人工验证 ───
 server.tool(
   'list_test_runs',
-  '查询测试记录（脚本执行 + 人工验证，按时间倒序）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤；默认不返回 output，正文用 get_execution_logs。',
+  '查询测试记录（脚本执行 + 人工验证，按时间倒序）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤；默认不返回 output，正文用 get_execution_logs。排序字段 started_at/finished_at/duration_ms/status/kind/id。',
   {
     ...projectFilter,
     script_id: z.string().optional(),
@@ -519,6 +531,7 @@ server.tool(
     kind: z.enum(['script', 'manual']).optional(),
     status: z.string().optional(),
     session_id: z.string().optional().describe('只返回该 session_id 的执行记录'),
+    ...sortParams,
     ...pageParams,
   },
   async (args) => listResult(m.listTestRuns({
@@ -529,6 +542,8 @@ server.tool(
     kind: args.kind,
     status: args.status,
     sessionId: args.session_id,
+    sortBy: args.sort_by,
+    sortOrder: args.sort_order,
     page: args.page,
     limit: args.limit,
   })),
@@ -596,10 +611,11 @@ const libWriteResult = (r) => (r.errors ? fail('资料写入被拒绝', r.errors
 
 server.tool(
   'list_docs',
-  '查询资料库文档列表（项目级 PRD/规范/决策/设计/评审等）。可按 project_id / q（模糊搜索标题/路径/分类/正文）/ category 过滤，category 清单见 get_doc_categories。',
-  { ...projectFilter, q: z.string().optional(), category: z.string().optional(), ...pageParams },
+  '查询资料库文档列表（项目级 PRD/规范/决策/设计/评审等，默认按更新时间倒序）。可按 project_id / q（模糊搜索标题/路径/分类/正文）/ category 过滤，category 清单见 get_doc_categories。排序字段 updated_at/created_at/title/category/path/size/id。',
+  { ...projectFilter, q: z.string().optional(), category: z.string().optional(), ...sortParams, ...pageParams },
   async (args) => listResult(m.listDocs({
-    projectId: args.project_id, q: args.q, category: args.category, page: args.page, limit: args.limit,
+    projectId: args.project_id, q: args.q, category: args.category,
+    sortBy: args.sort_by, sortOrder: args.sort_order, page: args.page, limit: args.limit,
   })),
 );
 server.tool('get_doc_categories', '查询资料库文档分类清单及数量', { ...projectFilter }, async (args) => ok(m.getDocCategories(args.project_id).data));
@@ -637,19 +653,22 @@ server.tool(
 
 server.tool(
   'list_acceptance',
-  '查询验收清单条目，按 project_id / q / series（编号系列）/ coverage（派生覆盖状态）过滤；返回 coverage_counts。',
+  '查询验收清单条目，按 project_id / q / series（编号系列）/ coverage（派生覆盖状态）过滤；默认按更新时间倒序，返回 coverage_counts。排序字段 updated_at/created_at/id/series/section/status/test_status/coverage。',
   {
     ...projectFilter,
     q: z.string().optional(),
     series: z.string().optional(),
     coverage: z.enum(['covered', 'in_progress', 'failed', 'unlinked']).optional(),
+    ...sortParams,
     ...pageParams,
   },
   async (args) => {
     const r = m.listAcceptance({
       projectId: args.project_id, q: args.q, series: args.series, coverage: args.coverage,
+      sortBy: args.sort_by, sortOrder: args.sort_order,
       page: args.page, limit: args.limit,
     });
+    if (r.errors) return fail('排序参数非法', r.errors);
     return ok({
       list: r.list,
       total: r.total,
@@ -708,7 +727,7 @@ server.tool(
 
 server.tool(
   'list_requirements',
-  '查询需求台账条目（需求主表/待拍板/产品裁决/异常条目）。可按 project_id / q / kind / status 过滤；gap 筛闭环缺口，derived 筛派生实现状态，sort=closure 按缺口优先排序。',
+  '查询需求台账条目（需求主表/待拍板/产品裁决/异常条目），默认按更新时间倒序。可按 project_id / q / kind / status 过滤；gap 筛闭环缺口，derived 筛派生实现状态，sort=closure 按缺口优先排序。排序字段 updated_at/created_at/id/title/kind/status/category/derived_status。',
   {
     ...projectFilter,
     q: z.string().optional(),
@@ -717,11 +736,14 @@ server.tool(
     gap: z.string().optional().describe('no_plan / no_test_case / no_test_record / no_pass / no_acceptance / done_without_pass'),
     derived: z.enum(['unplanned', 'planned', 'in_progress', 'partial', 'pending_test', 'test_failed', 'implemented', 'archived']).optional(),
     sort: z.enum(['closure']).optional().describe('closure=按闭环缺口优先排序'),
+    ...sortParams,
     ...pageParams,
   },
   async (args) => listResult(m.listRequirements({
     projectId: args.project_id, q: args.q, kind: args.kind, status: args.status,
-    gap: args.gap, derived: args.derived, sort: args.sort, page: args.page, limit: args.limit,
+    gap: args.gap, derived: args.derived, sort: args.sort,
+    sortBy: args.sort_by, sortOrder: args.sort_order,
+    page: args.page, limit: args.limit,
   })),
 );
 server.tool('get_requirement', '按内部 key 读取单条需求台账条目（含 acceptance_ids/plan_ids/bug_ids 互链）', { key: idSchema, ...projectFilter }, async (args) => {

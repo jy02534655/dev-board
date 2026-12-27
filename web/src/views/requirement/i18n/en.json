@@ -1,7 +1,7 @@
 {
   "requirement": {
     "title": "Requirements",
-    "subtitle": "Requirement ledger: register the requirement first, then create plans from it; a plan can only be completed with test cases and a passing test record",
+    "subtitle": "Requirement ledger: register the requirement first, then create plans from it; a plan can only be completed with test case groups and a passing test record",
     "all": "All",
     "addTitle": "New Requirement",
     "empty": "No requirement in this project yet",
@@ -12,7 +12,7 @@
     "sortClosure": "Gaps first",
     "gap": {
       "no_plan": "No plan",
-      "no_test_case": "No test case",
+      "no_test_case": "No test group",
       "no_test_record": "No test record",
       "no_pass": "No pass",
       "no_acceptance": "No acceptance",
@@ -37,18 +37,20 @@
     },
     "meta": {
       "plans": "Plans",
-      "testCases": "Test cases",
+      "testGroups": "Test groups",
       "testRuns": "Test records",
       "acceptance": "Acceptance",
       "bugs": "Bugs"
     },
+    "pendingTestHint": "Pending test: run tests and update linked plans to close the loop",
     "nextAction": "Next",
     "createPlan": "Create plan",
     "detail": "Detail",
     "closureTitle": "Closure details",
-    "testCases": "Test cases",
+    "testGroups": "Test groups",
     "testRuns": "Test records",
-    "noTestCases": "Linked plans have no test case yet",
+    "noTestGroups": "No linked test group yet",
+    "caseCount": "Cases",
     "noTestRuns": "Linked plans have no test record yet",
     "caseNoTitle": "ID only (no title)",
     "deleteBlocked": "Linked to plans/bugs; deleting breaks the links. Archive it instead",

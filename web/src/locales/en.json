@@ -14,6 +14,35 @@
     "constraints": "Constraints",
     "menuManage": "Menu Management"
   },
+  "sort": {
+    "label": "Sort",
+    "asc": "Ascending",
+    "desc": "Descending",
+    "fields": {
+      "updated_at": "Updated",
+      "created_at": "Created",
+      "started_at": "Started",
+      "finished_at": "Finished",
+      "duration_ms": "Duration",
+      "title": "Title",
+      "name": "Name",
+      "id": "ID",
+      "category": "Category",
+      "type": "Type",
+      "status": "Status",
+      "priority": "Priority",
+      "severity": "Severity",
+      "focus": "Focus",
+      "kind": "Kind",
+      "path": "Path",
+      "size": "Size",
+      "series": "Series",
+      "section": "Section",
+      "test_status": "Test status",
+      "coverage": "Coverage",
+      "derived_status": "Closure status"
+    }
+  },
   "common": {
     "add": "Add",
     "edit": "Edit",

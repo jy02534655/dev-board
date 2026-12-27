@@ -14,9 +14,12 @@ router.get('/', (req, res) => {
     priority: req.query.priority,
     gap: req.query.gap,
     summary: req.query.summary === '1' || req.query.summary === 'true',
+    sortBy: req.query.sort_by,
+    sortOrder: req.query.sort_order,
     page: req.query.page,
     limit: req.query.limit,
   });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.list, total: r.total, page: r.page, page_size: r.page_size, total_pages: r.total_pages, has_more: r.has_more, paginated: r.paginated });
 });
 // 分类清单（供筛选下拉；必须放在 /:id 之前）

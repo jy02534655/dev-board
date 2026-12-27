@@ -14,6 +14,35 @@
     "constraints": "约束管理",
     "menuManage": "菜单管理"
   },
+  "sort": {
+    "label": "排序",
+    "asc": "正序",
+    "desc": "倒序",
+    "fields": {
+      "updated_at": "更新时间",
+      "created_at": "创建时间",
+      "started_at": "开始时间",
+      "finished_at": "结束时间",
+      "duration_ms": "耗时",
+      "title": "标题",
+      "name": "名称",
+      "id": "编号",
+      "category": "分类",
+      "type": "类型",
+      "status": "状态",
+      "priority": "优先级",
+      "severity": "严重度",
+      "focus": "重点关注",
+      "kind": "类型",
+      "path": "路径",
+      "size": "大小",
+      "series": "系列",
+      "section": "章节",
+      "test_status": "测试状态",
+      "coverage": "覆盖状态",
+      "derived_status": "闭环状态"
+    }
+  },
   "common": {
     "add": "新增",
     "edit": "编辑",

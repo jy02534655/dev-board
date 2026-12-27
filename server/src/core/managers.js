@@ -75,6 +75,57 @@ const compareStartedDescIdAsc = (a, b) => (
   String(b.started_at || '').localeCompare(String(a.started_at || ''))
   || String(a.id || '').localeCompare(String(b.id || ''))
 );
+const compareIdAsc = (a, b) => {
+  const ia = String(a.id || a.key || '');
+  const ib = String(b.id || b.key || '');
+  return ia === ib ? 0 : (ia < ib ? -1 : 1);
+};
+// 跨库合并时 rowid 各自从 1 开始，同 rowid 再按项目 id / 主键兜底，保证顺序稳定
+const compareRowIdAsc = (a, b) => (
+  (Number(a._rowid || 0) - Number(b._rowid || 0))
+  || (String(a.project_id || '') < String(b.project_id || '') ? -1 : String(a.project_id || '') > String(b.project_id || '') ? 1 : 0)
+  || compareIdAsc(a, b)
+);
+
+// ─── 列表排序（sort_by / sort_order）───
+// 每个列表声明可用字段：expr(SQL 表达式，NULL 用 COALESCE 兜底) / get(行取值) / type(string|number)。
+// 同一份 spec 同时产出 SQL ORDER BY 与跨库合并 compare，保证单库/多库顺序一致。
+function compareSortValues(a, b, type) {
+  if (type === 'number') {
+    const na = Number(a ?? 0);
+    const nb = Number(b ?? 0);
+    return na === nb ? 0 : (na < nb ? -1 : 1);
+  }
+  const sa = String(a ?? '');
+  const sb = String(b ?? '');
+  return sa === sb ? 0 : (sa < sb ? -1 : 1);
+}
+function resolveSort({ sortBy, sortOrder } = {}, spec, defaultField, defaultOrder = 'desc', tie = { sql: 'id ASC', cmp: compareIdAsc }) {
+  const key = hasPagingValue(sortBy) ? String(sortBy).trim() : defaultField;
+  const def = Object.prototype.hasOwnProperty.call(spec, key) ? spec[key] : null;
+  if (!def) {
+    return { errors: [{ field: 'sort_by', message: `不支持的排序字段「${key}」，可选：${Object.keys(spec).join(' / ')}` }] };
+  }
+  const rawOrder = hasPagingValue(sortOrder) ? String(sortOrder).trim().toLowerCase() : '';
+  if (rawOrder && rawOrder !== 'asc' && rawOrder !== 'desc') {
+    return { errors: [{ field: 'sort_order', message: 'sort_order 只能是 asc 或 desc' }] };
+  }
+  const order = rawOrder || (hasPagingValue(sortBy) ? 'desc' : defaultOrder);
+  const dir = order === 'asc' ? 'ASC' : 'DESC';
+  const tieSql = def.tie || tie.sql;
+  const tieCmp = def.tieCmp || tie.cmp;
+  const type = def.type || 'string';
+  return {
+    key,
+    order,
+    orderBy: `${def.expr} ${dir}, ${tieSql}`,
+    compare: (a, b) => {
+      const c = compareSortValues(def.get(a), def.get(b), type);
+      if (c !== 0) return order === 'asc' ? c : -c;
+      return tieCmp(a, b);
+    },
+  };
+}
 
 // JSON 文本列的安全表达式：坏 JSON / 非数组按 [] 处理，避免 json_each/json_type 抛错
 const jsonArrayExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END ELSE '[]' END`;
@@ -112,28 +163,31 @@ function pagedQueryAcross(entries, paging, { whereFor, countSql, selectSql, orde
   return { list: all, total, paging };
 }
 
-// 多库按项目库顺序拼接排序（默认 rowid）时的分页：按各库计数定位窗口，只查涉及的项目页
-function pagedConcatAcross(entries, paging, counts, selectFor) {
-  const total = counts.reduce((a, b) => a + b, 0);
-  const out = [];
-  if (!paging.paginated) {
-    for (const entry of entries) out.push(...selectFor(entry, null, null));
-    return { list: out, total, paging };
-  }
-  const needStart = paging.offset;
-  const needEnd = paging.offset + paging.limit;
-  let cum = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const segStart = cum;
-    const segEnd = cum + counts[i];
-    cum = segEnd;
-    const from = Math.max(needStart, segStart);
-    const to = Math.min(needEnd, segEnd);
-    if (from < to) {
-      out.push(...selectFor(entries[i], to - from, from - segStart));
+// 多项目库 CTE 查询的分页排序：单库下推 LIMIT/OFFSET；多库各取前 offset+limit 行按同一 compare 合并后切片
+// parts: [{ entry, baseSql, baseParams, whereSql?, whereParams?, count }]，selectSql 形如 'SELECT * FROM acc_rows'
+function pagedPartsAcross(parts, paging, { orderBy, compare, selectSql }) {
+  const all = [];
+  let total = 0;
+  const single = parts.length === 1;
+  const need = paging.offset + paging.limit;
+  for (const part of parts) {
+    total += part.count;
+    const wherePart = part.whereSql ? ` WHERE ${part.whereSql}` : '';
+    const params = [...part.baseParams, ...(part.whereParams || [])];
+    const sqlBase = `${part.baseSql} ${selectSql}${wherePart} ORDER BY ${orderBy}`;
+    if (paging.paginated && single) {
+      all.push(...pAll(part.entry, `${sqlBase} LIMIT ? OFFSET ?`, [...params, paging.limit, paging.offset]));
+    } else if (paging.paginated) {
+      all.push(...pAll(part.entry, `${sqlBase} LIMIT ?`, [...params, need]));
+    } else {
+      all.push(...pAll(part.entry, sqlBase, params));
     }
   }
-  return { list: out, total, paging };
+  if (!single) {
+    all.sort(compare);
+    if (paging.paginated) return { list: all.slice(paging.offset, paging.offset + paging.limit), total };
+  }
+  return { list: all, total };
 }
 
 function escapeLike(term) {
@@ -286,10 +340,17 @@ function withCounts(project) {
   return { ...project, planCount, bugCount, scriptCount, planStatusCounts, bugStatusCounts };
 }
 
-export function listProjects({ page, limit } = {}) {
+const PROJECT_SORT = {
+  created_at: { expr: "COALESCE(created_at, '')", get: (r) => r.created_at || '' },
+  name: { expr: "COALESCE(name, '')", get: (r) => r.name || '' },
+  id: { expr: "COALESCE(id, '')", get: (r) => r.id || '' },
+};
+export function listProjects({ sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, PROJECT_SORT, 'created_at', 'desc');
+  if (sort.errors) return { errors: sort.errors };
   const total = regGet('SELECT COUNT(*) c FROM project').c || 0;
-  const sql = 'SELECT * FROM project ORDER BY created_at DESC, id ASC'
+  const sql = `SELECT * FROM project ORDER BY ${sort.orderBy}`
     + (paging.paginated ? ' LIMIT ? OFFSET ?' : '');
   const rows = regAll(sql, paging.paginated ? [paging.limit, paging.offset] : []).map(withCounts);
   return pageResult(rows, total, paging);
@@ -387,8 +448,20 @@ const PLAN_GAP_SQL = {
   ) = 'failed'`,
 };
 
-export function listPlans({ projectId, q, category, status, priority, gap, summary, page, limit } = {}) {
+const PLAN_SORT = {
+  created_at: { expr: "COALESCE(p.created_at, '')", get: (r) => r.created_at || '' },
+  updated_at: { expr: "COALESCE(p.updated_at, p.created_at, '')", get: (r) => r.updated_at || r.created_at || '' },
+  title: { expr: "COALESCE(p.title, '')", get: (r) => r.title || '' },
+  category: { expr: "COALESCE(p.category, '')", get: (r) => r.category || '' },
+  priority: { expr: "COALESCE(p.priority, '')", get: (r) => r.priority || '' },
+  status: { expr: "COALESCE(p.status, '')", get: (r) => r.status || '' },
+  id: { expr: "COALESCE(p.id, '')", get: (r) => r.id || '' },
+};
+
+export function listPlans({ projectId, q, category, status, priority, gap, summary, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, PLAN_SORT, 'created_at', 'desc');
+  if (sort.errors) return { errors: sort.errors };
   const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
@@ -408,8 +481,8 @@ export function listPlans({ projectId, q, category, status, priority, gap, summa
     whereFor,
     countSql: 'SELECT COUNT(*) c FROM plan p',
     selectSql: 'SELECT p.* FROM plan p',
-    orderBy: 'p.created_at DESC, p.id ASC',
-    compare: compareCreatedDescIdAsc,
+    orderBy: sort.orderBy,
+    compare: sort.compare,
   });
 
   // 只对当前页计划补充转需求数 / 需求关联 / 测试统计，避免全表聚合
@@ -874,8 +947,25 @@ function attachBugMedia(list) {
   }
 }
 
-export function listBugs({ projectId, planId, q, category, status, severity, focus, archived, summary, page, limit } = {}) {
+const BUG_SEVERITY_RANK = { critical: 0, high: 1, normal: 2, low: 3 };
+const BUG_SORT = {
+  created_at: { expr: "COALESCE(b.created_at, '')", get: (r) => r.created_at || '' },
+  updated_at: { expr: "COALESCE(b.updated_at, b.created_at, '')", get: (r) => r.updated_at || r.created_at || '' },
+  title: { expr: "COALESCE(b.title, '')", get: (r) => r.title || '' },
+  type: { expr: "COALESCE(b.type, '')", get: (r) => r.type || '' },
+  status: { expr: "COALESCE(b.status, '')", get: (r) => r.status || '' },
+  severity: {
+    expr: "CASE b.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 WHEN 'low' THEN 3 ELSE 9 END",
+    get: (r) => BUG_SEVERITY_RANK[r.severity] ?? 9,
+    type: 'number',
+  },
+  focus: { expr: 'COALESCE(b.focus, 0)', get: (r) => Number(r.focus || 0), type: 'number' },
+  id: { expr: "COALESCE(b.id, '')", get: (r) => r.id || '' },
+};
+export function listBugs({ projectId, planId, q, category, status, severity, focus, archived, summary, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, BUG_SORT, 'created_at', 'desc');
+  if (sort.errors) return { errors: sort.errors };
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
     const where = ['b.project_id = ?'];
@@ -905,8 +995,8 @@ export function listBugs({ projectId, planId, q, category, status, severity, foc
     whereFor,
     countSql: 'SELECT COUNT(*) c FROM bug b',
     selectSql: 'SELECT b.* FROM bug b',
-    orderBy: 'b.created_at DESC, b.id ASC',
-    compare: compareCreatedDescIdAsc,
+    orderBy: sort.orderBy,
+    compare: sort.compare,
   });
   const list = rawList.map(normalizeBug);
   attachBugMedia(list);
@@ -1092,8 +1182,17 @@ function latestRunsForScripts(entry, scriptIds) {
   return map;
 }
 
-export function listScripts({ projectId, q, type, regex, includeLatestRun = false, summary, page, limit } = {}) {
+const SCRIPT_SORT = {
+  created_at: { expr: "COALESCE(s.created_at, '')", get: (r) => r.created_at || '' },
+  updated_at: { expr: "COALESCE(s.updated_at, s.created_at, '')", get: (r) => r.updated_at || r.created_at || '' },
+  name: { expr: "COALESCE(s.name, '')", get: (r) => r.name || '' },
+  type: { expr: "COALESCE(s.type, '')", get: (r) => r.type || '' },
+  id: { expr: "COALESCE(s.id, '')", get: (r) => r.id || '' },
+};
+export function listScripts({ projectId, q, type, regex, includeLatestRun = false, summary, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, SCRIPT_SORT, 'created_at', 'desc');
+  if (sort.errors) return { errors: sort.errors };
   const entries = planEntries(projectId);
   const makeWhere = (entry, alias = 's') => {
     const where = [`${alias}.project_id = ?`];
@@ -1110,10 +1209,10 @@ export function listScripts({ projectId, q, type, regex, includeLatestRun = fals
     for (const entry of entries) {
       const w = makeWhere(entry);
       rows.push(...pAll(entry,
-        `SELECT s.* FROM script s WHERE ${w.where} ORDER BY s.created_at DESC, s.id ASC`, w.params)
+        `SELECT s.* FROM script s WHERE ${w.where} ORDER BY ${sort.orderBy}`, w.params)
         .map(normalizeScript));
     }
-    rows.sort(compareCreatedDescIdAsc);
+    rows.sort(sort.compare);
     const filtered = rows.filter((s) => re.test(s.name || '') || re.test(s.command || '') || re.test(s.description || '') || re.test(s.type || ''));
     const list = paging.paginated ? filtered.slice(paging.offset, paging.offset + paging.limit) : filtered;
     return pageResult(list, filtered.length, paging);
@@ -1122,8 +1221,8 @@ export function listScripts({ projectId, q, type, regex, includeLatestRun = fals
     whereFor: (entry) => makeWhere(entry),
     countSql: 'SELECT COUNT(*) c FROM script s',
     selectSql: 'SELECT s.* FROM script s',
-    orderBy: 's.created_at DESC, s.id ASC',
-    compare: compareCreatedDescIdAsc,
+    orderBy: sort.orderBy,
+    compare: sort.compare,
   });
   const list = rawList.map(normalizeScript);
   if (includeLatestRun) {
@@ -1272,8 +1371,18 @@ export function deleteLink(id, projectId) {
 
 // ─── test_run ───
 // includeOutput=false（默认）时列表不下发 output（最长 200KB/条），详情/stream 才取正文
-export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, sessionId, includeOutput = false, page, limit } = {}) {
+const TEST_RUN_SORT = {
+  started_at: { expr: "COALESCE(tr.started_at, '')", get: (r) => r.started_at || '' },
+  finished_at: { expr: "COALESCE(tr.finished_at, '')", get: (r) => r.finished_at || '' },
+  duration_ms: { expr: 'COALESCE(tr.duration_ms, 0)', get: (r) => Number(r.duration_ms || 0), type: 'number' },
+  status: { expr: "COALESCE(tr.status, '')", get: (r) => r.status || '' },
+  kind: { expr: "COALESCE(tr.kind, '')", get: (r) => r.kind || '' },
+  id: { expr: "COALESCE(tr.id, '')", get: (r) => r.id || '' },
+};
+export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, sessionId, includeOutput = false, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, TEST_RUN_SORT, 'started_at', 'desc', { sql: 'tr.id ASC' });
+  if (sort.errors) return { errors: sort.errors };
   const entries = planEntries(projectId);
   const whereFor = (entry) => {
     const where = ['tr.project_id = ?'];
@@ -1297,8 +1406,8 @@ export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status,
        LEFT JOIN script s ON s.id = tr.script_id
        LEFT JOIN bug b ON b.id = tr.bug_id
        LEFT JOIN plan p ON p.id = tr.plan_id`,
-    orderBy: 'tr.started_at DESC, tr.id ASC',
-    compare: compareStartedDescIdAsc,
+    orderBy: sort.orderBy,
+    compare: sort.compare,
   });
   // 关联需求由计划反查（需求台账 plan_ids 为唯一权威）；只查当前页涉及的计划
   const plansByProject = new Map();
@@ -2628,35 +2737,42 @@ const normalizeRequirement = (r) => (r ? {
   acceptance_ids: parseJson(r.acceptance_ids, []),
   plan_ids: parseJson(r.plan_ids, []),
   bug_ids: parseJson(r.bug_ids, []),
+  test_group_ids: parseJson(r.test_group_ids, []),
   extra: parseJson(r.extra, {}),
   archived: !!r.archived,
   verified_at: r.verified_at || null,
   ai_opinion: r.ai_opinion || '',
 } : r);
 
-export function listDocs({ projectId, q, category, page, limit } = {}) {
+const DOC_SORT = {
+  updated_at: { expr: "COALESCE(updated_at, mtime, created_at, '')", get: (r) => r.updated_at || r.mtime || r.created_at || '' },
+  created_at: { expr: "COALESCE(created_at, '')", get: (r) => r.created_at || '' },
+  title: { expr: "COALESCE(title, '')", get: (r) => r.title || '' },
+  category: { expr: "COALESCE(category, '')", get: (r) => r.category || '' },
+  path: { expr: "COALESCE(path, '')", get: (r) => r.path || '' },
+  size: { expr: 'COALESCE(size, 0)', get: (r) => Number(r.size || 0), type: 'number' },
+  id: { expr: "COALESCE(id, '')", get: (r) => r.id || '' },
+};
+export function listDocs({ projectId, q, category, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, DOC_SORT, 'updated_at', 'desc', { sql: 'rowid ASC', cmp: compareRowIdAsc });
+  if (sort.errors) return { errors: sort.errors };
   const entries = libEntries(projectId);
-  const parts = entries.map((entry) => {
+  const whereFor = (entry) => {
     const where = ['project_id = ?'];
     const params = [entry.project.id];
     applyQ(where, params, q, ['title', 'path', 'category', 'content']);
     if (category) { where.push('category = ?'); params.push(category); }
-    const whereSql = where.join(' AND ');
-    const count = pGet(entry, `SELECT COUNT(*) c FROM doc WHERE ${whereSql}`, params).c || 0;
-    return { entry, whereSql, params, count };
+    return { where: where.join(' AND '), params };
+  };
+  const { list, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM doc',
+    selectSql: 'SELECT id, project_id, category, title, path, size, mtime, created_at, updated_at, rowid AS _rowid FROM doc',
+    orderBy: sort.orderBy,
+    compare: sort.compare,
   });
-  const partByEntry = new Map(parts.map((p) => [p.entry, p]));
-  const { list, total, paging: pg } = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
-    (entry, lim, off) => {
-      const part = partByEntry.get(entry);
-      const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
-      const params = lim !== null ? [...part.params, lim, off] : part.params;
-      return pAll(entry,
-        `SELECT id, project_id, category, title, path, size, mtime, created_at, updated_at
-         FROM doc WHERE ${part.whereSql} ORDER BY rowid ASC${limSql}`, params);
-    });
-  return pageResult(list, total, pg);
+  return pageResult(list.map(({ _rowid, ...rest }) => rest), total, pg);
 }
 
 export function getDoc(id, projectId) {
@@ -2743,7 +2859,7 @@ export function deleteCategory({ projectId, entity, name } = {}) {
 
 // 需求闭环的 SQL CTE：把「计划状态 + 测试统计 → 需求派生状态/缺口判断」下推到 SQLite，
 // 供 listRequirements / listAcceptance / getRequirementSummary 共用。
-// 输出 req_closed：requirement 全列 + 内部字段（_rowid/_plan_count/_acceptance_total/_test_case_total/_test_run_total/_test_passed_total/_derived_status）
+// 输出 req_closed：requirement 全列 + 内部字段（_rowid/_plan_count/_acceptance_total/_test_group_total/_test_run_total/_test_passed_total/_derived_status）
 function requirementClosureCte(entry) {
   const pid = entry.project.id;
   const planIdsExpr = jsonArrayExpr('r.plan_ids');
@@ -2783,7 +2899,7 @@ req_closed AS (
   SELECT r.*, r.rowid AS _rowid,
     COALESCE(a.plan_count, 0) AS _plan_count,
     ${jsonArrayLenExpr('r.acceptance_ids')} AS _acceptance_total,
-    COALESCE(a.test_case_total, 0) AS _test_case_total,
+    ${jsonArrayLenExpr('r.test_group_ids')} AS _test_group_total,
     COALESCE(a.test_run_total, 0) AS _test_run_total,
     COALESCE(a.test_passed_total, 0) AS _test_passed_total,
     CASE
@@ -2809,7 +2925,7 @@ req_closed AS (
 
 const REQ_GAP_SQL = {
   no_plan: `_plan_count = 0`,
-  no_test_case: `_plan_count > 0 AND _test_case_total = 0`,
+  no_test_case: `_plan_count > 0 AND _test_group_total = 0`,
   no_test_record: `_plan_count > 0 AND _test_run_total = 0`,
   no_pass: `_test_run_total > 0 AND _test_passed_total = 0`,
   no_acceptance: `_acceptance_total = 0`,
@@ -2819,8 +2935,20 @@ const REQ_GAP_SQL = {
 // 验收覆盖：验收 → 需求（台账「验收编号」列）→ 计划 → 测试记录 派生
 // covered 已实现 / failed 关联需求测试未通过 / in_progress 需求未实现 / unlinked 没有被任何需求引用
 // 覆盖判定与 coverage 筛选下推 SQL，分页只查当前页验收条目。
-export function listAcceptance({ projectId, q, series, coverage, page, limit } = {}) {
+const ACC_SORT = {
+  updated_at: { expr: "COALESCE(updated_at, created_at, '')", get: (r) => r.updated_at || r.created_at || '' },
+  created_at: { expr: "COALESCE(created_at, '')", get: (r) => r.created_at || '' },
+  id: { expr: "COALESCE(id, '')", get: (r) => r.id || '' },
+  series: { expr: "COALESCE(series, '')", get: (r) => r.series || '' },
+  section: { expr: "COALESCE(section, '')", get: (r) => r.section || '' },
+  status: { expr: "COALESCE(status, '')", get: (r) => r.status || '' },
+  test_status: { expr: "COALESCE(test_status, '')", get: (r) => r.test_status || '' },
+  coverage: { expr: "COALESCE(_coverage, '')", get: (r) => r._coverage || r.coverage || '' },
+};
+export function listAcceptance({ projectId, q, series, coverage, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
+  const sort = resolveSort({ sortBy, sortOrder }, ACC_SORT, 'updated_at', 'desc', { sql: '_rowid ASC', cmp: compareRowIdAsc });
+  if (sort.errors) return { errors: sort.errors };
   const entries = libEntries(projectId);
   const coverageCounts = {};
   const coverageList = coverage ? String(coverage).split(',').map((s) => s.trim()).filter(Boolean) : [];
@@ -2866,27 +2994,24 @@ acc_rows AS (
     let covParams = [];
     if (coverage) {
       if (coverageList.length) {
-        covWhere = ` WHERE _coverage IN (${coverageList.map(() => '?').join(',')})`;
+        covWhere = `_coverage IN (${coverageList.map(() => '?').join(',')})`;
         covParams = coverageList;
       } else {
-        covWhere = ' WHERE 1 = 0';
+        covWhere = '1 = 0';
       }
     }
+    const covSql = covWhere ? ` WHERE ${covWhere}` : '';
     const count = coverage && !coverageList.length
       ? 0
-      : (pGet(entry, `${baseSql} SELECT COUNT(*) c FROM acc_rows${covWhere}`, [...baseParams, ...covParams]).c || 0);
-    parts.push({ entry, baseSql, baseParams, covWhere, covParams, count });
+      : (pGet(entry, `${baseSql} SELECT COUNT(*) c FROM acc_rows${covSql}`, [...baseParams, ...covParams]).c || 0);
+    parts.push({ entry, baseSql, baseParams, whereSql: covWhere, whereParams: covParams, count });
   }
-  const partByEntry = new Map(parts.map((p) => [p.entry, p]));
-  const { list: rawList, total, paging: pg } = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
-    (entry, lim, off) => {
-      const part = partByEntry.get(entry);
-      const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
-      const params = [...part.baseParams, ...part.covParams];
-      if (lim !== null) params.push(lim, off);
-      return pAll(entry,
-        `${part.baseSql} SELECT * FROM acc_rows${part.covWhere} ORDER BY _rowid ASC${limSql}`, params);
-    });
+  const { list: rawList, total } = pagedPartsAcross(parts, paging, {
+    orderBy: sort.orderBy,
+    compare: sort.compare,
+    selectSql: 'SELECT * FROM acc_rows',
+  });
+  const pg = paging;
 
   // 当前页验收条目的关联需求编号（只反查当前页 key，避免全量需求加载）
   const keysByProject = new Map();
@@ -3021,6 +3146,23 @@ const CLOSURE_SORT_SQL = `CASE _derived_status
   WHEN 'unplanned' THEN 0 WHEN 'test_failed' THEN 1 WHEN 'pending_test' THEN 2
   WHEN 'in_progress' THEN 3 WHEN 'partial' THEN 4 WHEN 'planned' THEN 5
   WHEN 'implemented' THEN 6 WHEN 'archived' THEN 7 ELSE 99 END ASC, id ASC, _rowid ASC`;
+const REQ_SORT = {
+  updated_at: { expr: "COALESCE(updated_at, created_at, '')", get: (r) => r.updated_at || r.created_at || '' },
+  created_at: { expr: "COALESCE(created_at, '')", get: (r) => r.created_at || '' },
+  id: { expr: "COALESCE(id, '')", get: (r) => r.id || '' },
+  title: { expr: "COALESCE(title, '')", get: (r) => r.title || '' },
+  kind: { expr: "COALESCE(kind, '')", get: (r) => r.kind || '' },
+  status: { expr: "COALESCE(status, '')", get: (r) => r.status || '' },
+  category: { expr: "COALESCE(category, '')", get: (r) => r.category || '' },
+  derived_status: {
+    expr: `CASE _derived_status
+      WHEN 'unplanned' THEN 0 WHEN 'test_failed' THEN 1 WHEN 'pending_test' THEN 2
+      WHEN 'in_progress' THEN 3 WHEN 'partial' THEN 4 WHEN 'planned' THEN 5
+      WHEN 'implemented' THEN 6 WHEN 'archived' THEN 7 ELSE 99 END`,
+    get: (r) => CLOSURE_RANK[r._derived_status] ?? 99,
+    type: 'number',
+  },
+};
 const compareClosureRows = (a, b) => (
   (CLOSURE_RANK[a._derived_status] ?? 99) - (CLOSURE_RANK[b._derived_status] ?? 99)
   || String(a.id || '').localeCompare(String(b.id || ''))
@@ -3066,11 +3208,15 @@ function enrichRequirementRows(rawList) {
   return rawList.map((raw) => enriched.get(`${raw.project_id}:${raw.key}`)).filter(Boolean);
 }
 
-export function listRequirements({ projectId, q, kind, status, gap, derived, sort, summary, page, limit } = {}) {
+export function listRequirements({ projectId, q, kind, status, gap, derived, sort, sortBy, sortOrder, summary, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const entries = libEntries(projectId);
   const gapList = gap ? String(gap).split(',').map((s) => s.trim()).filter(Boolean) : [];
   const sortClosure = sort === 'closure';
+  const sortCfg = sortClosure
+    ? { orderBy: CLOSURE_SORT_SQL, compare: compareClosureRows }
+    : resolveSort({ sortBy, sortOrder }, REQ_SORT, 'updated_at', 'desc', { sql: '_rowid ASC', cmp: compareRowIdAsc });
+  if (sortCfg.errors) return { errors: sortCfg.errors };
   const parts = entries.map((entry) => {
     const cte = requirementClosureCte(entry);
     const where = [];
@@ -3083,44 +3229,17 @@ export function listRequirements({ projectId, q, kind, status, gap, derived, sor
       const conds = gapList.map((g) => REQ_GAP_SQL[g]).filter(Boolean);
       where.push(conds.length ? `(${conds.join(' OR ')})` : '1 = 0');
     }
-    const whereSql = where.length ? ` WHERE ${where.join(' AND ')}` : '';
-    const baseParams = [...cte.params, ...params];
-    const count = pGet(entry, `${cte.sql} SELECT COUNT(*) c FROM req_closed${whereSql}`, baseParams).c || 0;
-    return { entry, baseSql: cte.sql, whereSql, baseParams, count };
+    const whereCond = where.join(' AND ');
+    const whereSql = whereCond ? ` WHERE ${whereCond}` : '';
+    const count = pGet(entry, `${cte.sql} SELECT COUNT(*) c FROM req_closed${whereSql}`, [...cte.params, ...params]).c || 0;
+    return { entry, baseSql: cte.sql, baseParams: cte.params, whereSql: whereCond, whereParams: params, count };
   });
 
-  let rawList = [];
-  let total = 0;
-  if (sortClosure) {
-    const k = paging.offset + paging.limit;
-    for (const part of parts) {
-      total += part.count;
-      const suffix = ` SELECT * FROM req_closed${part.whereSql} ORDER BY ${CLOSURE_SORT_SQL}`;
-      if (paging.paginated && entries.length === 1) {
-        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix} LIMIT ? OFFSET ?`, [...part.baseParams, paging.limit, paging.offset]));
-      } else if (paging.paginated) {
-        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix} LIMIT ?`, [...part.baseParams, k]));
-      } else {
-        rawList.push(...pAll(part.entry, `${part.baseSql}${suffix}`, part.baseParams));
-      }
-    }
-    if (!(paging.paginated && entries.length === 1)) {
-      rawList.sort(compareClosureRows);
-      if (paging.paginated) rawList = rawList.slice(paging.offset, paging.offset + paging.limit);
-    }
-  } else {
-    const partByEntry = new Map(parts.map((p) => [p.entry, p]));
-    const res = pagedConcatAcross(entries, paging, parts.map((p) => p.count),
-      (entry, lim, off) => {
-        const part = partByEntry.get(entry);
-        const limSql = lim !== null ? ' LIMIT ? OFFSET ?' : '';
-        const ps = lim !== null ? [...part.baseParams, lim, off] : part.baseParams;
-        return pAll(entry,
-          `${part.baseSql} SELECT * FROM req_closed${part.whereSql} ORDER BY _rowid ASC${limSql}`, ps);
-      });
-    rawList = res.list;
-    total = res.total;
-  }
+  const { list: rawList, total } = pagedPartsAcross(parts, paging, {
+    orderBy: sortCfg.orderBy,
+    compare: sortCfg.compare,
+    selectSql: 'SELECT * FROM req_closed',
+  });
   return pageResult(applySummary(enrichRequirementRows(rawList), 'requirement', summary), total, paging);
 }
 
@@ -3142,7 +3261,7 @@ export function getRequirementSummary({ projectId } = {}) {
     const gapRow = pGet(entry,
       `${cte.sql} SELECT
         COALESCE(SUM(CASE WHEN _plan_count = 0 THEN 1 ELSE 0 END), 0) AS g_no_plan,
-        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_case_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
+        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_group_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
         COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_run_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_record,
         COALESCE(SUM(CASE WHEN _test_run_total > 0 AND _test_passed_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_pass,
         COALESCE(SUM(CASE WHEN _acceptance_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_acceptance,
@@ -3199,17 +3318,15 @@ export function getRequirement(key, projectId) {
     const a = pGet(entry, 'SELECT key, id, section, must, status FROM acceptance WHERE key = ? LIMIT 1', [akey]);
     return a || { key: akey, id: akey, section: '', must: '', status: '' };
   });
-  // 测试用例 / 测试记录按承接计划聚合，供需求详情与闭环明细弹窗直接展示（点击可看单条明细）
+  // 用例组 / 测试记录按需求关联的用例组聚合，供需求详情与闭环明细弹窗直接展示
   const reqPlanIds = (req.plan_ids || []).filter((pid) => planMap[pid]);
-  const testCases = [];
-  const testCaseNotes = [];
-  for (const pid of reqPlanIds) {
-    const p = planMap[pid];
-    const cfg = parseJson(p.config, {});
-    const list = Array.isArray(cfg.test_cases) ? cfg.test_cases : [];
-    list.forEach((tc, i) => testCases.push({ plan_id: pid, plan_title: p.title || '', index: i, case: tc }));
-    if (cfg.test_cases_note) testCaseNotes.push(String(cfg.test_cases_note));
-  }
+  const testGroupIds = req.test_group_ids || [];
+  const testGroups = testGroupIds.map((gid) => {
+    const g = pGet(entry, 'SELECT id, name, description FROM test_group WHERE id = ? LIMIT 1', [gid]);
+    if (!g) return { id: gid, name: '', description: '', case_count: 0, cases: [] };
+    const cases = pAll(entry, 'SELECT id, title, detail FROM test_case WHERE group_id = ? ORDER BY created_at ASC, id ASC', [gid]);
+    return { ...g, case_count: cases.length, cases };
+  });
   const testRuns = reqPlanIds.length
     ? pAll(entry,
       `SELECT id, plan_id, bug_id, kind, status, exit_code, duration_ms, started_at, finished_at
@@ -3220,8 +3337,7 @@ export function getRequirement(key, projectId) {
   return {
     data: {
       ...req, ...closure, plans, bugs, acceptances,
-      test_cases: testCases,
-      test_cases_note: testCaseNotes.join('\n'),
+      test_groups: testGroups,
       test_runs: testRuns,
     },
   };

@@ -1,6 +1,6 @@
-// validation.js — 单一校验层（MCP 与 REST 共用），字段级报错
+﻿// validation.js — 单一校验层（MCP 与 REST 共用），字段级报错
 // 所有写操作必须经过这里，不允许绕过。
-// 枚举与 docs/DATA_SPEC.md、core/schemas.js、前端下拉保持一致。
+// 枚举与 docs/规范/DATA_SPEC.md、core/schemas.js、前端下拉保持一致。
 
 export const PLAN_STATUSES = ['planning', 'in_progress', 'done', 'archived'];
 export const PLAN_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];

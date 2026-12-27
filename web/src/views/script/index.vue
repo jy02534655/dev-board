@@ -37,6 +37,7 @@
         >
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
+        <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -161,6 +162,7 @@ import ScriptLink from './link.vue';
 import ScriptRun from './run.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const dialogCtrl = compositionDialogContainer();
@@ -171,13 +173,25 @@ const router = useRouter();
 const types = ['unit', 'e2e', 'human-sim', 'audit', 'resident', 'integration', 'other'];
 const tabNames = ['all', ...types];
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
-const queryDefaults = { q: '', type: '', regex: '' };
+const queryDefaults = { q: '', type: '', regex: '', sortBy: 'created_at', sortOrder: 'desc' };
 const qf = filtersFromQuery(route, queryDefaults);
-const filters = reactive({ q: qf.q, regex: qf.regex });
+const sortFields = ['created_at', 'updated_at', 'name', 'type', 'id'];
+const filters = reactive({
+  q: qf.q,
+  regex: qf.regex,
+  sortBy: qf.sortBy || 'created_at',
+  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+});
 const activeTab = ref(tabNames.includes(qf.type) ? (qf.type === '' ? 'all' : qf.type) : 'all');
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录）
-const syncQuery = () => syncFiltersToQuery(router, route, { q: filters.q, regex: filters.regex, type: activeTab.value === 'all' ? '' : activeTab.value }, queryDefaults);
+const syncQuery = () => syncFiltersToQuery(router, route, {
+  q: filters.q,
+  regex: filters.regex,
+  type: activeTab.value === 'all' ? '' : activeTab.value,
+  sortBy: filters.sortBy,
+  sortOrder: filters.sortOrder,
+}, queryDefaults);
 
 const dataStore = compositionTableData({
   requestFun: getScriptList,
@@ -195,6 +209,8 @@ const buildParams = () => ({
   type: activeTab.value === 'all' ? undefined : activeTab.value,
   regex: filters.regex.trim() || undefined,
   include_latest_run: true,
+  sort_by: filters.sortBy || undefined,
+  sort_order: filters.sortOrder || undefined,
 });
 
 const search = () => {
@@ -202,7 +218,7 @@ const search = () => {
   syncQuery();
   return dataStore.loadByParams(buildParams());
 };
-const resetFilters = () => { filters.q = ''; filters.regex = ''; activeTab.value = 'all'; search(); };
+const resetFilters = () => { filters.q = ''; filters.regex = ''; filters.sortBy = 'created_at'; filters.sortOrder = 'desc'; activeTab.value = 'all'; search(); };
 const onTabChange = () => { search(); };
 const tabLabel = (tp) => tp === 'all' ? t('script.filter.allTypes') : t('script.type.' + tp);
 

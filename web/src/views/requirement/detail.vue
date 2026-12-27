@@ -63,20 +63,19 @@
       </div>
 
       <div class="req-block">
-        <div class="req-label">{{ $t('requirement.testCases') }}（{{ req.test_cases?.length || 0 }}）</div>
-        <div v-if="req.test_cases?.length" class="chip-wrap">
+        <div class="req-label">{{ $t('requirement.testGroups') }}（{{ req.test_groups?.length || 0 }}）</div>
+        <div v-if="req.test_groups?.length" class="chip-wrap">
           <el-tag
-            v-for="(c, i) in req.test_cases"
-            :key="`${c.plan_id}-${i}`"
+            v-for="g in req.test_groups"
+            :key="g.id"
             size="small"
             type="primary"
             effect="plain"
             class="chip"
-            :title="caseTitle(c)"
-            @click="$emit('openCase', casePayload(c))"
-          >{{ caseKey(c) }}</el-tag>
+            :title="g.name"
+          >{{ g.id }} · {{ g.name }}（{{ g.case_count }}）</el-tag>
         </div>
-        <div v-else class="req-hint">{{ $t('requirement.noTestCases') }}</div>
+        <div v-else class="req-hint">{{ $t('requirement.noTestGroups') }}</div>
       </div>
 
       <div class="req-block">

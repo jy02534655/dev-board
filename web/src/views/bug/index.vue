@@ -39,6 +39,7 @@
         </el-select>
         <el-checkbox v-model="filters.focusOnly" @change="search">{{ $t('bug.filter.focusOnly') }}</el-checkbox>
         <el-switch v-model="filters.showArchived" :active-text="$t('bug.filter.showArchived')" @change="onShowArchivedChange" />
+        <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -203,6 +204,7 @@ import { useProjectStore } from '@/composition/projectStore';
 import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
 import CopyActions from '@/components/CopyActions.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -215,8 +217,9 @@ const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transfe
 const tabNames = ['all', ...statuses, 'archived'];
 
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
-const queryDefaults = { q: '', category: '', severity: '', focusOnly: 'false', showArchived: 'false', status: 'all' };
+const queryDefaults = { q: '', category: '', severity: '', focusOnly: 'false', showArchived: 'false', status: 'all', sortBy: 'created_at', sortOrder: 'desc' };
 const qf = filtersFromQuery(route, queryDefaults);
+const sortFields = ['created_at', 'updated_at', 'title', 'type', 'status', 'severity', 'focus', 'id'];
 
 const categories = ref([]);
 const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
@@ -229,6 +232,8 @@ const filters = reactive({
   showArchived: qf.showArchived === 'true',
   severity: qf.severity,
   focusOnly: qf.focusOnly === 'true',
+  sortBy: qf.sortBy || 'created_at',
+  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
 });
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录；goToPlan 等跳转参数原样保留）
@@ -240,6 +245,8 @@ const syncQuery = () => {
     focusOnly: filters.focusOnly,
     showArchived: filters.showArchived,
     status: activeTab.value,
+    sortBy: filters.sortBy,
+    sortOrder: filters.sortOrder,
   }, queryDefaults);
 };
 
@@ -278,6 +285,8 @@ const buildParams = () => ({
   focus: filters.focusOnly ? true : undefined,
   // 默认只看未归档；「显示已归档」开关开启（archived=all）时展示全部；已归档 tab 只看向归档
   archived: filters.archived ? true : (filters.showArchived ? 'all' : false),
+  sort_by: filters.sortBy || undefined,
+  sort_order: filters.sortOrder || undefined,
 });
 
 const onShowArchivedChange = () => {
@@ -328,6 +337,7 @@ const search = () => {
 };
 const resetFilters = () => {
   filters.q = ''; filters.category = ''; filters.severity = ''; filters.focusOnly = false;
+  filters.sortBy = 'created_at'; filters.sortOrder = 'desc';
   activeTab.value = 'all';
   filters.status = '';
   filters.archived = false;

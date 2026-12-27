@@ -1,7 +1,7 @@
 {
   "requirement": {
     "title": "需求",
-    "subtitle": "需求台账：先登记需求，再按需求制定计划；计划完成必须有测试用例与通过的测试记录",
+    "subtitle": "需求台账：先登记需求，再按需求制定计划；计划完成必须有测试用例组与通过的测试记录",
     "all": "全部",
     "addTitle": "新增需求",
     "empty": "当前项目还没有需求条目",
@@ -12,7 +12,7 @@
     "sortClosure": "按缺口优先",
     "gap": {
       "no_plan": "未承接",
-      "no_test_case": "缺测试用例",
+      "no_test_case": "缺用例组",
       "no_test_record": "缺测试记录",
       "no_pass": "测试未通过",
       "no_acceptance": "缺验收编号",
@@ -37,18 +37,20 @@
     },
     "meta": {
       "plans": "计划",
-      "testCases": "测试用例",
+      "testGroups": "用例组",
       "testRuns": "测试记录",
       "acceptance": "验收",
       "bugs": "Bug"
     },
+    "pendingTestHint": "待测试需求：请执行测试并更新关联计划，完成闭环",
     "nextAction": "下一步",
     "createPlan": "制定计划",
     "detail": "详情",
     "closureTitle": "闭环明细",
-    "testCases": "测试用例",
+    "testGroups": "用例组",
     "testRuns": "测试记录",
-    "noTestCases": "关联计划还没有测试用例",
+    "noTestGroups": "还没有关联用例组",
+    "caseCount": "用例",
     "noTestRuns": "关联计划还没有测试记录",
     "caseNoTitle": "仅编号（无标题）",
     "deleteBlocked": "已关联计划/Bug，删除会断开关联；请改用归档",

@@ -23,6 +23,7 @@
           <el-option :label="$t('testrun.kindScript')" value="script" />
           <el-option :label="$t('testrun.kindManual')" value="manual" />
         </el-select>
+        <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -121,6 +122,7 @@ import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { getTestRunList, clearTestRuns } from '@/api/testrun';
 import { useProjectStore } from '@/composition/projectStore';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
@@ -129,9 +131,15 @@ const router = useRouter();
 
 const statuses = ['running', 'queued', 'retrying', 'passed', 'failed', 'skipped', 'error'];
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
-const queryDefaults = { status: '', kind: '' };
+const queryDefaults = { status: '', kind: '', sortBy: 'started_at', sortOrder: 'desc' };
 const qf = filtersFromQuery(route, queryDefaults);
-const filters = reactive({ status: qf.status, kind: qf.kind });
+const sortFields = ['started_at', 'finished_at', 'duration_ms', 'status', 'kind', 'id'];
+const filters = reactive({
+  status: qf.status,
+  kind: qf.kind,
+  sortBy: qf.sortBy || 'started_at',
+  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+});
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录；run 等跳转参数原样保留）
 const syncQuery = () => syncFiltersToQuery(router, route, filters, queryDefaults);
@@ -145,9 +153,14 @@ const dataStore = compositionTableData({
 const search = () => {
   if (!currentProjectId.value) return;
   syncQuery();
-  return dataStore.loadByParams({ status: filters.status || undefined, kind: filters.kind || undefined });
+  return dataStore.loadByParams({
+    status: filters.status || undefined,
+    kind: filters.kind || undefined,
+    sort_by: filters.sortBy || undefined,
+    sort_order: filters.sortOrder || undefined,
+  });
 };
-const resetFilters = () => { filters.status = ''; filters.kind = ''; search(); };
+const resetFilters = () => { filters.status = ''; filters.kind = ''; filters.sortBy = 'started_at'; filters.sortOrder = 'desc'; search(); };
 
 // 浮动刷新按钮（App.vue）：重查当前记录列表
 registerPageRefresher(search);

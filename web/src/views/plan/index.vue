@@ -40,6 +40,7 @@
         <el-select v-model="filters.gap" clearable class="filter-bar__select filter-bar__select--sm" :placeholder="$t('plan.filter.allGaps')" @change="search">
           <el-option v-for="g in gapOptions" :key="g" :label="$t('plan.gap.' + g)" :value="g" />
         </el-select>
+        <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
       </div>
@@ -179,6 +180,7 @@ import PlanEdit from './edit.vue';
 import PlanDetail from './detail.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
+import ListSort from '@/components/ListSort.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -192,8 +194,9 @@ const priorities = ['P0', 'P1', 'P2', 'P3'];
 const gapOptions = ['no_requirement', 'no_test_case', 'no_test_record', 'no_pass'];
 
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
-const queryDefaults = { q: '', category: '', priority: '', gap: '', status: 'all' };
+const queryDefaults = { q: '', category: '', priority: '', gap: '', status: 'all', sortBy: 'created_at', sortOrder: 'desc' };
 const qf = filtersFromQuery(route, queryDefaults);
+const sortFields = ['created_at', 'updated_at', 'title', 'category', 'priority', 'status', 'id'];
 
 const categories = ref([]);
 const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
@@ -204,6 +207,8 @@ const filters = reactive({
   status: activeTab.value === 'all' ? '' : activeTab.value,
   priority: qf.priority,
   gap: qf.gap,
+  sortBy: qf.sortBy || 'created_at',
+  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
 });
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录；focusPlan 等跳转参数原样保留）
@@ -214,6 +219,8 @@ const syncQuery = () => {
     priority: filters.priority,
     gap: filters.gap,
     status: activeTab.value,
+    sortBy: filters.sortBy,
+    sortOrder: filters.sortOrder,
   }, queryDefaults);
 };
 
@@ -234,6 +241,8 @@ const buildParams = () => ({
   status: filters.status || undefined,
   priority: filters.priority || undefined,
   gap: filters.gap || undefined,
+  sort_by: filters.sortBy || undefined,
+  sort_order: filters.sortOrder || undefined,
 });
 
 const loadStatusCounts = async () => {
@@ -268,6 +277,7 @@ const search = () => {
 };
 const resetFilters = () => {
   filters.q = ''; filters.category = ''; filters.priority = ''; filters.gap = '';
+  filters.sortBy = 'created_at'; filters.sortOrder = 'desc';
   activeTab.value = 'all';
   filters.status = '';
   search();
