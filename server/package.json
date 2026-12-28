@@ -1,5 +1,5 @@
 {
-  "name": "dev-board-mcp",
+  "name": "@jy02534655/dev-board-mcp",
   "version": "0.4.0",
   "description": "dev-board MCP Server — 需求/计划/Bug/测试脚本/资料库闭环开发台账的 AI 接入层（stdio 传输）",
   "type": "module",
