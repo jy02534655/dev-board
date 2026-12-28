@@ -50,6 +50,19 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 
 **Windows 一键启动**：双击根目录 `start.bat`——自动检查 `node` / `npm` / `python`、按需安装依赖，一个窗口内后台起后端、前台跑前端（已占用端口自动跳过）。启动后访问前端（默认 `http://localhost:5175`，后端 API `http://127.0.0.1:5180`）；关闭该窗口即同时停止前后端。
 
+**仅 MCP 接入（免 clone）**：已发布到 npm，AI 侧只需注册 MCP，无需启动 Web 服务——
+```json
+{
+  "mcpServers": {
+    "dev-board": {
+      "command": "npx",
+      "args": ["-y", "@jy02534655/dev-board-mcp"]
+    }
+  }
+}
+```
+在 TeleAgent「工具设置」粘贴即可，AI 对话中直接调用 47 个工具管理项目台账。
+
 手动启动、MCP 接入配置、第一次使用的完整步骤见 [`docs/快速上手.md`](docs/快速上手.md)。
 
 > **暴露面与令牌**：默认只监听本机、无需令牌。若把 `HOST` 设为非本机地址（如 `0.0.0.0`），必须同时设置 `DEVBOARD_TOKEN`，否则拒绝启动；启用令牌后除 `GET /api/health` 公开外，所有读写接口（含 GET）均需携带令牌（`Authorization: Bearer <token>` / `?token=` / Cookie）。
