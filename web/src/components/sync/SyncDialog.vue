@@ -61,25 +61,7 @@
         </div>
       </el-form-item>
 
-      <el-form-item>
-        <el-button type="primary" :loading="saving" @click="onSave">{{ $t('common.save') }}</el-button>
-        <el-button type="success" :loading="syncing" :disabled="!form.provider" @click="onSyncNow">
-          <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
-        </el-button>
-        <el-button type="warning" :loading="restoring" :disabled="!form.provider" @click="onRestore">
-          <el-icon><Download /></el-icon>{{ $t('sync.restore') }}
-        </el-button>
-        <el-button type="danger" plain :loading="pushingLocal" :disabled="!form.provider" @click="onPushLocal">
-          <el-icon><Upload /></el-icon>{{ $t('sync.pushLocal') }}
-        </el-button>
-      </el-form-item>
     </el-form>
-
-    <template #footer>
-      <div class="detail-actions">
-        <el-button @click="isShow = false">{{ $t('common.close') }}</el-button>
-      </div>
-    </template>
 
     <div v-if="lastResult" class="sync-result">
       <el-tag size="small" :type="lastResult.restored ? 'warning' : lastResult.pushedLocal ? 'danger' : 'success'">
@@ -91,6 +73,22 @@
           ? $t('sync.resultPushLocalText', { pushed: lastResult.pushed ?? '-' })
           : $t('sync.resultText', { pushed: lastResult.pushed ?? '-', pulled: lastResult.pulled ?? '-' }) }}</span>
     </div>
+
+    <template #footer>
+      <div class="sync-actions">
+        <el-button type="primary" :loading="saving" @click="onSave">{{ $t('common.save') }}</el-button>
+        <el-button type="success" :loading="syncing" :disabled="!form.provider" @click="onSyncNow">
+          <el-icon><Refresh /></el-icon>{{ $t('sync.syncNow') }}
+        </el-button>
+        <el-button type="warning" :loading="restoring" :disabled="!form.provider" @click="onRestore">
+          <el-icon><Download /></el-icon>{{ $t('sync.restore') }}
+        </el-button>
+        <el-button type="danger" plain :loading="pushingLocal" :disabled="!form.provider" @click="onPushLocal">
+          <el-icon><Upload /></el-icon>{{ $t('sync.pushLocal') }}
+        </el-button>
+        <el-button @click="isShow = false">{{ $t('common.close') }}</el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 
@@ -304,6 +302,7 @@ defineExpose({
 .sync-result { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .muted { color: var(--text-tertiary); font-size: 12px; }
 .sync-warn { color: var(--el-color-danger); font-weight: 600; }
+.sync-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 /* 按钮固定最小宽度：loading spinner 出现/消失时不改变按钮宽度，避免跳动 */
-.sync-form .el-button { min-width: 96px; }
+.sync-actions .el-button { min-width: 96px; }
 </style>
