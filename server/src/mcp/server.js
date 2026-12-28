@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // mcp/server.js — dev-board MCP Server（stdio）
 // 与 REST API 同一套 managers 层：AI 通过 MCP 或直接 API 操作，规则不分叉。
 // 枚举/字段规则统一由 core/validation.js 产出字段级错误（Zod 只做传输层类型）。

@@ -1,14 +1,31 @@
 {
-  "name": "dev-board-server",
-  "version": "0.1.0",
-  "private": true,
+  "name": "dev-board-mcp",
+  "version": "0.4.0",
+  "description": "dev-board MCP Server — 需求/计划/Bug/测试脚本/资料库闭环开发台账的 AI 接入层（stdio 传输）",
   "type": "module",
+  "bin": {
+    "dev-board-mcp": "src/mcp/server.js"
+  },
+  "files": [
+    "src/"
+  ],
   "scripts": {
     "start": "node src/index.js",
     "mcp": "node src/mcp/server.js",
     "test": "node ../tests/run_all.mjs",
     "test:longterm": "node ../tests/longterm/run.mjs"
   },
+  "keywords": [
+    "mcp",
+    "dev-board",
+    "plan",
+    "bug",
+    "test",
+    "ai",
+    "teleagent",
+    "modelcontextprotocol"
+  ],
+  "license": "MIT",
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@modelcontextprotocol/sdk": "^1.12.0",
