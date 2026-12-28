@@ -143,7 +143,9 @@ export function startAutoBackup({ intervalMs = 30 * 60 * 1000, keep = DEFAULT_KE
   const timer = setInterval(() => {
     for (const entry of listProjectDbs()) {
       try {
-        const st = fs.statSync(entry.db.name);
+        // node:sqlite 的 DatabaseSync 不暴露 name，主库固定为 <dir>/dev-board.db
+        const dbPath = path.join(entry.dir, 'dev-board.db');
+        const st = fs.statSync(dbPath);
         const prev = lastSnapshotMtime.get(entry.project.id);
         if (prev && st.mtimeMs === prev) continue; // 自上次快照后无写入，跳过
         const snap = snapshotDb(entry, { keep });
