@@ -63,7 +63,7 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 ```
 在 TeleAgent「工具设置」粘贴即可，AI 对话中直接调用 47 个工具管理项目台账。
 
-手动启动、MCP 接入配置、第一次使用的完整步骤见 [`docs/快速上手.md`](docs/快速上手.md)。
+手动启动、MCP 接入配置、第一次使用的完整步骤见 [`docs/快速上手.md`](https://github.com/jy02534655/dev-board/blob/main/docs/快速上手.md)。
 
 > **暴露面与令牌**：默认只监听本机、无需令牌。若把 `HOST` 设为非本机地址（如 `0.0.0.0`），必须同时设置 `DEVBOARD_TOKEN`，否则拒绝启动；启用令牌后除 `GET /api/health` 公开外，所有读写接口（含 GET）均需携带令牌（`Authorization: Bearer <token>` / `?token=` / Cookie）。
 
@@ -71,14 +71,14 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 
 | 文档 | 内容 |
 |---|---|
-| [`docs/快速上手.md`](docs/快速上手.md) | 环境要求、启动、MCP/REST 接入、第一次使用 |
-| [`docs/数据模型.md`](docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 47 工具清单、闭环口径、迁移工具 |
-| [`docs/项目硬约束.md`](docs/项目硬约束.md) | 门禁互斥 / 调试排队 / 需求闭环 / Bug 台账 / 提交纪律 |
-| [`docs/需求台账.md`](docs/需求台账.md) · [`docs/验收清单.md`](docs/验收清单.md) | 需求与验收权威源（计划↔需求互链写回此处） |
+| [`docs/快速上手.md`](https://github.com/jy02534655/dev-board/blob/main/docs/快速上手.md) | 环境要求、启动、MCP/REST 接入、第一次使用 |
+| [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 47 工具清单、闭环口径、迁移工具 |
+| [`docs/项目硬约束.md`](https://github.com/jy02534655/dev-board/blob/main/docs/项目硬约束.md) | 门禁互斥 / 调试排队 / 需求闭环 / Bug 台账 / 提交纪律 |
+| [`docs/需求台账.md`](https://github.com/jy02534655/dev-board/blob/main/docs/需求台账.md) · [`docs/验收清单.md`](https://github.com/jy02534655/dev-board/blob/main/docs/验收清单.md) | 需求与验收权威源（计划↔需求互链写回此处） |
 
 ## 硬约束（每个项目一份）
 
-本机多会话并发是卡死电脑的主要来源。所有项目遵守同一条硬约束：原文见 [`docs/项目硬约束.md`](docs/项目硬约束.md)，各项目落在自己根目录的 `AGENTS.md`。
+本机多会话并发是卡死电脑的主要来源。所有项目遵守同一条硬约束：原文见 [`docs/项目硬约束.md`](https://github.com/jy02534655/dev-board/blob/main/docs/项目硬约束.md)，各项目落在自己根目录的 `AGENTS.md`。
 
 1. **门禁互斥**：跑门禁前先查是否已有门禁在跑，有就等待或跳过。经 dev-board 触发时服务端已内置——同一脚本返回 `skipped`，同项目其它脚本在跑返回 `queued` 排队；直接跑命令要先查锁/进程。
 2. **调试排队**：同一时间同一项目只允许一个会话启动程序类操作；已在运行就复用，被占用就排队或跳过，需要独占时用 `.dev-board/locks/<用途>.lock`（用完即删）。
@@ -92,7 +92,7 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 
 - **需求派生状态**由关联计划状态 + 测试记录计算，不读手写 `impl_status`：无计划 → 未承接；计划全 planning → 已排期；有 in_progress → 进行中；部分 done → 部分完成；计划全 done 时最近一次测试失败 → 测试未通过（历史通过不算）、有 passed → 已实现、无记录 → 待测试；人工归档固定「已归档」。
 - **闭环缺口**：`no_plan` / `no_test_case` / `no_test_record` / `no_pass` / `no_acceptance` / `done_without_pass`；计划侧另有 `no_requirement` 与 `last_run_failed`。
-- **计划完成门槛**：至少 1 条关联需求 + `config.test_cases` 非空 + 至少 1 条 `status=passed` 的测试记录（脚本或人工验证均可）。完整口径与查询接口见 [`docs/数据模型.md`](docs/数据模型.md) §4。
+- **计划完成门槛**：至少 1 条关联需求 + `config.test_cases` 非空 + 至少 1 条 `status=passed` 的测试记录（脚本或人工验证均可）。完整口径与查询接口见 [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) §4。
 
 ## 目录结构
 
@@ -112,7 +112,7 @@ dev-board/
 
 ## 数据迁移（示例）
 
-`tools/migrate_legend_docs.py` 把目标项目 `docs/plans/**` 与 `docs/bugs/**/*.md` 迁入该项目 `.dev-board/dev-board.db`（幂等，`--rebuild` 清空重建）；`tools/sync_legend_library.py` 幂等重建资料库三张派生表。工具本身通用，换项目时替换输入路径即可。详见 [`docs/数据模型.md`](docs/数据模型.md) §6。
+`tools/migrate_legend_docs.py` 把目标项目 `docs/plans/**` 与 `docs/bugs/**/*.md` 迁入该项目 `.dev-board/dev-board.db`（幂等，`--rebuild` 清空重建）；`tools/sync_legend_library.py` 幂等重建资料库三张派生表。工具本身通用，换项目时替换输入路径即可。详见 [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) §6。
 
 ## 验证
 
