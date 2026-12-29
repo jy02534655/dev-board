@@ -25,6 +25,8 @@
     "deleteStageConfirm": "Delete stage \"{name}\"? Stage assignment of plans in it will be cleared.",
     "plansInStage": "Plans in Stage",
     "noPlans": "No plans in this stage yet",
+    "expandAll": "Expand All",
+    "collapseAll": "Collapse All",
     "refresh": "Refresh",
     "milestone": {
       "not_started": "Not Started",

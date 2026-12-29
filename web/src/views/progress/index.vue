@@ -102,6 +102,11 @@
         <!-- 阶段区 -->
         <BrandEmpty v-if="!reportStages.length && !loading" :text="$t('progress.empty')" :hint="$t('progress.emptyHint')" />
 
+        <!-- 全部展开/折叠 -->
+        <div v-if="reportStages.length" class="stage-toolbar">
+          <el-button size="small" link type="primary" @click="toggleAll">{{ allExpanded ? $t('progress.collapseAll') : $t('progress.expandAll') }}</el-button>
+        </div>
+
         <!-- 甘特式时间线 -->
         <div v-if="reportStages.length" class="gantt">
           <div class="gantt__head">
@@ -139,7 +144,7 @@
                 </el-tag>
               </div>
               <div class="stage-card__actions">
-                <el-button size="small" link type="primary" @click="togglePlans(s)">{{ expandedId === s.id ? $t('common.close') : $t('progress.plansInStage') }}</el-button>
+                <el-button size="small" link type="primary" @click="togglePlans(s)">{{ expandedIds.has(s.id) ? $t('common.close') : $t('progress.plansInStage') }}</el-button>
                 <el-button size="small" link type="primary" @click="openStageDialog(s)">{{ $t('common.edit') }}</el-button>
                 <el-button size="small" link type="danger" @click="confirmDeleteStage(s)">{{ $t('common.delete') }}</el-button>
               </div>
@@ -155,8 +160,8 @@
               </span>
             </div>
 
-            <!-- 阶段内计划 -->
-            <div v-if="expandedId === s.id" class="stage-plans">
+            <!-- 阶段内计划（按需展开） -->
+            <div v-if="expandedIds.has(s.id)" class="stage-plans">
               <div v-if="stagePlans(s).length" class="stage-plans__list">
                 <div v-for="p in stagePlans(s)" :key="p.id" class="stage-plan-row">
                   <el-tag size="small" :type="statusType(p.status)" effect="light">{{ $t('plan.status.' + p.status) }}</el-tag>
@@ -223,9 +228,10 @@ const { currentProjectId } = useProjectStore();
 
 const report = ref(null);
 const loading = ref(false);
-const expandedId = ref(null);
+const expandedIds = ref(new Set());
 
 const reportStages = computed(() => report.value?.stages || []);
+const allExpanded = computed(() => reportStages.value.length > 0 && reportStages.value.every(s => expandedIds.value.has(s.id)));
 
 const statusType = (s) => ({ planning: 'info', in_progress: 'warning', done: 'success', archived: 'info' }[s] || 'info');
 const milestoneType = (m) => ({ not_started: 'info', in_progress: 'warning', done: 'success' }[m] || 'info');
@@ -318,16 +324,37 @@ const loadAll = async () => {
   try { await loadReport(); } finally { loading.value = false; }
 };
 
-// 阶段内计划明细
+// 阶段内计划明细（按需加载）
 const stagePlans = (s) => s._plans || [];
 const togglePlans = async (s) => {
-  if (expandedId.value === s.id) { expandedId.value = null; return; }
-  expandedId.value = s.id;
-  if (!s._plans) {
-    try {
-      const detail = await getStage(s.id, currentProjectId.value);
-      s._plans = detail?.plans || [];
-    } catch { s._plans = []; }
+  const next = new Set(expandedIds.value);
+  if (next.has(s.id)) { next.delete(s.id); }
+  else {
+    next.add(s.id);
+    if (!s._plans) {
+      try {
+        const detail = await getStage(s.id, currentProjectId.value);
+        s._plans = detail?.plans || [];
+      } catch { s._plans = []; }
+    }
+  }
+  expandedIds.value = next;
+};
+const toggleAll = () => {
+  if (allExpanded.value) {
+    expandedIds.value = new Set();
+  } else {
+    // 全部展开，预加载所有阶段计划
+    const next = new Set(reportStages.value.map(s => s.id));
+    reportStages.value.forEach(async s => {
+      if (!s._plans) {
+        try {
+          const detail = await getStage(s.id, currentProjectId.value);
+          s._plans = detail?.plans || [];
+        } catch { s._plans = []; }
+      }
+    });
+    expandedIds.value = next;
   }
 };
 
@@ -445,6 +472,7 @@ watch(currentProjectId, loadAll, { immediate: true });
 .gantt__bar-label { font-variant-numeric: tabular-nums; }
 
 /* 阶段卡 */
+.stage-toolbar { margin-bottom: 8px; }
 .stage-list { display: flex; flex-direction: column; gap: 12px; }
 .stage-card { padding: 14px 18px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); }
 .stage-card--unassigned { background: var(--bg-secondary); }

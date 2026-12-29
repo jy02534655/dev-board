@@ -25,6 +25,8 @@
     "deleteStageConfirm": "删除阶段「{name}」？阶段内计划的阶段归属将被解除。",
     "plansInStage": "阶段内计划",
     "noPlans": "该阶段暂无计划",
+    "expandAll": "全部展开",
+    "collapseAll": "全部折叠",
     "refresh": "刷新",
     "milestone": {
       "not_started": "未启动",
