@@ -1,6 +1,7 @@
 // routes/bug.js
 import { Router } from 'express';
 import * as m from '../core/managers.js';
+import { batchSaveBugs } from '../core/batch.js';
 
 const router = Router();
 
@@ -55,6 +56,13 @@ router.post('/:id/verify', (req, res) => {
   const body = { ...(req.body || {}), bug_id: req.params.id };
   if (!body.project_id && req.query.project_id) body.project_id = req.query.project_id;
   const r = m.createManualVerification(body);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 批量保存 Bug（带 id 更新 / 不带 id 创建，逐条独立成败）：POST /api/bugs/batch { project_id, items: [] }
+router.post('/batch', (req, res) => {
+  const body = req.body || {};
+  const r = batchSaveBugs({ projectId: body.project_id || req.query.project_id, items: body.items });
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

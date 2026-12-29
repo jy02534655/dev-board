@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import * as m from '../core/managers.js';
 import { linkPlanRequirements, unlinkPlanFromRequirements } from '../core/closure.js';
+import { batchSavePlans } from '../core/batch.js';
 
 const router = Router();
 
@@ -44,6 +45,13 @@ router.get('/:id', (req, res) => {
 // 变更留痕（状态流转等）：GET /api/plans/:id/changes
 router.get('/:id/changes', (req, res) => {
   const r = m.getChangeLogs({ projectId: req.query.project_id, entity: 'plan', entityKey: req.params.id });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
+// 批量保存计划（带 id 更新 / 不带 id 创建，逐条独立成败）：POST /api/plans/batch { project_id, items: [] }
+router.post('/batch', async (req, res) => {
+  const body = req.body || {};
+  const r = await batchSavePlans({ projectId: body.project_id || req.query.project_id, items: body.items });
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });

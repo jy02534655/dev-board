@@ -121,6 +121,9 @@ try {
   // 4.1.12 项目数据包（zip 导出/导入）单元
   await runStep('项目数据包单元', process.execPath, ['tests/project_zip_unit.mjs']);
 
+  // 4.1.13 批量保存单元（计划 / Bug）
+  await runStep('批量保存单元', process.execPath, ['tests/batch_save_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 

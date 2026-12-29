@@ -84,6 +84,11 @@ try {
     repdata.success === true && /^# 项目进度报告/.test(repdata.data?.markdown || '') && String(repdata.data?.filename || '').endsWith('.md'),
     JSON.stringify(repdata).slice(0, 200));
 
+  // 批量保存（MCP 通道）
+  const bb = await client.callTool({ name: 'batch_save_bugs', arguments: { project_id: projId, items: [{ title: 'mcp 批量Bug' }, { description: '缺标题' }] } });
+  const bbdata = JSON.parse(bb.content[0].text);
+  check('batch_save_bugs 逐条成败', bbdata.success === true && bbdata.data?.created === 1 && bbdata.data?.failed === 1, JSON.stringify(bbdata).slice(0, 200));
+
   // 未设 DEVBOARD_MCP_ALLOW_RUN：run_script 应被拒绝
   const r1 = await client.callTool({ name: 'run_script', arguments: { script_id: sid, confirm: true } });
   const r1data = JSON.parse(r1.content[0].text);

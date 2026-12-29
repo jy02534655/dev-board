@@ -8,6 +8,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import * as m from '../core/managers.js';
 import * as lw from '../core/libraryWrite.js';
+import { batchSavePlans, batchSaveBugs } from '../core/batch.js';
 import { linkPlanRequirements, cleanupStaleLinks } from '../core/closure.js';
 import { getTemplate } from '../core/schemas.js';
 import { initProjectConstraints, syncConstraintsToRegisteredProjects } from '../core/constraints.js';
@@ -888,6 +889,33 @@ server.tool(
   async (args) => {
     const r = m.exportProgressReportMarkdown(args.project_id);
     if (r.errors) return fail('导出进度报告失败', r.errors);
+    return ok(r.data);
+  },
+);
+
+server.tool(
+  'batch_save_plans',
+  '批量创建/更新计划：items 每项字段同 create_plan / update_plan；不带 id 走创建，带 id 走更新（更新时带 requirement_ids 会重置该计划的需求关联）。逐条独立成败，返回 { total, created, updated, failed, results:[{index,ok,id,action,errors}] }，失败项按 index 原样重试即可。单次最多 100 条。',
+  {
+    project_id: projectIdSchema,
+    items: z.array(z.record(z.any())).min(1).max(100).describe('逐条：带 id 走更新，不带 id 走创建'),
+  },
+  async (args) => {
+    const r = await batchSavePlans({ projectId: args.project_id, items: args.items });
+    if (r.errors) return fail('批量保存计划被拒绝', r.errors);
+    return ok(r.data);
+  },
+);
+server.tool(
+  'batch_save_bugs',
+  '批量创建/更新 Bug：items 每项字段同 create_bug / update_bug；不带 id 走创建，带 id 走更新。逐条独立成败，返回 { total, created, updated, failed, results:[{index,ok,id,action,errors}] }，失败项按 index 原样重试即可。单次最多 100 条。',
+  {
+    project_id: projectIdSchema,
+    items: z.array(z.record(z.any())).min(1).max(100).describe('逐条：带 id 走更新，不带 id 走创建'),
+  },
+  async (args) => {
+    const r = batchSaveBugs({ projectId: args.project_id, items: args.items });
+    if (r.errors) return fail('批量保存 Bug 被拒绝', r.errors);
     return ok(r.data);
   },
 );
