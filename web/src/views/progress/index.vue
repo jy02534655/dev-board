@@ -161,38 +161,16 @@
               </span>
             </div>
 
-            <!-- 阶段内计划（按需展开）：多列自适应表格，点击标题打开计划详情，行内可快速复制提示词 -->
+            <!-- 阶段内计划（按需展开）：小卡片多列网格，点击标题打开详情，行内快速复制提示词 -->
             <div v-if="expandedIds.has(s.id)" class="stage-plans">
-              <div v-if="stagePlans(s).length" class="stage-plans__table">
-                <div class="stage-plan-grid">
-                  <div class="stage-plan-grid__head">
-                    <span class="spg-cell spg-cell--status">{{ $t('common.status') }}</span>
-                    <span class="spg-cell spg-cell--title">{{ $t('common.name') }}</span>
-                    <span class="spg-cell spg-cell--priority">{{ $t('progress.colPriority') }}</span>
-                    <span class="spg-cell spg-cell--category">{{ $t('progress.colCategory') }}</span>
-                    <span class="spg-cell spg-cell--created">{{ $t('progress.colCreated') }}</span>
-                    <span class="spg-cell spg-cell--actions">{{ $t('common.actions') }}</span>
+              <div v-if="stagePlans(s).length" class="stage-plan-cards">
+                <div v-for="p in stagePlans(s)" :key="p.id" class="plan-mini-card">
+                  <div class="plan-mini-card__head">
+                    <el-tag size="small" :type="statusType(p.status)" effect="light">{{ $t('plan.status.' + p.status) }}</el-tag>
+                    <el-tag v-if="p.priority" size="small" :type="priorityType(p.priority)" effect="dark">{{ p.priority }}</el-tag>
+                    <CopyActions :id="p.id" type="plan" class="plan-mini-card__copy" />
                   </div>
-                  <div v-for="p in stagePlans(s)" :key="p.id" class="stage-plan-grid__row">
-                    <span class="spg-cell spg-cell--status">
-                      <el-tag size="small" :type="statusType(p.status)" effect="light">{{ $t('plan.status.' + p.status) }}</el-tag>
-                    </span>
-                    <span class="spg-cell spg-cell--title">
-                      <span class="stage-plan-title" :title="p.title" @click="openPlanDetail(p)">{{ p.title }}</span>
-                    </span>
-                    <span class="spg-cell spg-cell--priority">
-                      <el-tag v-if="p.priority" size="small" :type="priorityType(p.priority)" effect="dark">{{ p.priority }}</el-tag>
-                    </span>
-                    <span class="spg-cell spg-cell--category">
-                      <span v-if="p.category" class="stage-plan-text">{{ p.category }}</span>
-                    </span>
-                    <span class="spg-cell spg-cell--created">
-                      <span class="stage-plan-text">{{ formatDateTime(p.created_at) }}</span>
-                    </span>
-                    <span class="spg-cell spg-cell--actions">
-                      <CopyActions :id="p.id" type="plan" />
-                    </span>
-                  </div>
+                  <span class="plan-mini-card__title" :title="p.title" @click="openPlanDetail(p)">{{ p.title }}</span>
                 </div>
               </div>
               <div v-else class="stage-plans__empty">{{ $t('progress.noPlans') }}</div>
@@ -272,13 +250,6 @@ const allExpanded = computed(() => reportStages.value.length > 0 && reportStages
 const statusType = (s) => ({ planning: 'info', in_progress: 'warning', done: 'success', archived: 'info' }[s] || 'info');
 const milestoneType = (m) => ({ not_started: 'info', in_progress: 'warning', done: 'success' }[m] || 'info');
 const priorityType = (p) => ({ P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info' }[p] || 'info');
-const formatDateTime = (iso) => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return String(iso);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
 
 // 状态分布环形图
 const STATUS_COLORS = { planning: '#909399', in_progress: '#e6a23c', done: '#67c23a' };
@@ -568,29 +539,42 @@ watch(currentProjectId, loadAll, { immediate: true });
 .stage-card__weighted { flex: none; font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
 .stage-plans { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
-.stage-plans__table { margin-top: 4px; overflow-x: auto; }
-.stage-plan-grid { display: flex; flex-direction: column; min-width: 480px; }
-.stage-plan-grid__head,
-.stage-plan-grid__row { display: grid; grid-template-columns: 64px minmax(90px, 1fr) 48px 84px 108px 76px; align-items: center; gap: 6px; }
-.stage-plan-grid__head { border-bottom: 1px solid var(--border); }
-.stage-plan-grid__head .spg-cell { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 6px 8px; }
-.stage-plan-grid__row { border-bottom: 1px solid var(--border); }
-.stage-plan-grid__row:last-child { border-bottom: none; }
-.spg-cell { padding: 7px 8px; font-size: 13px; min-width: 0; }
-.spg-cell--title { overflow: hidden; }
-.spg-cell--actions { text-align: center; }
-.stage-plan-title { color: var(--accent); cursor: pointer; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stage-plan-title:hover { text-decoration: underline; }
-.stage-plan-text { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
-.stage-plans__empty { font-size: 12px; color: var(--text-tertiary); }
-
-/* 窄屏：隐藏次要列，保证状态/名称/优先级/操作同屏 */
-@media (max-width: 900px) {
-  .stage-plan-grid__head,
-  .stage-plan-grid__row { grid-template-columns: 64px minmax(90px, 1fr) 48px 76px; }
-  .spg-cell--category,
-  .spg-cell--created { display: none; }
+.stage-plan-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+  margin-top: 4px;
 }
+.plan-mini-card {
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s;
+}
+.plan-mini-card:hover { border-color: var(--accent); }
+.plan-mini-card__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plan-mini-card__copy { margin-left: auto; }
+.plan-mini-card__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.plan-mini-card__title:hover { text-decoration: underline; }
+.stage-plans__empty { font-size: 12px; color: var(--text-tertiary); }
 
 @media (max-width: 900px) {
   .kpi-row { grid-template-columns: repeat(3, 1fr); }
