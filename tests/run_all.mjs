@@ -132,6 +132,9 @@ try {
   // 4.1.14 关系图数据单元
   await runStep('关系图数据单元', process.execPath, ['tests/graph_unit.mjs']);
 
+  // 4.1.15 保存的筛选视图单元
+  await runStep('筛选视图单元', process.execPath, ['tests/saved_view_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 

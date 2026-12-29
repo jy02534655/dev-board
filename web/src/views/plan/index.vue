@@ -43,6 +43,7 @@
         <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+        <SavedViews page="plans" :query="filterQuery" @apply="applyView" />
       </div>
 
       <div v-loading="dataStore.isLoading">
@@ -165,7 +166,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted, onDeactivated, nextTick } from 'vue';
+import { ref, reactive, computed, watch, onMounted, onDeactivated, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
@@ -181,6 +182,7 @@ import PlanDetail from './detail.vue';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 import CopyActions from '@/components/CopyActions.vue';
 import ListSort from '@/components/ListSort.vue';
+import SavedViews from '@/components/SavedViews.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -212,16 +214,28 @@ const filters = reactive({
 });
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录；focusPlan 等跳转参数原样保留）
-const syncQuery = () => {
-  syncFiltersToQuery(router, route, {
-    q: filters.q,
-    category: filters.category,
-    priority: filters.priority,
-    gap: filters.gap,
-    status: activeTab.value,
-    sortBy: filters.sortBy,
-    sortOrder: filters.sortOrder,
-  }, queryDefaults);
+const filterQuery = computed(() => ({
+  q: filters.q,
+  category: filters.category,
+  priority: filters.priority,
+  gap: filters.gap,
+  status: activeTab.value,
+  sortBy: filters.sortBy,
+  sortOrder: filters.sortOrder,
+}));
+const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
+
+// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
+const applyView = (q) => {
+  filters.q = String(q.q || '');
+  filters.category = String(q.category || '');
+  filters.priority = String(q.priority || '');
+  filters.gap = String(q.gap || '');
+  filters.sortBy = String(q.sortBy || 'created_at');
+  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+  activeTab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
+  filters.status = activeTab.value === 'all' ? '' : activeTab.value;
+  search();
 };
 
 // 每次加载自动带上当前项目 id（分页/刷新/查询都不会丢项目过滤）

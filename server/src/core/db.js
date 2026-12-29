@@ -372,6 +372,7 @@ function ensureSchema(db) {
   ensureScriptScheduleTable(db);
   ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
+  ensureSavedViewTable(db);
   migratePlanTestCases(db);
   ensureSyncStateTable(db);
   ensureSyncMergeConflictTable(db);
@@ -456,6 +457,22 @@ CREATE TABLE IF NOT EXISTS stage (
   client_request_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_stage_project ON stage(project_id);
+  `);
+}
+
+// 保存的筛选视图（每页常用筛选条件存成命名视图，按项目隔离）
+function ensureSavedViewTable(db) {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS saved_view (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  page        TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  query       TEXT NOT NULL DEFAULT '{}',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_saved_view_page ON saved_view(project_id, page);
   `);
 }
 

@@ -170,5 +170,14 @@
   },
   "lib": {
     "requirementMoved": "需求台账已独立为「需求」页（排在计划之前）；资料页只保留文档库与验收清单。"
+  },
+  "savedView": {
+    "title": "筛选视图",
+    "empty": "暂无保存的视图",
+    "saveCurrent": "保存当前筛选",
+    "namePrompt": "给这组筛选条件起个名字",
+    "nameRequired": "请输入视图名称",
+    "saved": "筛选视图已保存",
+    "deleteConfirm": "删除筛选视图「{name}」？"
   }
 }

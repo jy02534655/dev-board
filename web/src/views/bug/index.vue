@@ -42,6 +42,7 @@
         <ListSort v-model:field="filters.sortBy" v-model:order="filters.sortOrder" :fields="sortFields" @change="search" />
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+        <SavedViews page="bugs" :query="filterQuery" @apply="applyView" />
       </div>
 
       <div v-if="selected.length" class="batch-bar">
@@ -192,7 +193,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, nextTick } from 'vue';
+import { ref, reactive, computed, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
@@ -206,6 +207,7 @@ import BugEdit from './edit.vue';
 import BugDetail from './detail.vue';
 import CopyActions from '@/components/CopyActions.vue';
 import ListSort from '@/components/ListSort.vue';
+import SavedViews from '@/components/SavedViews.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const route = useRoute();
@@ -238,17 +240,31 @@ const filters = reactive({
 });
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录；goToPlan 等跳转参数原样保留）
-const syncQuery = () => {
-  syncFiltersToQuery(router, route, {
-    q: filters.q,
-    category: filters.category,
-    severity: filters.severity,
-    focusOnly: filters.focusOnly,
-    showArchived: filters.showArchived,
-    status: activeTab.value,
-    sortBy: filters.sortBy,
-    sortOrder: filters.sortOrder,
-  }, queryDefaults);
+const filterQuery = computed(() => ({
+  q: filters.q,
+  category: filters.category,
+  severity: filters.severity,
+  focusOnly: filters.focusOnly,
+  showArchived: filters.showArchived,
+  status: activeTab.value,
+  sortBy: filters.sortBy,
+  sortOrder: filters.sortOrder,
+}));
+const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
+
+// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
+const applyView = (q) => {
+  filters.q = String(q.q || '');
+  filters.category = String(q.category || '');
+  filters.severity = String(q.severity || '');
+  filters.focusOnly = q.focusOnly === true || q.focusOnly === 'true';
+  filters.showArchived = q.showArchived === true || q.showArchived === 'true';
+  filters.sortBy = String(q.sortBy || 'created_at');
+  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+  activeTab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
+  filters.archived = activeTab.value === 'archived';
+  filters.status = activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value;
+  search();
 };
 
 // 每次加载都自动带上当前项目 id（刷新/分页/重新查询都不会丢项目过滤）

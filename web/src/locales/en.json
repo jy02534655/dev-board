@@ -170,5 +170,14 @@
   },
   "lib": {
     "requirementMoved": "The requirement ledger now lives on the Requirements page (before Plans); Library keeps docs and acceptance only."
+  },
+  "savedView": {
+    "title": "Filter Views",
+    "empty": "No saved views yet",
+    "saveCurrent": "Save current filter",
+    "namePrompt": "Name this filter set",
+    "nameRequired": "Please enter a view name",
+    "saved": "Filter view saved",
+    "deleteConfirm": "Delete filter view \"{name}\"?"
   }
 }

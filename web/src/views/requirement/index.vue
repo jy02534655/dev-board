@@ -74,6 +74,7 @@
         <el-checkbox v-model="filters.sortClosure" @change="search">{{ $t('requirement.sortClosure') }}</el-checkbox>
         <el-button type="primary" @click="search">{{ $t('common.search') }}</el-button>
         <el-button @click="resetFilters">{{ $t('common.reset') }}</el-button>
+        <SavedViews page="requirements" :query="filterQuery" @apply="applyView" />
       </div>
 
       <div v-if="selected.length" class="batch-bar">
@@ -220,6 +221,7 @@ import PlanEdit from '@/views/plan/edit.vue';
 import LibraryEdit from '@/views/library/edit.vue';
 import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import SavedViews from '@/components/SavedViews.vue';
 import CopyActions from '@/components/CopyActions.vue';
 import ListSort from '@/components/ListSort.vue';
 
@@ -249,16 +251,27 @@ const filters = reactive({
 const sortFields = ['updated_at', 'created_at', 'id', 'title', 'status', 'category', 'derived_status'];
 
 // 把当前筛选写回地址栏（router.replace，不产生历史记录）
-const syncQuery = () => {
-  syncFiltersToQuery(router, route, {
-    q: filters.q,
-    kind: filters.kind,
-    derived: filters.derived,
-    gap: filters.gap,
-    sortClosure: filters.sortClosure,
-    sortBy: filters.sortBy,
-    sortOrder: filters.sortOrder,
-  }, queryDefaults);
+const filterQuery = computed(() => ({
+  q: filters.q,
+  kind: filters.kind,
+  derived: filters.derived,
+  gap: filters.gap,
+  sortClosure: filters.sortClosure,
+  sortBy: filters.sortBy,
+  sortOrder: filters.sortOrder,
+}));
+const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
+
+// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
+const applyView = (q) => {
+  filters.q = String(q.q || '');
+  filters.kind = kinds.includes(q.kind) ? String(q.kind) : 'requirement';
+  filters.derived = String(q.derived || 'all');
+  filters.gap = String(q.gap || '');
+  filters.sortClosure = q.sortClosure === true || q.sortClosure === 'true';
+  filters.sortBy = String(q.sortBy || 'updated_at');
+  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+  search();
 };
 const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
 const selected = ref([]);
