@@ -53,7 +53,7 @@
         <div v-for="a in approvals" :key="a.id" class="approval-item">
           <div class="approval-item__main">
             <el-tag size="small" :type="a.action === 'delete' ? 'danger' : 'warning'" effect="plain">
-              {{ a.action === 'delete' ? $t('script.approvalDelete') : $t('script.approvalUpdate') }}
+              {{ a.action === 'delete' ? $t('script.approvalDelete') : a.action === 'run' ? $t('script.approvalRun') : $t('script.approvalUpdate') }}
             </el-tag>
             <span class="mono">{{ a.target_id }}</span>
             <span class="approval-item__reason">{{ a.reason }}</span>

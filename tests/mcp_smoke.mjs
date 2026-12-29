@@ -86,6 +86,40 @@ try {
   const r2 = await client.callTool({ name: 'run_script', arguments: { script_id: sid } });
   const r2data = JSON.parse(r2.content[0].text);
   check('run_script 未传 confirm 被拒绝', r2data.success === false, `success=${r2data.success}`);
+
+  // gate=confirm 的高风险脚本：开了执行开关也不能由 MCP 自己确认，必须转人工确认队列
+  const gret = await client.callTool({ name: 'register_script', arguments: {
+    project_id: projId, name: 'gated', type: 'unit', command: 'node --version', gate: 'confirm',
+  } });
+  const gsid = JSON.parse(gret.content[0].text).data?.id;
+  const transport2 = new StdioClientTransport({
+    command: process.execPath, args: ['src/mcp/server.js'], cwd: SERVER,
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined)), DEVBOARD_MCP_ALLOW_RUN: '1' },
+  });
+  const client2 = new Client({ name: 'mcp-smoke-run', version: '1.0' });
+  await client2.connect(transport2);
+  const g1 = await client2.callTool({ name: 'run_script', arguments: { script_id: gsid, confirm: true, confirm_note: '冒烟：验证 gate=confirm 转人工确认队列' } });
+  const g1data = JSON.parse(g1.content[0].text);
+  check('gate=confirm：MCP run_script 转人工确认队列（不直接执行）',
+    g1data.success === true && g1data.data?.status === 'pending_approval' && !!g1data.data?.approval_id,
+    JSON.stringify(g1data).slice(0, 200));
+  const apv = await fetch(`${BASE}/approvals?project_id=${encodeURIComponent(projId)}`).then((r) => r.json()).catch(() => ({}));
+  const pend = (apv.data || []).find((a) => a.id === g1data.data?.approval_id);
+  check('gate=confirm：确认队列里出现 run 请求', pend?.action === 'run' && pend?.status === 'pending', JSON.stringify(pend || {}).slice(0, 200));
+  const dec = await fetch(`${BASE}/approvals/${encodeURIComponent(g1data.data?.approval_id)}/decide`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ approved: true, project_id: projId }),
+  }).then((r) => r.json()).catch(() => ({}));
+  check('gate=confirm：人工批准后真正执行', dec.success === true && dec.data?.status === 'approved', JSON.stringify(dec).slice(0, 200));
+  let ran = null;
+  for (let i = 0; i < 50; i++) {
+    const runs = await fetch(`${BASE}/test-runs?project_id=${encodeURIComponent(projId)}&script_id=${encodeURIComponent(gsid)}`).then((r) => r.json()).catch(() => ({}));
+    ran = (runs.data || [])[0];
+    if (ran && !['running', 'queued', 'retrying'].includes(ran.status)) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  check('gate=confirm：批准后产生 passed 测试记录', ran?.status === 'passed', JSON.stringify({ status: ran?.status, exit: ran?.exit_code }));
+  await client2.close();
 } catch (e) {
   console.error('ERROR', e);
   fails.push('exception');

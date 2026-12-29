@@ -151,6 +151,19 @@ ok('校验：非法 schedule 返回字段级错误', !!badSched.errors && badSch
 const gated = m.createScript({ project_id: pid, name: '门控脚本', type: 'other', command: 'node -e "process.exit(0)"', timeout: 30, gate: 'confirm' });
 const gatedRun = m.runScript(gated.data.id, { trigger_source: 'schedule', confirm: true, confirm_note: 'auto' });
 ok('门控：调度自动触发 gate=confirm 被拒绝', !!gatedRun.errors && gatedRun.errors[0]?.field === 'gate', JSON.stringify(gatedRun.errors || {}));
+// 门控：MCP 发起的 gate=confirm 执行不进直接执行，而是入人工确认队列，批准后才真正跑
+const runAppr = m.createApproval({ projectId: pid, entity: 'script', action: 'run', targetId: gated.data.id, payload: { confirm: true, confirm_note: '人工复核后执行' }, reason: '回归' });
+ok('门控：run 动作可入确认队列', !runAppr.errors && runAppr.data?.status === 'pending', JSON.stringify(runAppr.errors || {}));
+const runDecide = m.decideApproval(runAppr.data.id, true, pid);
+ok('门控：确认队列批准后真正执行脚本', !runDecide.errors && !!runDecide.data?.result?.id && runDecide.data?.status === 'approved', JSON.stringify(runDecide.errors || runDecide.data || {}));
+const gatedRunFinal = await waitFinal(runDecide.data?.result?.id);
+ok('门控：批准执行的运行记录为 passed', gatedRunFinal?.status === 'passed', JSON.stringify({ status: gatedRunFinal?.status, exit: gatedRunFinal?.exit_code }));
+const runApprReject = m.createApproval({ projectId: pid, entity: 'script', action: 'run', targetId: gated.data.id, payload: { confirm: true, confirm_note: 'x' }, reason: '回归-拒绝' });
+const rejectRunsBefore = m.listTestRuns({ projectId: pid, scriptId: gated.data.id }).total;
+const runRejectRes = m.decideApproval(runApprReject.data.id, false, pid);
+const rejectRunsAfter = m.listTestRuns({ projectId: pid, scriptId: gated.data.id }).total;
+ok('门控：拒绝的确认请求不产生执行', !runRejectRes.errors && runRejectRes.data?.status === 'rejected' && rejectRunsAfter === rejectRunsBefore, JSON.stringify({ res: runRejectRes.data || runRejectRes.errors, before: rejectRunsBefore, after: rejectRunsAfter }));
+ok('门控：拒绝后确认队列状态为 rejected', m.listApprovals(pid).list.find((a) => a.id === runApprReject.data.id)?.status === 'rejected');
 
 // ── 6. 需求闭环关联：删除保护 + 需求详情/计划列表/Bug 列表/测试记录的关联字段 ──
 const reqA = await lw.createRequirement({ project_id: pid, id: 'FIX-REQ-001', title: '闭环关联需求', kind: 'requirement', basis: '回归' });

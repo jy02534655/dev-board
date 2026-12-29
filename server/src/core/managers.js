@@ -3725,7 +3725,7 @@ export function createApproval({ projectId, entity, action, targetId, payload = 
   const { errors, entry } = requireEntryForApproval(projectId);
   if (errors) return { errors };
   if (!['script'].includes(entity)) return { errors: [{ field: 'entity', message: '确认队列暂只支持 script 实体' }] };
-  if (!['update', 'delete'].includes(action)) return { errors: [{ field: 'action', message: 'action 只能是 update / delete' }] };
+  if (!['update', 'delete', 'run'].includes(action)) return { errors: [{ field: 'action', message: 'action 只能是 update / delete / run' }] };
   if (!targetId) return { errors: [{ field: 'target_id', message: 'target_id 必填' }] };
   const id = genId('appr');
   pRun(entry,
@@ -3756,6 +3756,10 @@ export function decideApproval(id, approved, projectId) {
     try {
       if (row.entity === 'script' && row.action === 'update') result = updateScript(row.target_id, payload);
       else if (row.entity === 'script' && row.action === 'delete') result = deleteScript(row.target_id, projectId);
+      else if (row.entity === 'script' && row.action === 'run') {
+        // 人工批准后才真正执行 gate=confirm 的高风险脚本
+        result = runScript(row.target_id, { ...payload, confirm: true, confirm_note: payload.confirm_note || '人工确认队列批准执行' });
+      }
     } catch (e) {
       pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?', ['failed', now(), id]);
       return { errors: [{ field: 'execute', message: e?.message || '执行失败' }] };

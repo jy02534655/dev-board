@@ -96,6 +96,7 @@
     "approvalTitle": "待确认操作（MCP 发起）",
     "approvalUpdate": "更新脚本",
     "approvalDelete": "删除脚本",
+    "approvalRun": "执行脚本",
     "approvalApprove": "批准",
     "approvalReject": "拒绝",
     "approvalApproved": "已批准",

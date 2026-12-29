@@ -514,6 +514,20 @@ server.tool(
     if (args.confirm !== undefined) opts.confirm = args.confirm;
     if (args.confirm_note !== undefined) opts.confirm_note = args.confirm_note;
     if (args.session_id !== undefined) opts.session_id = args.session_id;
+    // gate=confirm 的高风险脚本：MCP 不能自己传 confirm 就等于人确认了——转人工确认队列，由 Web 界面批准后才执行
+    const sc = m.getScript(args.script_id, args.project_id);
+    if (sc.errors) return fail('脚本不存在', sc.errors);
+    if ((sc.data?.gate || 'none') === 'confirm') {
+      const ap = m.createApproval({
+        projectId: sc.data.project_id, entity: 'script', action: 'run', targetId: args.script_id, payload: opts,
+        reason: `MCP run_script（gate=confirm）${args.confirm_note ? `：${args.confirm_note}` : ''}`,
+      });
+      if (ap.errors) return fail('执行确认请求被拒绝', ap.errors);
+      return ok({
+        status: 'pending_approval', approval_id: ap.data.id, script_id: args.script_id,
+        message: '该脚本启用执行前确认门控（gate=confirm），MCP 不能自行确认：已进入 Web 界面「待确认操作」队列，由人工批准后执行。',
+      });
+    }
     const r = m.runScript(args.script_id, opts);
     if (r.errors) return fail('执行触发被拒绝', r.errors);
     return ok(r.data);

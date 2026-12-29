@@ -95,6 +95,7 @@
     "approvalTitle": "Pending approvals (from MCP)",
     "approvalUpdate": "Update script",
     "approvalDelete": "Delete script",
+    "approvalRun": "Run script",
     "approvalApprove": "Approve",
     "approvalReject": "Reject",
     "approvalApproved": "Approved",
