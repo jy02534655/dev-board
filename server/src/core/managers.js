@@ -675,7 +675,7 @@ export function getStage(id, projectId) {
   if (loc.errors) return locError(loc);
   const { entry, row } = loc;
   const data = normalizeStage(row);
-  const plans = pAll(entry, 'SELECT id, title, status, priority FROM plan WHERE stage_id = ? ORDER BY created_at ASC, id ASC', [id]);
+  const plans = pAll(entry, 'SELECT id, title, status, priority, category, created_at FROM plan WHERE stage_id = ? ORDER BY created_at ASC, id ASC', [id]);
   data.plans = plans;
   return { data };
 }

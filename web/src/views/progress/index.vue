@@ -161,12 +161,38 @@
               </span>
             </div>
 
-            <!-- 阶段内计划（按需展开） -->
+            <!-- 阶段内计划（按需展开）：多列自适应表格，点击标题打开计划详情，行内可快速复制提示词 -->
             <div v-if="expandedIds.has(s.id)" class="stage-plans">
-              <div v-if="stagePlans(s).length" class="stage-plans__list">
-                <div v-for="p in stagePlans(s)" :key="p.id" class="stage-plan-row">
-                  <el-tag size="small" :type="statusType(p.status)" effect="light">{{ $t('plan.status.' + p.status) }}</el-tag>
-                  <span class="stage-plan-row__title">{{ p.title }}</span>
+              <div v-if="stagePlans(s).length" class="stage-plans__table">
+                <div class="stage-plan-grid">
+                  <div class="stage-plan-grid__head">
+                    <span class="spg-cell spg-cell--status">{{ $t('common.status') }}</span>
+                    <span class="spg-cell spg-cell--title">{{ $t('common.name') }}</span>
+                    <span class="spg-cell spg-cell--priority">{{ $t('progress.colPriority') }}</span>
+                    <span class="spg-cell spg-cell--category">{{ $t('progress.colCategory') }}</span>
+                    <span class="spg-cell spg-cell--created">{{ $t('progress.colCreated') }}</span>
+                    <span class="spg-cell spg-cell--actions">{{ $t('common.actions') }}</span>
+                  </div>
+                  <div v-for="p in stagePlans(s)" :key="p.id" class="stage-plan-grid__row">
+                    <span class="spg-cell spg-cell--status">
+                      <el-tag size="small" :type="statusType(p.status)" effect="light">{{ $t('plan.status.' + p.status) }}</el-tag>
+                    </span>
+                    <span class="spg-cell spg-cell--title">
+                      <span class="stage-plan-title" :title="p.title" @click="openPlanDetail(p)">{{ p.title }}</span>
+                    </span>
+                    <span class="spg-cell spg-cell--priority">
+                      <el-tag v-if="p.priority" size="small" :type="priorityType(p.priority)" effect="dark">{{ p.priority }}</el-tag>
+                    </span>
+                    <span class="spg-cell spg-cell--category">
+                      <span v-if="p.category" class="stage-plan-text">{{ p.category }}</span>
+                    </span>
+                    <span class="spg-cell spg-cell--created">
+                      <span class="stage-plan-text">{{ formatDateTime(p.created_at) }}</span>
+                    </span>
+                    <span class="spg-cell spg-cell--actions">
+                      <CopyActions :id="p.id" type="plan" />
+                    </span>
+                  </div>
                 </div>
               </div>
               <div v-else class="stage-plans__empty">{{ $t('progress.noPlans') }}</div>
@@ -213,6 +239,10 @@
         <el-button type="primary" :loading="savingStage" @click="saveStage">{{ $t('common.save') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- 计划详情 / 编辑（从阶段卡计划行打开） -->
+    <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="loadAll" @deleted="loadAll" />
+    <PlanEdit ref="dialogRef" @submitSuccess="loadAll" />
   </div>
 </template>
 
@@ -221,8 +251,13 @@ import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { getProgressReport, exportProgressReport, getStage, addStage, editStage, removeStage } from '@/api/stage';
+import { getPlan } from '@/api/plan';
 import { useProjectStore } from '@/composition/projectStore';
+import { compositionDialogContainer } from '@/composition/dialog/Container';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import CopyActions from '@/components/CopyActions.vue';
+import PlanDetail from '@/views/plan/detail.vue';
+import PlanEdit from '@/views/plan/edit.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const { currentProjectId } = useProjectStore();
@@ -236,6 +271,14 @@ const allExpanded = computed(() => reportStages.value.length > 0 && reportStages
 
 const statusType = (s) => ({ planning: 'info', in_progress: 'warning', done: 'success', archived: 'info' }[s] || 'info');
 const milestoneType = (m) => ({ not_started: 'info', in_progress: 'warning', done: 'success' }[m] || 'info');
+const priorityType = (p) => ({ P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info' }[p] || 'info');
+const formatDateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 // 状态分布环形图
 const STATUS_COLORS = { planning: '#909399', in_progress: '#e6a23c', done: '#67c23a' };
@@ -360,6 +403,22 @@ const togglePlans = async (s) => {
   }
   expandedIds.value = next;
 };
+
+// 点击计划标题：拉完整数据后打开计划详情弹窗
+const detailRef = ref(null);
+const editCtrl = compositionDialogContainer();
+const openPlanDetail = async (row) => {
+  if (!row?.id) return;
+  try {
+    const full = await getPlan(row.id, currentProjectId.value);
+    detailRef.value?.showDialogByData(0, full || row);
+  } catch { /* 错误已由 request 层提示 */ }
+};
+const onEditFromDetail = (row) => {
+  detailRef.value?.hideDialog();
+  editCtrl.showEditDialog(row);
+};
+const onDetailClosed = () => { /* 无需额外处理 */ };
 const toggleAll = () => {
   if (allExpanded.value) {
     expandedIds.value = new Set();
@@ -509,10 +568,29 @@ watch(currentProjectId, loadAll, { immediate: true });
 .stage-card__weighted { flex: none; font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
 
 .stage-plans { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--border); }
-.stage-plans__list { display: flex; flex-direction: column; gap: 8px; }
-.stage-plan-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.stage-plan-row__title { color: var(--text-primary); }
+.stage-plans__table { margin-top: 4px; overflow-x: auto; }
+.stage-plan-grid { display: flex; flex-direction: column; min-width: 480px; }
+.stage-plan-grid__head,
+.stage-plan-grid__row { display: grid; grid-template-columns: 64px minmax(90px, 1fr) 48px 84px 108px 76px; align-items: center; gap: 6px; }
+.stage-plan-grid__head { border-bottom: 1px solid var(--border); }
+.stage-plan-grid__head .spg-cell { font-size: 12px; font-weight: 600; color: var(--text-secondary); padding: 6px 8px; }
+.stage-plan-grid__row { border-bottom: 1px solid var(--border); }
+.stage-plan-grid__row:last-child { border-bottom: none; }
+.spg-cell { padding: 7px 8px; font-size: 13px; min-width: 0; }
+.spg-cell--title { overflow: hidden; }
+.spg-cell--actions { text-align: center; }
+.stage-plan-title { color: var(--accent); cursor: pointer; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-plan-title:hover { text-decoration: underline; }
+.stage-plan-text { color: var(--text-secondary); font-size: 12px; white-space: nowrap; }
 .stage-plans__empty { font-size: 12px; color: var(--text-tertiary); }
+
+/* 窄屏：隐藏次要列，保证状态/名称/优先级/操作同屏 */
+@media (max-width: 900px) {
+  .stage-plan-grid__head,
+  .stage-plan-grid__row { grid-template-columns: 64px minmax(90px, 1fr) 48px 76px; }
+  .spg-cell--category,
+  .spg-cell--created { display: none; }
+}
 
 @media (max-width: 900px) {
   .kpi-row { grid-template-columns: repeat(3, 1fr); }
