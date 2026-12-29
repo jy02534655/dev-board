@@ -18,7 +18,15 @@
       "current": "Current",
       "switch": "Switch to this project",
       "switched": "Switched to project \"{name}\"",
-      "statusHint": "Click a status to view its list"
+      "statusHint": "Click a status to view its list",
+      "exportZip": "Export data package",
+      "importZip": "Import data package",
+      "exportDone": "Data package download started (zip: tables + attachments)",
+      "importConfirm": "This will replace all data of project \"{name}\" (including attachments) with the package content. This cannot be undone. Continue?",
+      "importDone": "Import done: {rows} rows, {files} attachments",
+      "importFail": "Import failed",
+      "exportFail": "Export failed",
+      "migrateHint": "Migrating machines: export the package on the old machine, create a project on the new machine, then import the package"
     }
   }
 }

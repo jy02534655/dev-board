@@ -98,6 +98,8 @@
                     <el-icon><Switch /></el-icon>{{ $t('project.card.switch') }}
                   </el-button>
                   <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(p)">{{ $t('common.edit') }}</el-button>
+                  <el-button size="small" link type="info" :title="$t('project.card.migrateHint')" @click="onExportZip(p)">{{ $t('project.card.exportZip') }}</el-button>
+                  <el-button size="small" link type="info" :title="$t('project.card.migrateHint')" @click="onPickImport(p)">{{ $t('project.card.importZip') }}</el-button>
                   <el-button size="small" link type="danger" @click="onRemove(p)">{{ $t('common.delete') }}</el-button>
                 </div>
               </div>
@@ -109,6 +111,7 @@
 
     <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
     <SyncDialog ref="syncRef" />
+    <input ref="zipInput" type="file" accept=".zip" class="zip-file-input" @change="onImportFile" />
   </div>
 </template>
 
@@ -118,7 +121,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Switch, FolderOpened, Folder, Calendar, Share, Lock } from '@element-plus/icons-vue';
-import { getAllProjects, removeProject } from '@/api/project';
+import { getAllProjects, removeProject, exportProjectZip, importProjectZip } from '@/api/project';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import { registerPageRefresher } from '@/composition/table/pageRefresh';
@@ -168,6 +171,51 @@ const onRemove = (row) => {
       ElMessage.success(t('message.deleteSuccess'));
       fetchList();
     }).catch(() => {});
+};
+
+// 数据包导出/导入（换机迁移）：zip = 数据表 + 附件，导入为全量替换
+const zipInput = ref(null);
+let importTarget = null;
+const onExportZip = async (p) => {
+  try {
+    const { blob, filename } = await exportProjectZip(p.id);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    ElMessage.success(t('project.card.exportDone'));
+  } catch (err) {
+    ElMessage.error(err?.message || t('project.card.exportFail'));
+  }
+};
+const onPickImport = (p) => {
+  importTarget = p;
+  if (zipInput.value) { zipInput.value.value = ''; zipInput.value.click(); }
+};
+const onImportFile = async (e) => {
+  const file = e.target.files?.[0];
+  const target = importTarget;
+  if (!file || !target) return;
+  try {
+    await ElMessageBox.confirm(
+      t('project.card.importConfirm', { name: target.name }), t('project.card.importZip'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') },
+    );
+  } catch { importTarget = null; return; }
+  try {
+    const r = await importProjectZip(target.id, file);
+    ElMessage.success(t('project.card.importDone', { rows: r.imported_rows || 0, files: r.uploads_restored || 0 }));
+    fetchList();
+  } catch (err) {
+    ElMessage.error(err?.message || t('project.card.importFail'));
+  } finally {
+    importTarget = null;
+    if (zipInput.value) zipInput.value.value = '';
+  }
 };
 
 // 点击状态彩标：切换项目并跳到对应状态 tab
@@ -280,6 +328,8 @@ onMounted(() => { fetchList(); });
 .pill-in_progress { color: var(--warning); }
 .pill-done, .pill-fixed, .pill-verified { color: var(--success); }
 .pill-open { color: var(--danger); }
+
+.zip-file-input { display: none; }
 
 /* 窄屏适配 */
 @media (max-width: 480px) {

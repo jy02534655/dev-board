@@ -18,7 +18,15 @@
       "current": "当前项目",
       "switch": "切换到该项目",
       "switched": "已切换到项目「{name}」",
-      "statusHint": "点击状态可查看对应列表"
+      "statusHint": "点击状态可查看对应列表",
+      "exportZip": "导出数据包",
+      "importZip": "导入数据包",
+      "exportDone": "数据包已开始下载（zip：数据表 + 附件）",
+      "importConfirm": "将用数据包内容全量替换项目「{name}」的数据（含附件），不可撤销。确定继续？",
+      "importDone": "导入完成：{rows} 行数据，{files} 个附件",
+      "importFail": "导入失败",
+      "exportFail": "导出失败",
+      "migrateHint": "换机迁移：旧机器导出数据包 → 新机器新建同路径项目 → 导入数据包"
     }
   }
 }

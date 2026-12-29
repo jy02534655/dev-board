@@ -1,6 +1,8 @@
 // routes/backup.js — 项目库备份与恢复：手动快照 / 快照列表 / 文件恢复 / JSON 导出 / JSON 导入
 import { Router } from 'express';
+import express from 'express';
 import * as b from '../core/backup.js';
+import { exportProjectZip, importProjectZip } from '../core/projectZip.js';
 import { getProjectDb, regGet } from '../core/db.js';
 
 const router = Router();
@@ -56,6 +58,31 @@ router.post('/import', (req, res) => {
   const r = resolveProjectPath(req.body?.project_id);
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   const out = b.importProjectData(req.body.project_id, req.body?.data, { confirm: req.body?.confirm === true });
+  if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
+  res.json({ success: true, data: out.data });
+});
+
+// 导出项目数据包（zip：数据表 + 附件）：GET /api/export/zip?project_id=
+router.get('/export/zip', (req, res) => {
+  const r = resolveProjectPath(req.query.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  const out = exportProjectZip(req.query.project_id);
+  if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(out.data.filename)}`);
+  res.setHeader('Content-Length', String(out.data.buffer.length));
+  res.send(out.data.buffer);
+});
+
+// 导入项目数据包（zip）：POST /api/import/zip?project_id=&confirm=true，body 为 zip 二进制
+// 换机恢复：新机器上先用目标路径建一个项目，再把旧机器导出的 zip 导入即可（全量替换目标项目数据）
+router.post('/import/zip', express.raw({ type: '*/*', limit: '200mb' }), (req, res) => {
+  const projectId = String(req.query.project_id || '');
+  if (!projectId) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: 'project_id 为必填项' }] });
+  const r = resolveProjectPath(projectId);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  const body = Buffer.isBuffer(req.body) ? req.body : null;
+  const out = importProjectZip(projectId, body, { confirm: String(req.query.confirm) === 'true' });
   if (out.errors) return res.status(400).json({ success: false, errors: out.errors });
   res.json({ success: true, data: out.data });
 });

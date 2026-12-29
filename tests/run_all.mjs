@@ -118,6 +118,9 @@ try {
   // 4.1.11 同步冲突按字段合并单元（web/src/utils/conflictMerge.js）
   await runStep('冲突按字段合并单元', process.execPath, ['tests/conflict_merge_unit.mjs']);
 
+  // 4.1.12 项目数据包（zip 导出/导入）单元
+  await runStep('项目数据包单元', process.execPath, ['tests/project_zip_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 
