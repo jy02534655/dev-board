@@ -1,6 +1,6 @@
 // tests/graph_view_unit.mjs — 关系图视图纯逻辑单元（web/src/utils/graphView.js）：
 // 需求聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
-import { buildGraphView, orderColumns, layoutColumns, layoutForce, edgePath, LAYOUT_KINDS, isOpenNode, traceChain, edgeKey, CLOSED_BUG, NODE_W, NODE_H, COL_W, PAD_X } from '../web/src/utils/graphView.js';
+import { buildGraphView, orderColumns, layoutColumns, layoutForce, edgePath, LAYOUT_KINDS, isOpenNode, traceChain, edgeKey, isDense, DENSE_THRESHOLD, CLOSED_BUG, NODE_W, NODE_H, COL_W, PAD_X } from '../web/src/utils/graphView.js';
 
 const fails = [];
 const ok = (name, cond, extra = '') => {
@@ -237,6 +237,14 @@ const ids = (v) => v.visible.map((n) => n.id).sort().join(',');
   const pForce = edgePath(a, b, 'force');
   ok('路由：分层 = 右缘出发的贝塞尔', pCol.startsWith(`M ${a.x + NODE_W} ${a.y + NODE_H / 2}`) && pCol.includes(' C '), pCol);
   ok('路由：力导向 = 中心到中心的直线', pForce === `M ${a.x + NODE_W / 2} ${a.y + NODE_H / 2} L ${b.x + NODE_W / 2} ${b.y + NODE_H / 2}`, pForce);
+}
+
+// 13. 大图降级阈值
+{
+  ok('大图阈值 = 200', DENSE_THRESHOLD === 200, String(DENSE_THRESHOLD));
+  ok('阈值内不降级（200 个节点仍画文字）', isDense(200) === false);
+  ok('超过阈值降级（201 个节点精简文字）', isDense(201) === true);
+  ok('空图不降级', isDense(0) === false);
 }
 
 if (fails.length) {

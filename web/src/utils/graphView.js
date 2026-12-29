@@ -21,6 +21,13 @@ const ORPHAN_SHOW = new Set(['open', 'in_progress']);
 
 export const edgeKey = (e) => `${e.from}->${e.to}#${e.kind}`;
 
+// 大图降级阈值：可见节点超过这个数就精简节点文字（只画色块，选中/悬停时再显示），
+// 每个节点少渲染 2~3 个 <text>，滚动/缩放时 SVG 重绘轻很多。
+export const DENSE_THRESHOLD = 200;
+export function isDense(nodeCount, threshold = DENSE_THRESHOLD) {
+  return Number(nodeCount) > threshold;
+}
+
 export function isOpenNode(n) {
   if (n.kind === 'requirement') return !OPEN_REQ_DONE.has(n.status);
   if (n.kind === 'plan') return n.status !== 'done';

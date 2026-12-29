@@ -41,6 +41,7 @@
     "hoverTip": "单击可高亮上下游链路",
     "layoutLabel": "布局",
     "layoutColumns": "分层视图",
-    "layoutForce": "力导向视图"
+    "layoutForce": "力导向视图",
+    "denseHint": "节点较多（{n} 个），已精简节点文字：放大或选中 / 悬停节点查看详情"
   }
 }

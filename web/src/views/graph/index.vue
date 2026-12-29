@@ -45,6 +45,7 @@
             </el-select>
             <el-button size="small" link @click="fitView">{{ $t('graph.fit') }}</el-button>
             <el-button size="small" link @click="resetView">{{ $t('graph.reset') }}</el-button>
+            <span v-if="dense" class="graph-toolbar__dense">{{ $t('graph.denseHint', { n: renderedNodes.length }) }}</span>
             <span class="graph-toolbar__hint">{{ $t('graph.zoomHint') }}</span>
           </div>
 
@@ -64,12 +65,14 @@
                     <title>{{ n.label }}</title>
                     <rect :width="NODE_W" :height="NODE_H" rx="8" />
                     <rect class="graph-node__bar" :width="4" :height="NODE_H" rx="2" />
-                    <text :x="14" :y="18" class="graph-node__label">{{ clip(n.label) }}</text>
-                    <text :x="14" :y="34" class="graph-node__code">{{ clip(n.code || n.status || '', 12) }}</text>
-                    <text v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
-                      class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }">
-                      {{ n.expanded ? '▾' : '▸' }} Bug {{ n.bug_total }}{{ n.bug_open ? ` · ${n.bug_open}` : '' }}
-                    </text>
+                    <template v-if="showNodeText(n)">
+                      <text :x="14" :y="18" class="graph-node__label">{{ clip(n.label) }}</text>
+                      <text :x="14" :y="34" class="graph-node__code">{{ clip(n.code || n.status || '', 12) }}</text>
+                      <text v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
+                        class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }">
+                        {{ n.expanded ? '▾' : '▸' }} Bug {{ n.bug_total }}{{ n.bug_open ? ` · ${n.bug_open}` : '' }}
+                      </text>
+                    </template>
                   </g>
                 </g>
               </g>
@@ -123,7 +126,7 @@ import { useI18n } from 'vue-i18n';
 import { getRelationGraph } from '@/api/graph';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import { KINDS, NODE_W, NODE_H, layoutColumns, layoutForce, edgePath, buildGraphView, traceChain, edgeKey } from '@/utils/graphView';
+import { KINDS, NODE_W, NODE_H, layoutColumns, layoutForce, edgePath, buildGraphView, traceChain, edgeKey, isDense } from '@/utils/graphView';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -208,6 +211,10 @@ const renderedNodes = computed(() => {
   }
   return out;
 });
+
+// 大图降级：节点数超过阈值时只画色块（文字/徽标只在选中或悬停的那个节点上显示）
+const dense = computed(() => isDense(renderedNodes.value.length));
+const showNodeText = (n) => !dense.value || n.id === selectedId.value || n.id === hover.value.id;
 
 // 把视图限制在内容边界内：内容比视窗小时居中，否则不得拖出单边
 const clampPan = () => {
@@ -460,6 +467,7 @@ onBeforeUnmount(() => {
 .graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 8px; }
 .graph-toolbar__pct { font-size: 12px; color: var(--text-secondary); min-width: 40px; font-variant-numeric: tabular-nums; }
 .graph-toolbar__hint { margin-left: auto; font-size: 12px; color: var(--text-tertiary); }
+.graph-toolbar__dense { font-size: 12px; color: #e6a23c; }
 .graph-wrap { min-height: 240px; }
 .graph-canvas { position: relative; height: calc(100vh - 300px); min-height: 300px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-secondary); cursor: grab; user-select: none; touch-action: none; }
 .graph-canvas--dragging { cursor: grabbing; }

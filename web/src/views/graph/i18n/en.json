@@ -41,6 +41,7 @@
     "hoverTip": "Click to highlight its chain",
     "layoutLabel": "Layout",
     "layoutColumns": "Layered",
-    "layoutForce": "Force-directed"
+    "layoutForce": "Force-directed",
+    "denseHint": "Many nodes ({n}): node labels are simplified — zoom in or hover / select a node for details"
   }
 }
