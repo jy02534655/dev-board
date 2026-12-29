@@ -1,7 +1,7 @@
 {
   "graph": {
     "title": "Relation Graph",
-    "subtitle": "Requirement → Plan → Bug → Script links at a glance",
+    "subtitle": "Stage → Requirement → Plan → Bug → Script links at a glance",
     "scopeAll": "All",
     "scopeOpen": "Open only",
     "refresh": "Refresh",
@@ -9,6 +9,7 @@
     "edgesCount": "{n} links",
     "openPage": "Open page",
     "kind": {
+      "stage": "Stage",
       "requirement": "Requirement",
       "plan": "Plan",
       "bug": "Bug",
@@ -18,7 +19,7 @@
     "zoomOut": "Zoom out",
     "fit": "Fit to view",
     "reset": "Reset view",
-    "zoomHint": "Scroll to zoom · drag to pan · click a node to highlight its chain · double-click a plan to expand bugs",
+    "zoomHint": "Scroll to zoom · drag to pan · click a node to highlight its chain · double-click a plan to expand bugs · click a stage node to focus that category",
     "focusAll": "All requirements",
     "focusThisReq": "Focus this requirement",
     "focusAllReq": "Show all requirements",
@@ -42,6 +43,11 @@
     "layoutLabel": "Layout",
     "layoutColumns": "Layered",
     "layoutForce": "Force-directed",
-    "denseHint": "Many nodes ({n}): node labels are simplified — zoom in or hover / select a node for details"
+    "denseHint": "Many nodes ({n}): node labels are simplified — zoom in or hover / select a node for details",
+    "focusStageAll": "All stages",
+    "focusThisStage": "Focus this stage",
+    "focusAllStage": "Show all stages",
+    "factPlans": "Plans",
+    "factReqCover": "Requirement coverage"
   }
 }

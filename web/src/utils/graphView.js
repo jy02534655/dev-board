@@ -1,10 +1,12 @@
 // graphView.js — 关系图纯逻辑（无 DOM、可单测）：范围/需求聚焦过滤、Bug 折叠、列内排序
 // 关系图在「需求/计划多、Bug 几百条」时全图铺开没有参考价值：
-// - 按需求聚焦（focusReq）只看一个需求的子树；
+// - 按需求聚焦（focusReq）只看一个需求的子树，按阶段聚焦（focusStage）只看进度报表里的一个分类；
 // - Bug 默认折叠在所属计划下（计划节点上用计数徽标表示），展开后才进图；
-// - 列内按父节点位置排序，让同一需求的计划、同一计划的 Bug 挨在一起，减少连线交叉。
+// - 列内按父节点位置排序，让同一阶段/同一需求的计划、同一计划的 Bug 挨在一起，减少连线交叉。
 
-export const KINDS = ['requirement', 'plan', 'bug', 'script'];
+export const KINDS = ['stage', 'requirement', 'plan', 'bug', 'script'];
+// 没有阶段（项目没建阶段）时不出空的阶段列，保持原来的四列
+const BASE_KINDS = ['requirement', 'plan', 'bug', 'script'];
 export const NODE_W = 200;
 export const NODE_H = 44;
 export const ROW_H = 58;
@@ -29,6 +31,7 @@ export function isDense(nodeCount, threshold = DENSE_THRESHOLD) {
 }
 
 export function isOpenNode(n) {
+  if (n.kind === 'stage') return n.status !== 'done';
   if (n.kind === 'requirement') return !OPEN_REQ_DONE.has(n.status);
   if (n.kind === 'plan') return n.status !== 'done';
   if (n.kind === 'bug') return !CLOSED_BUG.has(n.status);
@@ -38,7 +41,7 @@ export function isOpenNode(n) {
 function groupParents(edges) {
   const parents = new Map();
   for (const e of edges) {
-    if (e.kind !== 'requirement_plan' && e.kind !== 'plan_bug') continue;
+    if (e.kind !== 'requirement_plan' && e.kind !== 'plan_bug' && e.kind !== 'stage_plan') continue;
     if (!parents.has(e.to)) parents.set(e.to, []);
     parents.get(e.to).push(e.from);
   }
@@ -60,14 +63,49 @@ function sortByParents(nodes, parents, order) {
   return nodes.slice().sort((a, b) => rank.get(a.id) - rank.get(b.id));
 }
 
-// 四列排序：需求 / 计划（按所属需求在需求列的位置）/ Bug（按所属计划在计划列的位置）/ 脚本
+// 计划列排序：先按所属阶段（阶段列位置），同一阶段内再按所属需求（需求列位置）；
+// 没挂阶段的计划排在所有阶段之后，按需求分组。
+function sortPlans(plans, parents, stageIdx, reqIdx) {
+  const MAX = Number.MAX_SAFE_INTEGER;
+  const keyOf = (n) => {
+    let s = MAX;
+    let r = MAX;
+    for (const p of parents.get(n.id) || []) {
+      if (stageIdx.has(p)) { if (stageIdx.get(p) < s) s = stageIdx.get(p); continue; }
+      if (reqIdx.has(p) && reqIdx.get(p) < r) r = reqIdx.get(p);
+    }
+    return [s, r];
+  };
+  const keys = new Map(plans.map((n) => [n.id, keyOf(n)]));
+  return plans.slice().sort((a, b) => {
+    const ka = keys.get(a.id);
+    const kb = keys.get(b.id);
+    return ka[0] - kb[0] || ka[1] - kb[1];
+  });
+}
+
+// 需求列：有阶段的按阶段顺序排（stage_ref → 阶段列位置），同一阶段内保持原顺序；没阶段的排后面
+function sortByStageRef(reqs, stages) {
+  const idx = new Map(stages.map((n, i) => [n.ref, i]));
+  const rank = (n) => (n.stage_ref !== undefined && idx.has(n.stage_ref) ? idx.get(n.stage_ref) : Number.MAX_SAFE_INTEGER);
+  return reqs.slice().sort((a, b) => rank(a) - rank(b));
+}
+
+// 列排序：阶段（若有）/ 需求 / 计划（按所属阶段、需求在各自列的位置）/ Bug（按所属计划在计划列的位置）/ 脚本
 export function orderColumns(visible, edges) {
   const parents = groupParents(edges);
   const pick = (k) => visible.filter((n) => n.kind === k);
-  const reqs = pick('requirement');
-  const plans = sortByParents(pick('plan'), parents, reqs.map((n) => n.id));
+  const stages = pick('stage');
+  const reqsAll = pick('requirement');
+  const reqs = stages.length ? sortByStageRef(reqsAll, stages) : reqsAll;
+  const stageIdx = new Map(stages.map((n, i) => [n.id, i]));
+  const reqIdx = new Map(reqs.map((n, i) => [n.id, i]));
+  const plans = sortPlans(pick('plan'), parents, stageIdx, reqIdx);
   const bugs = sortByParents(pick('bug'), parents, plans.map((n) => n.id));
-  return [reqs, plans, bugs, pick('script')];
+  const cols = [];
+  if (stages.length) cols.push(stages);
+  for (const k of BASE_KINDS) cols.push(k === 'requirement' ? reqs : k === 'plan' ? plans : k === 'bug' ? bugs : pick(k));
+  return cols;
 }
 
 // 选中节点的上下游链路：沿边方向做可达性遍历（只走传进来的可见边）。
@@ -110,7 +148,7 @@ export function traceChain(edges, startId) {
 // 顶部对齐时同一行就是同一组（需求 ↔ 它的计划）。
 export function layoutColumns(columns) {
   const maxLen = Math.max(1, ...columns.map((c) => c.length));
-  const width = PAD_X * 2 + KINDS.length * COL_W - (COL_W - NODE_W);
+  const width = PAD_X * 2 + columns.length * COL_W - (COL_W - NODE_W);
   const height = PAD_Y * 2 + maxLen * ROW_H;
   const pos = new Map();
   columns.forEach((col, ci) => {
@@ -226,10 +264,11 @@ export function edgePath(a, b, layoutKind = 'columns') {
  * @param {Array} p.edges 后端边
  * @param {'all'|'open'} p.scope 范围：全部 / 只看未完成
  * @param {string} p.focusReq 需求 key（空 = 全部需求）
+ * @param {string} p.focusStage 阶段 id（空 = 全部阶段；对应进度报表里的「分类」）
  * @param {Set<string>} p.expandedPlans 已展开 Bug 的计划节点 id（plan:xxx）
  * @returns {{visible: Array, columns: Array[Array], planBugStats: Map, foldedBugCount: number}}
  */
-export function buildGraphView({ nodes = [], edges = [], scope = 'all', focusReq = '', expandedPlans = new Set() } = {}) {
+export function buildGraphView({ nodes = [], edges = [], scope = 'all', focusReq = '', focusStage = '', expandedPlans = new Set() } = {}) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   // 计划下 Bug 统计（不受范围/聚焦影响，用于计划节点徽标与详情）
@@ -255,8 +294,26 @@ export function buildGraphView({ nodes = [], edges = [], scope = 'all', focusReq
         if (e.kind === 'requirement_plan') { focusKeep.add(e.to); plans.add(e.to); }
         else if (e.kind === 'requirement_bug') focusKeep.add(e.to);
       }
+      for (const e of edges) if (e.kind === 'stage_plan' && plans.has(e.to)) focusKeep.add(e.from); // 所属阶段一并带上
       for (const e of edges) if (e.kind === 'plan_bug' && plans.has(e.from)) focusKeep.add(e.to);
       for (const e of edges) if (e.kind === 'script_link' && focusKeep.has(e.from)) focusKeep.add(e.to);
+    }
+  }
+
+  // 阶段聚焦（进度报表的分类）：阶段本身 + 它的计划 + 这些计划归属的需求 + 它们的 Bug + 相关脚本
+  if (focusStage) {
+    const stageId = `stage:${focusStage}`;
+    if (byId.has(stageId)) {
+      const keep = new Set([stageId]);
+      const plans = new Set();
+      const reqs = new Set();
+      const bugs = new Set();
+      for (const e of edges) if (e.kind === 'stage_plan' && e.from === stageId) { keep.add(e.to); plans.add(e.to); }
+      for (const e of edges) if (e.kind === 'requirement_plan' && plans.has(e.to)) { keep.add(e.from); reqs.add(e.from); }
+      for (const e of edges) if (e.kind === 'plan_bug' && plans.has(e.from)) { keep.add(e.to); bugs.add(e.to); }
+      for (const e of edges) if (e.kind === 'requirement_bug' && reqs.has(e.from)) { keep.add(e.to); bugs.add(e.to); }
+      for (const e of edges) if (e.kind === 'script_link' && (plans.has(e.from) || bugs.has(e.from))) keep.add(e.to);
+      focusKeep = focusKeep ? new Set([...focusKeep].filter((id) => keep.has(id))) : keep;
     }
   }
 

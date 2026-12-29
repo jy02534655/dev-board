@@ -1,4 +1,4 @@
-<!-- index.vue — 关系图：需求 → 计划 → Bug → 脚本 的关联一览（分层布局，SVG 绘制，可缩放平移；Bug 默认折叠在计划下） -->
+<!-- index.vue — 关系图：阶段（进度报表的分类）→ 需求 → 计划 → Bug → 脚本 的关联一览（分层布局，SVG 绘制，可缩放平移；Bug 默认折叠在计划下） -->
 <template>
   <div class="page-view">
     <div class="page-section">
@@ -8,6 +8,10 @@
           <span class="section-subtitle">{{ $t('graph.subtitle') }}</span>
         </div>
         <div class="section-header__right">
+          <el-select v-if="stageOptions.length" v-model="focusStage" size="small" clearable class="graph-stage" :placeholder="$t('graph.focusStageAll')">
+            <el-option value="" :label="$t('graph.focusStageAll')" />
+            <el-option v-for="s in stageOptions" :key="s.value" :value="s.value" :label="s.label" />
+          </el-select>
           <el-select v-model="focusReq" size="small" filterable clearable class="graph-req" :placeholder="$t('graph.focusAll')">
             <el-option value="" :label="$t('graph.focusAll')" />
             <el-option v-for="r in requirementOptions" :key="r.value" :value="r.value" :label="r.label" />
@@ -21,7 +25,7 @@
       </div>
 
       <div class="graph-legend">
-        <span v-for="k in KINDS" :key="k" class="graph-legend__item">
+        <span v-for="k in legendKinds" :key="k" class="graph-legend__item">
           <i class="graph-legend__dot" :class="`dot--${k}`" />{{ $t(`graph.kind.${k}`) }}
           <b>{{ countLabel(k) }}</b>
         </span>
@@ -67,7 +71,9 @@
                     <rect class="graph-node__bar" :width="4" :height="NODE_H" rx="2" />
                     <template v-if="showNodeText(n)">
                       <text :x="14" :y="18" class="graph-node__label">{{ clip(n.label) }}</text>
-                      <text :x="14" :y="34" class="graph-node__code">{{ clip(n.code || n.status || '', 12) }}</text>
+                      <text :x="14" :y="34" class="graph-node__code">{{ nodeSub(n) }}</text>
+                      <rect v-if="n.kind === 'stage'" class="graph-node__progress" x="14" :y="NODE_H - 6"
+                        :width="Math.max(0, ((NODE_W - 24) * (n.percent || 0)) / 100)" height="2" rx="1" />
                       <text v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
                         class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }">
                         {{ n.expanded ? '▾' : '▸' }} Bug {{ n.bug_total }}{{ n.bug_open ? ` · ${n.bug_open}` : '' }}
@@ -81,7 +87,9 @@
               <div class="graph-hover__title">
                 <i class="graph-legend__dot" :class="`dot--${hoverNode.kind}`" />{{ hoverNode.label }}
               </div>
-              <div class="graph-hover__meta">{{ $t(`graph.kind.${hoverNode.kind}`) }} · <span class="mono">{{ hoverNode.code }}</span></div>
+              <div class="graph-hover__meta">
+                {{ $t(`graph.kind.${hoverNode.kind}`) }}<template v-if="hoverNode.code"> · <span class="mono">{{ hoverNode.code }}</span></template>
+              </div>
               <div v-for="row in hoverFacts" :key="row.k" class="graph-hover__row">
                 <span>{{ row.k }}</span><b>{{ row.v }}</b>
               </div>
@@ -93,8 +101,14 @@
             <div class="graph-detail__main">
               <el-tag size="small" :type="tagType(selected.kind)">{{ $t(`graph.kind.${selected.kind}`) }}</el-tag>
               <span class="graph-detail__label">{{ selected.label }}</span>
-              <span class="graph-detail__code mono">{{ selected.code }}</span>
+              <span v-if="selected.code" class="graph-detail__code mono">{{ selected.code }}</span>
               <span v-if="selected.status" class="graph-detail__status">{{ statusText(selected) }}</span>
+              <span v-if="selected.kind === 'stage'" class="graph-detail__status">
+                {{ $t('graph.factPlans') }} {{ selected.plan_done }}/{{ selected.plan_total }} · {{ selected.percent }}%
+              </span>
+              <span v-if="selected.kind === 'stage' && selected.requirement_total" class="graph-detail__status">
+                {{ $t('graph.factReqCover') }} {{ selected.requirement_done }}/{{ selected.requirement_total }}
+              </span>
               <span v-if="selected.kind === 'plan' && selected.test_state" class="graph-detail__status">
                 {{ $t('graph.factTest') }}：{{ $t(`graph.testState.${selected.test_state}`) }}
               </span>
@@ -104,6 +118,9 @@
               <span v-if="chain" class="graph-detail__status">{{ $t('graph.chainStat', { up: chain.up.size, down: chain.down.size }) }}</span>
             </div>
             <div class="graph-detail__actions">
+              <el-button v-if="selected.kind === 'stage'" size="small" type="primary" link @click="toggleFocusStage(selected)">
+                {{ focusStage === selected.ref ? $t('graph.focusAllStage') : $t('graph.focusThisStage') }}
+              </el-button>
               <el-button v-if="selected.kind === 'requirement'" size="small" type="primary" link @click="toggleFocusReq(selected)">
                 {{ focusReq === selected.ref ? $t('graph.focusAllReq') : $t('graph.focusThisReq') }}
               </el-button>
@@ -137,6 +154,7 @@ const loading = ref(false);
 const scope = ref('all');
 const layoutKind = ref('columns'); // 'columns' 分层四列 / 'force' 力导向
 const selectedId = ref('');
+const focusStage = ref(''); // '' = 全部阶段；否则阶段 id（进度报表里的分类）
 const focusReq = ref(''); // '' = 全部需求；否则需求 key
 const expandedPlans = ref(new Set()); // 已展开 Bug 的计划节点 id（plan:xxx）
 
@@ -161,6 +179,7 @@ const view = computed(() => buildGraphView({
   edges: graph.value.edges,
   scope: scope.value,
   focusReq: focusReq.value,
+  focusStage: focusStage.value,
   expandedPlans: expandedPlans.value,
 }));
 const visibleNodes = computed(() => view.value.visible);
@@ -178,6 +197,13 @@ const layout = computed(() => (layoutKind.value === 'force'
 const requirementOptions = computed(() => graph.value.nodes
   .filter((n) => n.kind === 'requirement')
   .map((n) => ({ value: n.ref, label: `${n.code || n.ref} ${n.label}` })));
+
+// 阶段下拉（进度报表里的「分类」）：项目没建阶段时整个下拉不出现，图也回到四列
+const stageOptions = computed(() => graph.value.nodes
+  .filter((n) => n.kind === 'stage')
+  .map((n) => ({ value: n.ref, label: `${n.label}（${n.plan_done}/${n.plan_total}）` })));
+// 图例：没有阶段节点的项目不显示「阶段 0」
+const legendKinds = computed(() => KINDS.filter((k) => k !== 'stage' || stageOptions.value.length > 0));
 
 const countLabel = (kind) => {
   const vis = visibleNodes.value.filter((n) => n.kind === kind).length;
@@ -343,12 +369,14 @@ const onNodeHover = (n, e) => { hover.value = { id: n.id, x: 0, y: 0 }; placeHov
 const onNodeHoverMove = (e) => { if (hover.value.id) placeHover(e); };
 const onNodeHoverLeave = () => { hover.value = { id: '', x: 0, y: 0 }; };
 
-// 悬停浮层里的属性行（计划看测试状态 / 优先级，Bug 看严重度，计划带 Bug 统计）
+// 悬停浮层里的属性行（计划看测试状态 / 优先级，Bug 看严重度，计划带 Bug 统计，阶段看计划数 / 需求覆盖）
 const hoverFacts = computed(() => {
   const n = hoverNode.value;
   if (!n) return [];
   const out = [];
-  if (n.status) out.push({ k: t('graph.factStatus'), v: n.status });
+  if (n.status) out.push({ k: t('graph.factStatus'), v: n.kind === 'stage' ? t(`progress.milestone.${n.status}`) : n.status });
+  if (n.kind === 'stage') out.push({ k: t('graph.factPlans'), v: `${n.plan_done}/${n.plan_total} · ${n.percent}%` });
+  if (n.kind === 'stage' && n.requirement_total) out.push({ k: t('graph.factReqCover'), v: `${n.requirement_done}/${n.requirement_total}` });
   if (n.kind === 'plan' && n.test_state) out.push({ k: t('graph.factTest'), v: t(`graph.testState.${n.test_state}`) });
   if (n.kind === 'plan' && n.priority) out.push({ k: t('graph.factPriority'), v: n.priority });
   if (n.kind === 'bug' && n.severity) out.push({ k: t('graph.factSeverity'), v: n.severity });
@@ -367,20 +395,29 @@ const onNodeDblClick = (n) => { if (n.kind === 'plan' && planBugStats.value.has(
 
 // 只看此需求 / 看全部需求
 const toggleFocusReq = (n) => { focusReq.value = focusReq.value === n.ref ? '' : n.ref; };
+// 只看此阶段 / 看全部阶段
+const toggleFocusStage = (n) => { focusStage.value = focusStage.value === n.ref ? '' : n.ref; };
+
+// 节点第二行文字：阶段看「完成/计划 · 完成度」，其他看编码或状态
+const nodeSub = (n) => {
+  if (n.kind === 'stage') return `${n.plan_done}/${n.plan_total} · ${n.percent}%`;
+  return clip(n.code || n.status || '', 12);
+};
 
 const clip = (s, max = 16) => {
   const str = String(s || '');
   return str.length > max ? `${str.slice(0, max - 1)}…` : str;
 };
 
-const tagType = (kind) => ({ requirement: '', plan: 'success', bug: 'danger', script: 'warning' }[kind] || 'info');
+const tagType = (kind) => ({ stage: 'info', requirement: '', plan: 'success', bug: 'danger', script: 'warning' }[kind] || 'info');
 const statusText = (n) => {
+  if (n.kind === 'stage') return n.status ? t(`progress.milestone.${n.status}`) : '';
   if (n.kind === 'script') return n.status || '';
   return n.status || '';
 };
 
 const openPage = (n) => {
-  const map = { requirement: '/requirements', plan: '/plans', bug: '/bugs', script: '/scripts' };
+  const map = { stage: '/progress', requirement: '/requirements', plan: '/plans', bug: '/bugs', script: '/scripts' };
   const path = map[n.kind];
   if (path) router.push(n.kind === 'requirement' ? { path, query: { q: n.code || n.ref } } : { path });
 };
@@ -393,6 +430,7 @@ const load = async () => {
     graph.value = { nodes: r?.nodes || [], edges: r?.edges || [] };
     if (!graph.value.nodes.some((n) => n.id === selectedId.value)) selectedId.value = '';
     if (focusReq.value && !graph.value.nodes.some((n) => n.id === `req:${focusReq.value}`)) focusReq.value = '';
+    if (focusStage.value && !graph.value.nodes.some((n) => n.id === `stage:${focusStage.value}`)) focusStage.value = '';
   } catch {
     graph.value = { nodes: [], edges: [] };
   } finally { loading.value = false; }
@@ -403,6 +441,12 @@ watch(scope, () => { selectedId.value = ''; });
 // 切换需求聚焦：清掉选中，并把视图回到 100% 顶部（子图通常小得多）
 watch(focusReq, (v) => {
   if (v === undefined || v === null) { focusReq.value = ''; return; }
+  selectedId.value = '';
+  resetView();
+});
+// 切换阶段聚焦（分类）：同样清掉选中并回到 100% 顶部
+watch(focusStage, (v) => {
+  if (v === undefined || v === null) { focusStage.value = ''; return; }
   selectedId.value = '';
   resetView();
 });
@@ -451,6 +495,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.graph-stage { width: 170px; }
 .graph-req { width: 210px; }
 .graph-scope { width: 130px; }
 .graph-layout { width: 118px; }
@@ -459,6 +504,7 @@ onBeforeUnmount(() => {
 .graph-legend__dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .graph-legend__folded { color: var(--text-tertiary); }
 .graph-legend__edges { color: var(--text-tertiary); margin-left: auto; }
+.dot--stage { background: #9b59b6; }
 .dot--requirement { background: #409eff; }
 .dot--plan { background: #67c23a; }
 .dot--bug { background: #f56c6c; }
@@ -475,12 +521,15 @@ onBeforeUnmount(() => {
 
 .graph-edge { fill: none; stroke: var(--border); stroke-width: 1.4; opacity: 0.9; }
 .graph-edge--active { stroke: var(--accent, #409eff); stroke-width: 2; opacity: 1; }
+.edge--stage_plan { stroke: #9b59b6; opacity: 0.45; }
+.graph-edge--active.edge--stage_plan { stroke: #9b59b6; stroke-width: 2; opacity: 1; }
 .edge--requirement_bug { stroke-dasharray: 4 3; }
 .edge--script_link { stroke-dasharray: 2 3; }
 
 .graph-node { cursor: pointer; }
 .graph-node rect { fill: var(--bg-primary, #fff); stroke: var(--border); stroke-width: 1; }
 .graph-node__bar { fill: #909399; }
+.node--stage .graph-node__bar { fill: #9b59b6; }
 .node--requirement .graph-node__bar { fill: #409eff; }
 .node--plan .graph-node__bar { fill: #67c23a; }
 .node--bug .graph-node__bar { fill: #f56c6c; }
@@ -488,6 +537,7 @@ onBeforeUnmount(() => {
 .graph-node__label { font-size: 12px; fill: var(--text-primary); }
 .graph-node__code { font-size: 10px; fill: var(--text-tertiary); }
 .graph-node__badge { font-size: 10px; fill: var(--text-tertiary); }
+.graph-node__progress { fill: #9b59b6; opacity: 0.55; pointer-events: none; }
 .graph-node__badge--open { fill: #f56c6c; }
 .graph-node--active rect { stroke: var(--accent, #409eff); stroke-width: 2; }
 .graph-node--dim { opacity: 0.25; }

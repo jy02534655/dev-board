@@ -60,6 +60,28 @@ ok('计划→脚本 边存在（link 表）', hasEdge(`plan:${planId}`, `script:
 ok('统计数字与节点/边一致', g.data.stats.requirements === 1 && g.data.stats.plans === 1 && g.data.stats.bugs === 1 && g.data.stats.scripts === 1 && g.data.stats.edges === g.data.edges.length, JSON.stringify(g.data.stats));
 ok('无重复边', new Set(g.data.edges.map((e) => `${e.from}->${e.to}#${e.kind}`)).size === g.data.edges.length);
 
+// 阶段（进度报表里的「分类」）：plan.stage_id → stage_plan 边 + 阶段节点指标
+const stg = m.createStage({ project_id: pid, name: '阶段甲', sort: 1 });
+if (stg.errors) { console.error('建阶段失败', stg.errors); process.exit(1); }
+const stageId = stg.data.id;
+const up = m.updatePlan(planId, { project_id: pid, stage_id: stageId });
+ok('计划归入阶段', !up.errors, JSON.stringify(up.errors || {}));
+const gs = getRelationGraph(pid);
+const sn = gs.data.nodes.find((n) => n.id === `stage:${stageId}`);
+ok('阶段节点存在', sn && sn.kind === 'stage' && sn.label === '阶段甲', JSON.stringify(sn));
+ok('阶段节点带计划进度（1 个计划 / 0 完成 / 进行中）', sn.plan_total === 1 && sn.plan_done === 0 && sn.percent === 0 && sn.status === 'in_progress', JSON.stringify(sn));
+ok('阶段→计划 边存在（plan.stage_id）', gs.data.edges.some((e) => e.from === `stage:${stageId}` && e.to === `plan:${planId}` && e.kind === 'stage_plan'));
+const reqNode2 = gs.data.nodes.find((n) => n.id === 'req:G-REQ-1');
+ok('需求节点带所属阶段（派生，口径同报表）', reqNode2?.stage_ref === stageId, reqNode2?.stage_ref);
+ok('阶段统计与节点一致', gs.data.stats.stages === 1 && gs.data.stats.requirements === 1, JSON.stringify(gs.data.stats));
+const { getProjectProgressReport } = await import('../server/src/core/progressReport.js');
+const repStage = getProjectProgressReport(pid).data.stages.find((s) => s.id === stageId);
+ok('阶段指标与进度报表逐项一致',
+  repStage && repStage.plan_total === sn.plan_total && repStage.plan_done === sn.plan_done
+  && repStage.requirement_total === sn.requirement_total && repStage.requirement_done === sn.requirement_done
+  && repStage.percent === sn.percent && repStage.milestone === sn.status,
+  JSON.stringify({ repStage, sn }));
+
 // 归档 Bug 不进图
 m.setBugArchived(bugId, true, pid);
 const g2 = getRelationGraph(pid);

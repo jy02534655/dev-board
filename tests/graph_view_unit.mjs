@@ -1,5 +1,5 @@
 // tests/graph_view_unit.mjs — 关系图视图纯逻辑单元（web/src/utils/graphView.js）：
-// 需求聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
+// 需求聚焦、阶段聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
 import { buildGraphView, orderColumns, layoutColumns, layoutForce, edgePath, LAYOUT_KINDS, isOpenNode, traceChain, edgeKey, isDense, DENSE_THRESHOLD, CLOSED_BUG, NODE_W, NODE_H, COL_W, PAD_X } from '../web/src/utils/graphView.js';
 
 const fails = [];
@@ -245,6 +245,83 @@ const ids = (v) => v.visible.map((n) => n.id).sort().join(',');
   ok('阈值内不降级（200 个节点仍画文字）', isDense(200) === false);
   ok('超过阈值降级（201 个节点精简文字）', isDense(201) === true);
   ok('空图不降级', isDense(0) === false);
+}
+
+// 14. 阶段（进度报表的分类）：单独的列、计划按阶段分组、阶段聚焦、需求按所属阶段排序、链路带阶段
+{
+  // 在基础数据上挂两个阶段：ST1 = P1/P2（需求 R1）、ST2 = P3（需求 R2）
+  const stageNodes = [
+    { id: 'stage:ST1', kind: 'stage', ref: 'ST1', label: '核心战斗系统', status: 'in_progress', percent: 50, plan_total: 2, plan_done: 1, requirement_total: 1, requirement_done: 0 },
+    { id: 'stage:ST2', kind: 'stage', ref: 'ST2', label: '界面与交互', status: 'done', percent: 100, plan_total: 1, plan_done: 1, requirement_total: 1, requirement_done: 1 },
+    ...nodes.map((n) => (n.id === 'req:R1' ? { ...n, stage_ref: 'ST1' } : n.id === 'req:R2' ? { ...n, stage_ref: 'ST2' } : n)),
+  ];
+  const stageEdges = [
+    ...edges,
+    { from: 'stage:ST1', to: 'plan:P1', kind: 'stage_plan' },
+    { from: 'stage:ST1', to: 'plan:P2', kind: 'stage_plan' },
+    { from: 'stage:ST2', to: 'plan:P3', kind: 'stage_plan' },
+  ];
+
+  const v = buildGraphView({ nodes: stageNodes, edges: stageEdges });
+  ok('有阶段时第一列是阶段列', v.columns.length === 5 && v.columns[0].map((n) => n.id).join(',') === 'stage:ST1,stage:ST2', v.columns[0].map((n) => n.id).join(','));
+  ok('有阶段时需求/计划列往后挪一位', v.columns[1].every((n) => n.kind === 'requirement') && v.columns[2].every((n) => n.kind === 'plan'));
+  const slo = layoutColumns(v.columns);
+  ok('五列布局宽度', slo.width === PAD_X * 2 + 5 * COL_W - (COL_W - NODE_W), String(slo.width));
+  ok('没有阶段时仍保持四列', buildGraphView({ nodes, edges }).columns.length === 4);
+
+  // 计划按阶段分组（先阶段、同阶段内按需求；没阶段的排最后）
+  const mix = [
+    { id: 'stage:S1', kind: 'stage', ref: 'S1', status: 'in_progress' },
+    { id: 'stage:S2', kind: 'stage', ref: 'S2', status: 'in_progress' },
+    { id: 'plan:Q3', kind: 'plan', ref: 'Q3', status: 'planning' },
+    { id: 'plan:Q1', kind: 'plan', ref: 'Q1', status: 'planning' },
+    { id: 'plan:Q2', kind: 'plan', ref: 'Q2', status: 'planning' },
+    { id: 'plan:Q4', kind: 'plan', ref: 'Q4', status: 'planning' },
+  ];
+  const mixEdges = [
+    { from: 'stage:S2', to: 'plan:Q3', kind: 'stage_plan' },
+    { from: 'stage:S2', to: 'plan:Q1', kind: 'stage_plan' },
+    { from: 'stage:S1', to: 'plan:Q2', kind: 'stage_plan' },
+  ];
+  const mcols = orderColumns(mix, mixEdges);
+  ok('计划按阶段分组（S1 的 Q2 → S2 的 Q3/Q1 → 无阶段 Q4）',
+    mcols[2].map((n) => n.id).join(',') === 'plan:Q2,plan:Q3,plan:Q1,plan:Q4', mcols[2].map((n) => n.id).join(','));
+
+  // 需求列按所属阶段排序（stage_ref → 阶段列位置），没阶段的排最后
+  const rcols = orderColumns([
+    { id: 'stage:S1', kind: 'stage', ref: 'S1', status: 'in_progress' },
+    { id: 'stage:S2', kind: 'stage', ref: 'S2', status: 'in_progress' },
+    { id: 'req:B', kind: 'requirement', ref: 'B', stage_ref: 'S2', status: 'in_progress' },
+    { id: 'req:A', kind: 'requirement', ref: 'A', stage_ref: 'S1', status: 'in_progress' },
+    { id: 'req:C', kind: 'requirement', ref: 'C', status: 'in_progress' },
+  ], []);
+  ok('需求列按所属阶段排序', rcols[1].map((n) => n.id).join(',') === 'req:A,req:B,req:C', rcols[1].map((n) => n.id).join(','));
+
+  // 阶段聚焦：阶段 + 它的计划 + 计划归属的需求 + 脚本；别的阶段不进来
+  const fs = buildGraphView({ nodes: stageNodes, edges: stageEdges, focusStage: 'ST1' });
+  const fsIds = fs.visible.map((n) => n.id).sort().join(',');
+  ok('阶段聚焦：只留该阶段子树', fsIds === 'plan:P1,plan:P2,req:R1,script:S1,stage:ST1', fsIds);
+  ok('阶段聚焦：别的阶段/需求/计划/脚本都不在', !fs.visible.some((n) => ['stage:ST2', 'req:R2', 'plan:P3', 'script:S2', 'bug:B6'].includes(n.id)));
+  ok('阶段聚焦：Bug 仍折叠在计划下（P1 的 3 个）', fs.foldedBugCount === 3, String(fs.foldedBugCount));
+  const fs2 = buildGraphView({ nodes: stageNodes, edges: stageEdges, focusStage: 'ST1', expandedPlans: new Set(['plan:P1']) });
+  ok('阶段聚焦 + 展开 P1：出现 R1 的 3 个 Bug', ['bug:B1', 'bug:B2', 'bug:B3'].every((b) => fs2.visible.some((n) => n.id === b)));
+  ok('阶段聚焦不存在的阶段 → 退化为全部', buildGraphView({ nodes: stageNodes, edges: stageEdges, focusStage: 'NOPE' }).visible.length === v.visible.length);
+
+  // 需求聚焦时把所属阶段一并带上
+  const fr = buildGraphView({ nodes: stageNodes, edges: stageEdges, focusReq: 'R1' });
+  ok('需求聚焦带上所属阶段', fr.visible.some((n) => n.id === 'stage:ST1') && !fr.visible.some((n) => n.id === 'stage:ST2'), fr.visible.map((n) => n.id).join(','));
+
+  // 阶段也参与「只看未完成」：done 的阶段不画
+  const op = buildGraphView({ nodes: stageNodes, edges: stageEdges, scope: 'open' });
+  ok('只看未完成：done 的阶段不在', !op.visible.some((n) => n.id === 'stage:ST2') && op.visible.some((n) => n.id === 'stage:ST1'));
+  ok('isOpenNode：阶段 done 算完成、in_progress 算未完成', isOpenNode({ kind: 'stage', status: 'done' }) === false && isOpenNode({ kind: 'stage', status: 'in_progress' }) === true);
+
+  // 链路：选中阶段 → 下游覆盖它的计划 / Bug / 脚本，不含别的阶段
+  const c = traceChain(stageEdges, 'stage:ST1');
+  ok('链路：阶段下游含计划与脚本', ['plan:P1', 'plan:P2', 'bug:B1', 'script:S1'].every((id) => c.down.has(id)) && !c.down.has('plan:P3') && !c.down.has('stage:ST2'), [...c.down].join(','));
+  ok('链路：阶段上游为空', c.up.size === 0, String(c.up.size));
+  const cp = traceChain(stageEdges, 'plan:P1');
+  ok('链路：计划上游含阶段与需求', ['stage:ST1', 'req:R1'].every((id) => cp.up.has(id)), [...cp.up].join(','));
 }
 
 if (fails.length) {

@@ -1,7 +1,7 @@
 {
   "graph": {
     "title": "关系图",
-    "subtitle": "需求 → 计划 → Bug → 脚本 的关联一览",
+    "subtitle": "阶段 → 需求 → 计划 → Bug → 脚本 的关联一览",
     "scopeAll": "全部",
     "scopeOpen": "只看未完成",
     "refresh": "刷新",
@@ -9,6 +9,7 @@
     "edgesCount": "共 {n} 条关联",
     "openPage": "打开对应页面",
     "kind": {
+      "stage": "阶段",
       "requirement": "需求",
       "plan": "计划",
       "bug": "Bug",
@@ -18,7 +19,7 @@
     "zoomOut": "缩小",
     "fit": "适应窗口",
     "reset": "重置视图",
-    "zoomHint": "滚轮缩放 · 拖拽平移 · 单击节点高亮上下游 · 双击计划节点展开 Bug",
+    "zoomHint": "滚轮缩放 · 拖拽平移 · 单击节点高亮上下游 · 双击计划节点展开 Bug · 可点击阶段节点查看该分类",
     "focusAll": "全部需求",
     "focusThisReq": "只看此需求",
     "focusAllReq": "看全部需求",
@@ -42,6 +43,11 @@
     "layoutLabel": "布局",
     "layoutColumns": "分层视图",
     "layoutForce": "力导向视图",
-    "denseHint": "节点较多（{n} 个），已精简节点文字：放大或选中 / 悬停节点查看详情"
+    "denseHint": "节点较多（{n} 个），已精简节点文字：放大或选中 / 悬停节点查看详情",
+    "focusStageAll": "全部阶段",
+    "focusThisStage": "只看此阶段",
+    "focusAllStage": "看全部阶段",
+    "factPlans": "计划",
+    "factReqCover": "需求覆盖"
   }
 }
