@@ -3597,8 +3597,18 @@ export function getRequirement(key, projectId) {
     const a = pGet(entry, 'SELECT key, id, section, must, status FROM acceptance WHERE key = ? LIMIT 1', [akey]);
     return a || { key: akey, id: akey, section: '', must: '', status: '' };
   });
-  // 用例组 / 测试记录按需求关联的用例组聚合，供需求详情与闭环明细弹窗直接展示
+  // 计划验收用例 / 用例库用例组 / 测试记录：三类分别聚合，供需求详情与闭环明细弹窗直接展示
   const reqPlanIds = (req.plan_ids || []).filter((pid) => planMap[pid]);
+  // 计划验收用例（plan.config.test_cases，含所属计划）——与用例库 test_groups 不是同一概念，两个都要给
+  const testCases = [];
+  const testCaseNotes = [];
+  for (const pid of reqPlanIds) {
+    const p = planMap[pid];
+    const cfg = parseJson(p.config, {});
+    const list = Array.isArray(cfg.test_cases) ? cfg.test_cases : [];
+    list.forEach((tc, i) => testCases.push({ plan_id: pid, plan_title: p.title || '', index: i, case: tc }));
+    if (cfg.test_cases_note) testCaseNotes.push(String(cfg.test_cases_note));
+  }
   const testGroupIds = req.test_group_ids || [];
   const testGroups = testGroupIds.map((gid) => {
     const g = pGet(entry, 'SELECT id, name, description FROM test_group WHERE id = ? LIMIT 1', [gid]);
@@ -3616,6 +3626,8 @@ export function getRequirement(key, projectId) {
   return {
     data: {
       ...req, ...closure, plans, bugs, acceptances,
+      test_cases: testCases,
+      test_cases_note: testCaseNotes.join('\n'),
       test_groups: testGroups,
       test_runs: testRuns,
     },
