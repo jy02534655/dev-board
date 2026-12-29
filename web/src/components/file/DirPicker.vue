@@ -71,10 +71,12 @@
     </div>
 
     <template #footer>
-      <el-button @click="dialogVisible = false">{{ $t('common.cancel') }}</el-button>
-      <el-button type="primary" :disabled="!currentPath" @click="handleConfirm">
-        {{ $t('file.dirPicker.confirm') }}
-      </el-button>
+      <div style="display:flex;gap:12px">
+        <el-button @click="dialogVisible = false">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :disabled="!currentPath" @click="handleConfirm">
+          {{ $t('file.dirPicker.confirm') }}
+        </el-button>
+      </div>
     </template>
   </el-dialog>
 </template>

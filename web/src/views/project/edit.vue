@@ -16,8 +16,10 @@
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="hideDialog">{{ $t('common.cancel') }}</el-button>
-      <el-button type="primary" :loading="saving" @click="onSubmit">{{ $t('common.save') }}</el-button>
+      <div style="display:flex;gap:12px">
+        <el-button @click="hideDialog">{{ $t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="saving" @click="onSubmit">{{ $t('common.save') }}</el-button>
+      </div>
     </template>
   </el-dialog>
 </template>
