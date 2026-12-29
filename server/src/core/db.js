@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS project (
   created_at TEXT NOT NULL,
   client_request_id TEXT
 );
+CREATE TABLE IF NOT EXISTS nav_config (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 `);
 
 export function regAll(sql, params = []) {
@@ -51,9 +55,20 @@ CREATE TABLE IF NOT EXISTS plan (
   category   TEXT NOT NULL DEFAULT '',
   priority   TEXT NOT NULL DEFAULT '',
   status     TEXT NOT NULL DEFAULT 'planning',
+  stage_id   TEXT,
   config     TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL,
   updated_at TEXT,
+  client_request_id TEXT
+);
+CREATE TABLE IF NOT EXISTS stage (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  sort        INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT,
   client_request_id TEXT
 );
 CREATE TABLE IF NOT EXISTS bug (
@@ -78,6 +93,7 @@ CREATE TABLE IF NOT EXISTS bug (
   raw_md        TEXT NOT NULL DEFAULT '',
   archived      INTEGER NOT NULL DEFAULT 0,
   verified_at   TEXT,
+  ai_fixed_at   TEXT,
   ai_opinion    TEXT NOT NULL DEFAULT '',
   created_at    TEXT NOT NULL,
   updated_at    TEXT,
@@ -331,9 +347,12 @@ function ensureSchema(db) {
   migrateBugRawMd(db);
   migrateBugArchiveVerify(db);
   migrateBugAiOpinion(db);
+  migrateBugAiFixedAt(db);
   migrateRequirementArchiveVerify(db);
   migrateRequirementTestGroupIds(db);
   migrateRequirementAiOpinion(db);
+  migratePlanStageId(db);
+  ensureStageTable(db);
   ensureRunIndexes(db);
   ensureScriptScheduleTable(db);
   ensureTriggerTokenTable(db);
@@ -366,6 +385,7 @@ function migrateBugArchiveVerify(db) {
   const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
   if (!cols.includes('archived')) db.exec('ALTER TABLE bug ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
   if (!cols.includes('verified_at')) db.exec('ALTER TABLE bug ADD COLUMN verified_at TEXT');
+  if (!cols.includes('ai_fixed_at')) db.exec('ALTER TABLE bug ADD COLUMN ai_fixed_at TEXT');
 }
 
 // 迁移 requirement：老库补归档（archived）与人工核验时间（verified_at）列
@@ -389,7 +409,38 @@ function migrateBugAiOpinion(db) {
 }
 function migrateRequirementAiOpinion(db) {
   const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
-  if (!cols.includes('ai_opinion')) db.exec('ALTER TABLE requirement ADD COLUMN ai_opinion TEXT NOT NULL DEFAULT \'\'');
+  if (!cols.includes('ai_opinion')) db.exec("ALTER TABLE requirement ADD COLUMN ai_opinion TEXT NOT NULL DEFAULT ''");
+}
+
+// 迁移 bug：老库补 AI 修复时间（ai_fixed_at）列
+function migrateBugAiFixedAt(db) {
+  const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
+  if (!cols.includes('ai_fixed_at')) db.exec('ALTER TABLE bug ADD COLUMN ai_fixed_at TEXT');
+}
+
+// 迁移 plan：老库补阶段关联（stage_id）列
+function migratePlanStageId(db) {
+  const cols = db.prepare('PRAGMA table_info(plan)').all().map((c) => c.name);
+  if (!cols.includes('stage_id')) {
+    db.exec('ALTER TABLE plan ADD COLUMN stage_id TEXT');
+  }
+}
+
+// 阶段表（老库补表；新库已在 PROJECT_SCHEMA 中包含）
+function ensureStageTable(db) {
+  db.exec(`
+CREATE TABLE IF NOT EXISTS stage (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  sort        INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT,
+  client_request_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_stage_project ON stage(project_id);
+  `);
 }
 
 // MCP 高风险写操作的人工确认队列：AI 发起的 update/delete script 需在 Web 界面批准后才生效

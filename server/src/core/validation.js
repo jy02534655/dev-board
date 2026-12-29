@@ -22,7 +22,7 @@ export const RUN_MODES = ['skip', 'wait'];
 // 每个实体允许的字段（含 meta 字段）；未列出的字段会被拒绝，和 JSON Schema 的 additionalProperties:false 对齐
 const META_FIELDS = ['id', 'client_request_id'];
 const PROJECT_FIELDS = ['name', 'path', ...META_FIELDS];
-const PLAN_FIELDS = ['project_id', 'title', 'category', 'priority', 'status', 'requirement_ids', 'config', ...META_FIELDS];
+const PLAN_FIELDS = ['project_id', 'title', 'category', 'priority', 'status', 'stage_id', 'requirement_ids', 'config', ...META_FIELDS];
 const BUG_FIELDS = [
   'project_id', 'plan_id', 'title', 'type', 'description', 'steps', 'actual', 'expected',
   'code_location', 'source', 'related_bugs', 'fix_info', 'env', 'severity', 'status',
@@ -38,6 +38,10 @@ const REQUIREMENT_FIELDS = [
 ];
 const TEST_GROUP_FIELDS = ['project_id', 'name', 'description', ...META_FIELDS];
 const TEST_CASE_FIELDS = ['project_id', 'group_id', 'title', 'detail', 'module', ...META_FIELDS];
+const STAGE_FIELDS = ['project_id', 'name', 'description', 'sort', ...META_FIELDS];
+// 菜单配置（全局，不按项目隔离）：名称覆盖 + 排序
+const NAV_NAME_FIELDS = ['key', 'name'];
+const NAV_ORDER_FIELDS = ['order'];
 
 function isNonEmptyString(v) {
   return typeof v === 'string' && v.trim().length > 0;
@@ -182,6 +186,7 @@ export function validatePlan(body, { partial = false } = {}) {
     category: { type: 'string', maxLength: 64 },
     priority: { type: 'string', enum: ['', ...PLAN_PRIORITIES] },
     status: { type: 'string', enum: PLAN_STATUSES },
+    stage_id: { type: 'string' },
     requirement_ids: { type: 'array' },
     config: { type: 'object' },
   }, partial));
@@ -586,6 +591,44 @@ export function validateTestCase(body, { partial = false } = {}) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
   }
   checkEncodingDamage(body, ['title', 'detail', 'module'], errors);
+  return errors;
+}
+
+export function validateStage(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, STAGE_FIELDS)];
+  errors.push(...checkShape(body, {
+    project_id: { type: 'string' },
+    name: { required: true, type: 'string', maxLength: 200 },
+    description: { type: 'string', maxLength: 2000 },
+    sort: { type: 'integer' },
+  }, partial));
+  if (!partial && !isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  checkEncodingDamage(body, ['name', 'description'], errors);
+  return errors;
+}
+
+export function validateNavName(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, NAV_NAME_FIELDS)];
+  errors.push(...checkShape(body, {
+    key: { required: true, type: 'string', maxLength: 64 },
+    name: { type: 'string', maxLength: 40 },
+  }, partial));
+  checkEncodingDamage(body, ['name'], errors);
+  return errors;
+}
+
+export function validateNavOrder(body, { partial = false } = {}) {
+  const errors = [...checkUnknown(body, NAV_ORDER_FIELDS)];
+  errors.push(...checkShape(body, {
+    order: { required: true, type: 'array' },
+  }, partial));
+  if (Array.isArray(body.order)) {
+    body.order.forEach((v, i) => {
+      if (typeof v !== 'string') errors.push({ field: `order[${i}]`, message: '排序项必须为字符串' });
+    });
+  }
   return errors;
 }
 

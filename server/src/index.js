@@ -16,7 +16,9 @@ import backupRoutes from './routes/backup.js';
 import syncRoutes from './routes/sync.js';
 import categoryRoutes from './routes/category.js';
 import testGroupRoutes from './routes/testgroup.js';
+import stageRoutes from './routes/stage.js';
 import testCaseRoutes from './routes/testcase.js';
+import navRoutes from './routes/nav.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
@@ -101,6 +103,8 @@ app.use('/api/library', librarySyncRouter);
 app.use('/api/categories', categoryRoutes);
 app.use('/api/test-groups', testGroupRoutes);
 app.use('/api/test-cases', testCaseRoutes);
+app.use('/api/stages', stageRoutes);
+app.use('/api/nav', navRoutes);
 app.use('/api', backupRoutes);
 app.use('/api/sync', syncRoutes);
 
