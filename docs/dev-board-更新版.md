@@ -1,4 +1,4 @@
-# dev-board：用 Vue3 + Express + SQLite 写了套本地开发台账，带云端同步和 47 个工具的 MCP Server
+# dev-board：用 Vue3 + Express + SQLite 写了套本地开发台账，带云端同步和 60 个工具的 MCP Server
 
 最近一直在用好几个 AI 会话一起推一个 Godot 项目，计划和 Bug 越来越多，需求台账、计划文档、测试记录散在 Markdown 里，改着改着就对不上了：哪条需求还没排计划？那个计划到底跑过测试没有？谁也说不清楚。
 
@@ -109,7 +109,7 @@
 
 这是自己最 在意的部分。很多工具给 AI 开了个接口之后，就变成了两套规则——界面上校验一套，AI 调又是一套，最后数据被写得五花八门。
 
-dev-board 的做法是 MCP Server 和 REST API 共用 `core/validation.js` + `core/schemas.js`，未知字段、非法枚举一律返回字段级错误。MCP 一共 47 个工具，覆盖项目、Bug、计划、脚本、关联、测试记录和资料库（文档 / 验收 / 需求）。
+dev-board 的做法是 MCP Server 和 REST API 共用 `core/validation.js` + `core/schemas.js`，未知字段、非法枚举一律返回字段级错误。MCP 一共 60 个工具，覆盖项目、Bug、计划、脚本、关联、测试记录和资料库（文档 / 验收 / 需求）。
 
 几个小细节：
 
@@ -130,7 +130,7 @@ dev-board 的做法是 MCP Server 和 REST API 共用 `core/validation.js` + `co
 }
 ```
 
-dev-board 不做对话 UI。对话、多模态这些交给 Claude Desktop / Cursor 这类客户端更合适，dev-board 只做数据后端和业务约束层，通过 MCP 把 47 个工具暴露出去就够了。
+dev-board 不做对话 UI。对话、多模态这些交给 Claude Desktop / Cursor 这类客户端更合适，dev-board 只做数据后端和业务约束层，通过 MCP 把 60 个工具暴露出去就够了。
 
 ## 顺带把「多会话抢着跑测试」这件事管了
 
