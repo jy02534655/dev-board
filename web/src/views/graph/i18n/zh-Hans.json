@@ -27,6 +27,17 @@
     "bugStat": "Bug {total} 个（未完成 {open}）",
     "foldedHint": "已折叠 {n} 个 Bug，双击计划节点展开",
     "orphanHint": "已忽略 {n} 个未挂计划（或计划已归档）的已完成 Bug",
-    "chainStat": "上游 {up} · 下游 {down}"
+    "chainStat": "上游 {up} · 下游 {down}",
+    "factStatus": "状态",
+    "factTest": "测试",
+    "factPriority": "优先级",
+    "factSeverity": "严重度",
+    "factBugs": "关联 Bug",
+    "testState": {
+      "none": "未测试",
+      "passed": "有通过记录",
+      "failed": "仅失败记录"
+    },
+    "hoverTip": "单击可高亮上下游链路"
   }
 }

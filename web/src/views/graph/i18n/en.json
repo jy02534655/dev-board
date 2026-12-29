@@ -27,6 +27,17 @@
     "bugStat": "{total} bugs ({open} open)",
     "foldedHint": "{n} bugs folded — double-click a plan to expand",
     "orphanHint": "{n} bugs ignored (no active plan / plan archived, already closed)",
-    "chainStat": "{up} upstream · {down} downstream"
+    "chainStat": "{up} upstream · {down} downstream",
+    "factStatus": "Status",
+    "factTest": "Tests",
+    "factPriority": "Priority",
+    "factSeverity": "Severity",
+    "factBugs": "Bugs",
+    "testState": {
+      "none": "Not tested",
+      "passed": "Has passing run",
+      "failed": "Failing only"
+    },
+    "hoverTip": "Click to highlight its chain"
   }
 }

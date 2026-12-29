@@ -55,7 +55,8 @@
                 <g class="graph-nodes">
                   <g v-for="n in renderedNodes" :key="n.id" :transform="`translate(${n.x},${n.y})`"
                     class="graph-node" :class="[`node--${n.kind}`, { 'graph-node--dim': isDim(n), 'graph-node--active': n.id === selectedId }]"
-                    @click.stop="select(n)" @dblclick.stop="onNodeDblClick(n)">
+                    @click.stop="select(n)" @dblclick.stop="onNodeDblClick(n)"
+                    @pointerenter="onNodeHover(n, $event)" @pointermove="onNodeHoverMove($event)" @pointerleave="onNodeHoverLeave">
                     <title>{{ n.label }}</title>
                     <rect :width="NODE_W" :height="NODE_H" rx="8" />
                     <rect class="graph-node__bar" :width="4" :height="NODE_H" rx="2" />
@@ -69,6 +70,16 @@
                 </g>
               </g>
             </svg>
+            <div v-if="hoverNode" class="graph-hover" :style="{ left: `${hover.x}px`, top: `${hover.y}px` }">
+              <div class="graph-hover__title">
+                <i class="graph-legend__dot" :class="`dot--${hoverNode.kind}`" />{{ hoverNode.label }}
+              </div>
+              <div class="graph-hover__meta">{{ $t(`graph.kind.${hoverNode.kind}`) }} · <span class="mono">{{ hoverNode.code }}</span></div>
+              <div v-for="row in hoverFacts" :key="row.k" class="graph-hover__row">
+                <span>{{ row.k }}</span><b>{{ row.v }}</b>
+              </div>
+              <div class="graph-hover__tip">{{ $t('graph.hoverTip') }}</div>
+            </div>
           </div>
 
           <div v-if="selected" class="graph-detail">
@@ -77,6 +88,9 @@
               <span class="graph-detail__label">{{ selected.label }}</span>
               <span class="graph-detail__code mono">{{ selected.code }}</span>
               <span v-if="selected.status" class="graph-detail__status">{{ statusText(selected) }}</span>
+              <span v-if="selected.kind === 'plan' && selected.test_state" class="graph-detail__status">
+                {{ $t('graph.factTest') }}：{{ $t(`graph.testState.${selected.test_state}`) }}
+              </span>
               <span v-if="selectedPlanBugs" class="graph-detail__status">
                 {{ $t('graph.bugStat', { total: selectedPlanBugs.total, open: selectedPlanBugs.open }) }}
               </span>
@@ -224,6 +238,7 @@ const onWheel = (e) => {
 
 const onPanStart = (e) => {
   if (e.button !== 0 && e.pointerType === 'mouse') return;
+  hover.value = { id: '', x: 0, y: 0 };
   const el = viewport.value;
   if (!el) return;
   pan = { x: e.clientX, y: e.clientY, tx: tx.value, ty: ty.value, id: e.pointerId };
@@ -294,6 +309,42 @@ watch(visibleNodes, (list) => {
   if (selectedId.value && !list.some((n) => n.id === selectedId.value)) selectedId.value = '';
 });
 const select = (n) => { if (moved) { moved = false; return; } selectedId.value = selectedId.value === n.id ? '' : n.id; };
+
+// ─── 悬停详情浮层 ───
+// 原生 <title> 只在浏览器默认延迟后才出现，且看不到派生状态 / 测试状态 / 严重度，
+// 这里在光标旁跟一块轻量浮层（pointer-events: none，不挡点击与拖拽）。
+const hover = ref({ id: '', x: 0, y: 0 });
+const hoverNode = computed(() => (hover.value.id
+  ? renderedNodes.value.find((n) => n.id === hover.value.id) || null : null));
+
+const placeHover = (e) => {
+  const el = viewport.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const x = e.clientX - rect.left + 14;
+  const y = e.clientY - rect.top + 14;
+  hover.value = {
+    ...hover.value,
+    x: Math.max(8, Math.min(x, viewW.value - 236)),
+    y: Math.max(8, Math.min(y, viewH.value - 130)),
+  };
+};
+const onNodeHover = (n, e) => { hover.value = { id: n.id, x: 0, y: 0 }; placeHover(e); };
+const onNodeHoverMove = (e) => { if (hover.value.id) placeHover(e); };
+const onNodeHoverLeave = () => { hover.value = { id: '', x: 0, y: 0 }; };
+
+// 悬停浮层里的属性行（计划看测试状态 / 优先级，Bug 看严重度，计划带 Bug 统计）
+const hoverFacts = computed(() => {
+  const n = hoverNode.value;
+  if (!n) return [];
+  const out = [];
+  if (n.status) out.push({ k: t('graph.factStatus'), v: n.status });
+  if (n.kind === 'plan' && n.test_state) out.push({ k: t('graph.factTest'), v: t(`graph.testState.${n.test_state}`) });
+  if (n.kind === 'plan' && n.priority) out.push({ k: t('graph.factPriority'), v: n.priority });
+  if (n.kind === 'bug' && n.severity) out.push({ k: t('graph.factSeverity'), v: n.severity });
+  if (n.bug_total) out.push({ k: t('graph.factBugs'), v: t('graph.bugStat', { total: n.bug_total, open: n.bug_open }) });
+  return out;
+});
 
 // 展开 / 收起某计划的 Bug（双击计划节点或详情条按钮）
 const togglePlan = (id) => {
@@ -427,6 +478,13 @@ onBeforeUnmount(() => {
 .graph-node--active rect { stroke: var(--accent, #409eff); stroke-width: 2; }
 .graph-node--dim { opacity: 0.25; }
 .graph-node:hover rect { stroke: var(--accent, #409eff); }
+
+.graph-hover { position: absolute; z-index: 3; width: 224px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-primary, #fff); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); font-size: 12px; pointer-events: none; }
+.graph-hover__title { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-hover__meta { margin-top: 2px; color: var(--text-tertiary); }
+.graph-hover__row { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--text-secondary); }
+.graph-hover__row b { font-weight: 500; color: var(--text-primary); text-align: right; }
+.graph-hover__tip { margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--border); color: var(--text-tertiary); font-size: 11px; }
 
 .graph-detail { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-secondary); font-size: 13px; }
 .graph-detail__main { display: flex; align-items: center; gap: 8px; min-width: 0; }
