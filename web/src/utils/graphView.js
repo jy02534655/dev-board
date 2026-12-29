@@ -1,0 +1,153 @@
+// graphView.js — 关系图纯逻辑（无 DOM、可单测）：范围/需求聚焦过滤、Bug 折叠、列内排序
+// 关系图在「需求/计划多、Bug 几百条」时全图铺开没有参考价值：
+// - 按需求聚焦（focusReq）只看一个需求的子树；
+// - Bug 默认折叠在所属计划下（计划节点上用计数徽标表示），展开后才进图；
+// - 列内按父节点位置排序，让同一需求的计划、同一计划的 Bug 挨在一起，减少连线交叉。
+
+export const KINDS = ['requirement', 'plan', 'bug', 'script'];
+export const NODE_W = 200;
+export const NODE_H = 44;
+export const ROW_H = 58;
+export const COL_W = 270;
+export const PAD_X = 24;
+export const PAD_Y = 16;
+
+// 「已完成」口径：「只看未完成」时剔除
+const OPEN_REQ_DONE = new Set(['implemented', 'archived']);
+export const CLOSED_BUG = new Set(['verified', 'closed', 'transferred', 'wont_fix', 'duplicate']);
+// 注意：fixed =「AI说修了」不算完成（未实际验证），只看未完成时仍显示
+// 无（可见）计划归属的 Bug 只在以下状态显示，其余（fixed/closed/...）视为噪声不画
+const ORPHAN_SHOW = new Set(['open', 'in_progress']);
+
+export function isOpenNode(n) {
+  if (n.kind === 'requirement') return !OPEN_REQ_DONE.has(n.status);
+  if (n.kind === 'plan') return n.status !== 'done';
+  if (n.kind === 'bug') return !CLOSED_BUG.has(n.status);
+  return true;
+}
+
+function groupParents(edges) {
+  const parents = new Map();
+  for (const e of edges) {
+    if (e.kind !== 'requirement_plan' && e.kind !== 'plan_bug') continue;
+    if (!parents.has(e.to)) parents.set(e.to, []);
+    parents.get(e.to).push(e.from);
+  }
+  return parents;
+}
+
+// 按「父节点在上游列里的位置」排序（稳定：同排名保持原顺序）
+function sortByParents(nodes, parents, order) {
+  const pos = new Map(order.map((id, i) => [id, i]));
+  const rank = new Map();
+  for (const n of nodes) {
+    let r = Number.MAX_SAFE_INTEGER;
+    for (const p of parents.get(n.id) || []) {
+      const i = pos.get(p);
+      if (i !== undefined && i < r) r = i;
+    }
+    rank.set(n.id, r);
+  }
+  return nodes.slice().sort((a, b) => rank.get(a.id) - rank.get(b.id));
+}
+
+// 四列排序：需求 / 计划（按所属需求在需求列的位置）/ Bug（按所属计划在计划列的位置）/ 脚本
+export function orderColumns(visible, edges) {
+  const parents = groupParents(edges);
+  const pick = (k) => visible.filter((n) => n.kind === k);
+  const reqs = pick('requirement');
+  const plans = sortByParents(pick('plan'), parents, reqs.map((n) => n.id));
+  const bugs = sortByParents(pick('bug'), parents, plans.map((n) => n.id));
+  return [reqs, plans, bugs, pick('script')];
+}
+
+// 分层布局：列 x 固定，列内按顺序从顶部排。列高对齐到顶（不居中）：
+// 各列长度差异很大时（如 15 需求 / 95 计划），居中会让「重置视图」后的顶部一片空白，
+// 顶部对齐时同一行就是同一组（需求 ↔ 它的计划）。
+export function layoutColumns(columns) {
+  const maxLen = Math.max(1, ...columns.map((c) => c.length));
+  const width = PAD_X * 2 + KINDS.length * COL_W - (COL_W - NODE_W);
+  const height = PAD_Y * 2 + maxLen * ROW_H;
+  const pos = new Map();
+  columns.forEach((col, ci) => {
+    const x = PAD_X + ci * COL_W;
+    col.forEach((n, ni) => pos.set(n.id, { x, y: PAD_Y + ni * ROW_H }));
+  });
+  return { width, height, pos };
+}
+
+/**
+ * 关系图视图计算
+ * @param {object} p
+ * @param {Array} p.nodes 后端 /api/relations/graph 的节点
+ * @param {Array} p.edges 后端边
+ * @param {'all'|'open'} p.scope 范围：全部 / 只看未完成
+ * @param {string} p.focusReq 需求 key（空 = 全部需求）
+ * @param {Set<string>} p.expandedPlans 已展开 Bug 的计划节点 id（plan:xxx）
+ * @returns {{visible: Array, columns: Array[Array], planBugStats: Map, foldedBugCount: number}}
+ */
+export function buildGraphView({ nodes = [], edges = [], scope = 'all', focusReq = '', expandedPlans = new Set() } = {}) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+
+  // 计划下 Bug 统计（不受范围/聚焦影响，用于计划节点徽标与详情）
+  const planBugStats = new Map();
+  for (const e of edges) {
+    if (e.kind !== 'plan_bug') continue;
+    const s = planBugStats.get(e.from) || { total: 0, open: 0 };
+    s.total += 1;
+    const b = byId.get(e.to);
+    if (b && !CLOSED_BUG.has(b.status)) s.open += 1;
+    planBugStats.set(e.from, s);
+  }
+
+  // 需求聚焦：需求本身 + 它的计划 / 直挂 Bug + 这些计划下的 Bug + 相关脚本
+  let focusKeep = null;
+  if (focusReq) {
+    const reqId = `req:${focusReq}`;
+    if (byId.has(reqId)) {
+      focusKeep = new Set([reqId]);
+      const plans = new Set();
+      for (const e of edges) {
+        if (e.from !== reqId) continue;
+        if (e.kind === 'requirement_plan') { focusKeep.add(e.to); plans.add(e.to); }
+        else if (e.kind === 'requirement_bug') focusKeep.add(e.to);
+      }
+      for (const e of edges) if (e.kind === 'plan_bug' && plans.has(e.from)) focusKeep.add(e.to);
+      for (const e of edges) if (e.kind === 'script_link' && focusKeep.has(e.from)) focusKeep.add(e.to);
+    }
+  }
+
+  // 范围 + 聚焦
+  const base = nodes.filter((n) => {
+    if (scope === 'open' && !isOpenNode(n)) return false;
+    if (focusKeep && !focusKeep.has(n.id)) return false;
+    return true;
+  });
+
+  // Bug 折叠：有归属计划、且计划未展开的 Bug 不画（由计划节点徽标代替）
+  const basePlanIds = new Set(base.filter((n) => n.kind === 'plan').map((n) => n.id));
+  const attached = new Set(); // 有可见计划归属的 Bug
+  const shown = new Set();
+  const hidden = new Set();
+  for (const e of edges) {
+    if (e.kind !== 'plan_bug' || !basePlanIds.has(e.from)) continue;
+    attached.add(e.to);
+    (expandedPlans.has(e.from) ? shown : hidden).add(e.to);
+  }
+  for (const id of shown) hidden.delete(id);
+  // 没有（可见）计划归属的 Bug（计划已归档 / 未挂计划）：只留还没结束的（open / in_progress），其余属于噪声
+  const orphanHidden = new Set(base
+    .filter((n) => n.kind === 'bug' && !attached.has(n.id) && !ORPHAN_SHOW.has(n.status))
+    .map((n) => n.id));
+
+  const visible = base.filter((n) => !(n.kind === 'bug' && (hidden.has(n.id) || orphanHidden.has(n.id))));
+  const folded = base.filter((n) => n.kind === 'bug' && hidden.has(n.id)).length;
+
+  return {
+    visible,
+    columns: orderColumns(visible, edges),
+    planBugStats,
+    foldedBugCount: folded,
+    orphanBugCount: orphanHidden.size,
+  };
+}

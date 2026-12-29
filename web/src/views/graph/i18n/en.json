@@ -18,6 +18,14 @@
     "zoomOut": "Zoom out",
     "fit": "Fit to view",
     "reset": "Reset view",
-    "zoomHint": "Scroll to zoom · drag to pan"
+    "zoomHint": "Scroll to zoom · drag to pan · double-click a plan to expand bugs",
+    "focusAll": "All requirements",
+    "focusThisReq": "Focus this requirement",
+    "focusAllReq": "Show all requirements",
+    "expandBugs": "Expand {n} bugs",
+    "collapseBugs": "Collapse bugs",
+    "bugStat": "{total} bugs ({open} open)",
+    "foldedHint": "{n} bugs folded — double-click a plan to expand",
+    "orphanHint": "{n} bugs ignored (no active plan / plan archived, already closed)"
   }
 }

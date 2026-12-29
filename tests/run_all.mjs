@@ -135,6 +135,9 @@ try {
   // 4.1.15 保存的筛选视图单元
   await runStep('筛选视图单元', process.execPath, ['tests/saved_view_unit.mjs']);
 
+  // 4.1.16 关系图视图逻辑单元（聚焦 / Bug 折叠 / 列排序）
+  await runStep('关系图视图单元', process.execPath, ['tests/graph_view_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 

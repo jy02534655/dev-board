@@ -1,0 +1,164 @@
+// tests/graph_view_unit.mjs — 关系图视图纯逻辑单元（web/src/utils/graphView.js）：
+// 需求聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
+import { buildGraphView, orderColumns, layoutColumns, isOpenNode, CLOSED_BUG, NODE_W, COL_W, PAD_X } from '../web/src/utils/graphView.js';
+
+const fails = [];
+const ok = (name, cond, extra = '') => {
+  if (cond) console.log(`  PASS ${name}`);
+  else { fails.push(name); console.error(`  FAIL ${name} ${extra}`); }
+};
+
+// ─── 构造数据：2 个需求 → 3 个计划 → 5 个 Bug + 1 个没归属计划的 Bug + 2 个脚本 ───
+const nodes = [
+  { id: 'req:R1', kind: 'requirement', ref: 'R1', code: 'R1', label: '需求一', status: 'in_progress' },
+  { id: 'req:R2', kind: 'requirement', ref: 'R2', code: 'R2', label: '需求二', status: 'implemented' },
+  { id: 'plan:P1', kind: 'plan', ref: 'P1', code: 'P1', label: '计划一', status: 'in_progress' },
+  { id: 'plan:P2', kind: 'plan', ref: 'P2', code: 'P2', label: '计划二', status: 'done' },
+  { id: 'plan:P3', kind: 'plan', ref: 'P3', code: 'P3', label: '计划三', status: 'planning' },
+  { id: 'bug:B1', kind: 'bug', ref: 'B1', code: 'B1', label: 'Bug1', status: 'open' },
+  { id: 'bug:B2', kind: 'bug', ref: 'B2', code: 'B2', label: 'Bug2', status: 'fixed' },
+  { id: 'bug:B3', kind: 'bug', ref: 'B3', code: 'B3', label: 'Bug3', status: 'verified' },
+  { id: 'bug:B4', kind: 'bug', ref: 'B4', code: 'B4', label: 'Bug4', status: 'open' },
+  { id: 'bug:B5', kind: 'bug', ref: 'B5', code: 'B5', label: 'Bug5', status: 'closed' },
+  { id: 'bug:B6', kind: 'bug', ref: 'B6', code: 'B6', label: 'Bug6（无计划）', status: 'open' },
+  { id: 'script:S1', kind: 'script', ref: 'S1', code: 'S1', label: '脚本一', status: 'unit' },
+  { id: 'script:S2', kind: 'script', ref: 'S2', code: 'S2', label: '脚本二', status: 'e2e' },
+];
+const edges = [
+  { from: 'req:R1', to: 'plan:P1', kind: 'requirement_plan' },
+  { from: 'req:R1', to: 'plan:P2', kind: 'requirement_plan' },
+  { from: 'req:R2', to: 'plan:P3', kind: 'requirement_plan' },
+  { from: 'plan:P1', to: 'bug:B1', kind: 'plan_bug' },
+  { from: 'plan:P1', to: 'bug:B2', kind: 'plan_bug' },
+  { from: 'plan:P1', to: 'bug:B3', kind: 'plan_bug' },
+  { from: 'plan:P3', to: 'bug:B4', kind: 'plan_bug' },
+  { from: 'plan:P3', to: 'bug:B5', kind: 'plan_bug' },
+  { from: 'plan:P1', to: 'script:S1', kind: 'script_link' },
+  { from: 'plan:P3', to: 'script:S2', kind: 'script_link' },
+];
+const ids = (v) => v.visible.map((n) => n.id).sort().join(',');
+
+// 1. 默认（全部 + 折叠）：Bug 只剩没归属计划的
+{
+  const v = buildGraphView({ nodes, edges });
+  ok('默认折叠：只留无计划归属的 Bug', ids(v) === 'bug:B6,plan:P1,plan:P2,plan:P3,req:R1,req:R2,script:S1,script:S2', ids(v));
+  ok('折叠计数 = 5', v.foldedBugCount === 5, String(v.foldedBugCount));
+  ok('计划 Bug 统计：P1 = 3/2 未完成', JSON.stringify(v.planBugStats.get('plan:P1')) === '{"total":3,"open":2}', JSON.stringify(v.planBugStats.get('plan:P1')));
+  ok('计划 Bug 统计：P3 = 2 且 1 未完成（closed 不算）', JSON.stringify(v.planBugStats.get('plan:P3')) === '{"total":2,"open":1}', JSON.stringify(v.planBugStats.get('plan:P3')));
+}
+
+// 2. 展开一个计划 → 只出现它的 Bug
+{
+  const v = buildGraphView({ nodes, edges, expandedPlans: new Set(['plan:P1']) });
+  ok('展开 P1：出现 B1/B2/B3', v.visible.some((n) => n.id === 'bug:B1') && v.visible.some((n) => n.id === 'bug:B2') && v.visible.some((n) => n.id === 'bug:B3'));
+  ok('展开 P1：P3 的 Bug 仍折叠', !v.visible.some((n) => n.id === 'bug:B4'));
+  ok('展开后折叠计数 2', v.foldedBugCount === 2, String(v.foldedBugCount));
+}
+
+// 3. 需求聚焦：只看 R1 的子树
+{
+  const v = buildGraphView({ nodes, edges, focusReq: 'R1' });
+  ok('聚焦 R1：只有 R1 及其计划与脚本', ids(v) === 'plan:P1,plan:P2,req:R1,script:S1', ids(v));
+  const v2 = buildGraphView({ nodes, edges, focusReq: 'R1', expandedPlans: new Set(['plan:P1']) });
+  ok('聚焦 R1 + 展开 P1：出现 R1 的 3 个 Bug', ['bug:B1', 'bug:B2', 'bug:B3'].every((b) => v2.visible.some((n) => n.id === b)), ids(v2));
+  ok('聚焦 R1：不出现 R2 的 Bug', !v2.visible.some((n) => n.id === 'bug:B4'));
+}
+
+// 4. 范围：只看未完成
+{
+  const v = buildGraphView({ nodes, edges, scope: 'open' });
+  ok('只看未完成：已实现需求不在', !v.visible.some((n) => n.id === 'req:R2'));
+  ok('只看未完成：done 计划不在', !v.visible.some((n) => n.id === 'plan:P2'));
+}
+
+// 5. 单纯的 isOpenNode 口径
+{
+  ok('fixed（AI说修了）仍算未完成', !CLOSED_BUG.has('fixed') && isOpenNode({ kind: 'bug', status: 'fixed' }));
+  ok('verified / closed / transferred 算完成', ['verified', 'closed', 'transferred'].every((s) => !isOpenNode({ kind: 'bug', status: s })));
+  ok('archived 需求算完成', !isOpenNode({ kind: 'requirement', status: 'archived' }));
+}
+
+// 6. 列内排序：计划按所属需求在需求列的位置分组；Bug 按所属计划在计划列的位置分组
+{
+  const visible = nodes;
+  const cols = orderColumns(visible, [
+    ...edges,
+    // 故意把 R2 的顺序搞乱：R2 的 P3 排在 P1/P2 之前
+  ]);
+  const planCol = cols[1];
+  ok('计划按需求分组（R1 的 P1/P2 在 R2 的 P3 前）', planCol.map((n) => n.id).join(',') === 'plan:P1,plan:P2,plan:P3', planCol.map((n) => n.id).join(','));
+  const v = buildGraphView({ nodes, edges, expandedPlans: new Set(['plan:P1', 'plan:P3']) });
+  const bugCol = v.columns[2].map((n) => n.id);
+  ok('Bug 按所属计划分组（B1/B2/B3 在 B4/B5 前）', bugCol.indexOf('bug:B3') < bugCol.indexOf('bug:B4'), bugCol.join(','));
+
+  // 父列顺序调换时，子列跟着父列走：计划列 Q2 在前，则 Q2 的 Bug 也排在前
+  const flipped = [
+    { id: 'plan:Q2', kind: 'plan', status: 'planning' },
+    { id: 'plan:Q1', kind: 'plan', status: 'planning' },
+    { id: 'bug:X1', kind: 'bug', status: 'open' },
+    { id: 'bug:X2', kind: 'bug', status: 'open' },
+  ];
+  const fcols = orderColumns(flipped, [
+    { from: 'plan:Q1', to: 'bug:X1', kind: 'plan_bug' },
+    { from: 'plan:Q2', to: 'bug:X2', kind: 'plan_bug' },
+  ]);
+  ok('子节点跟随父节点顺序', fcols[2].map((n) => n.id).join(',') === 'bug:X2,bug:X1', fcols[2].map((n) => n.id).join(','));
+}
+
+// 7. 布局：列宽固定、高度随最长列、位置不重叠
+{
+  const v = buildGraphView({ nodes, edges, expandedPlans: new Set(['plan:P1']) });
+  const lo = layoutColumns(v.columns);
+  ok('布局宽度', lo.width === PAD_X * 2 + 4 * COL_W - (COL_W - NODE_W), String(lo.width));
+  ok('每个可见节点都有坐标', v.visible.every((n) => lo.pos.has(n.id)));
+  const ys = v.columns.flat().map((n) => lo.pos.get(n.id).y);
+  ok('同一列 y 递增不重叠', (() => {
+    for (const col of v.columns) {
+      const list = col.map((n) => lo.pos.get(n.id).y);
+      for (let i = 1; i < list.length; i++) if (list[i] <= list[i - 1]) return false;
+    }
+    return true;
+  })());
+  void ys;
+}
+
+// 8. 边界：空数据 / 聚焦不存在的需求
+{
+  const empty = buildGraphView({});
+  ok('空数据不报错', empty.visible.length === 0 && empty.foldedBugCount === 0);
+  const bad = buildGraphView({ nodes, edges, focusReq: 'NOT-EXIST' });
+  ok('聚焦不存在的需求 → 退化为全部', bad.visible.length > 0);
+}
+
+// 9. 无归属 Bug：只留 open / in_progress，其余（fixed 等）当噪声忽略并单独计数
+{
+  const nn = [
+    { id: 'plan:K1', kind: 'plan', ref: 'K1', code: 'K1', label: '计划', status: 'in_progress' },
+    { id: 'bug:O1', kind: 'bug', ref: 'O1', code: 'O1', label: '游离 open', status: 'open' },
+    { id: 'bug:O2', kind: 'bug', ref: 'O2', code: 'O2', label: '游离 in_progress', status: 'in_progress' },
+    { id: 'bug:O3', kind: 'bug', ref: 'O3', code: 'O3', label: '游离 fixed', status: 'fixed' },
+    { id: 'bug:O4', kind: 'bug', ref: 'O4', code: 'O4', label: '游离 closed', status: 'closed' },
+  ];
+  const v = buildGraphView({ nodes: nn, edges: [] });
+  const bugIds = v.visible.filter((n) => n.kind === 'bug').map((n) => n.id).sort();
+  ok('游离 Bug：只画 open / in_progress', bugIds.join(',') === 'bug:O1,bug:O2', bugIds.join(','));
+  ok('游离 Bug 忽略计数 = 2', v.orphanBugCount === 2, String(v.orphanBugCount));
+  ok('游离 Bug 不计入折叠数', v.foldedBugCount === 0, String(v.foldedBugCount));
+}
+
+// 10. 计划已归档（不在节点里）的 Bug 也归为游离：不画
+{
+  const nn = [
+    { id: 'plan:K1', kind: 'plan', ref: 'K1', code: 'K1', label: '计划', status: 'in_progress' },
+    { id: 'bug:Z1', kind: 'bug', ref: 'Z1', code: 'Z1', label: '孤儿 Bug', status: 'fixed' },
+  ];
+  const v = buildGraphView({ nodes: nn, edges: [] });
+  ok('无父计划的已修复 Bug 不画', !v.visible.some((n) => n.id === 'bug:Z1') && v.orphanBugCount === 1, JSON.stringify({ n: v.visible.length, o: v.orphanBugCount }));
+}
+
+if (fails.length) {
+  console.error(`\ngraph view unit FAILED: ${fails.length}`);
+  process.exitCode = 1;
+} else {
+  console.log('\ngraph view unit ALL PASS');
+}

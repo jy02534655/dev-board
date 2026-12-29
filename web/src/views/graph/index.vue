@@ -1,4 +1,4 @@
-<!-- index.vue — 关系图：需求 → 计划 → Bug → 脚本 的关联一览（分层布局，SVG 绘制） -->
+<!-- index.vue — 关系图：需求 → 计划 → Bug → 脚本 的关联一览（分层布局，SVG 绘制，可缩放平移；Bug 默认折叠在计划下） -->
 <template>
   <div class="page-view">
     <div class="page-section">
@@ -8,6 +8,10 @@
           <span class="section-subtitle">{{ $t('graph.subtitle') }}</span>
         </div>
         <div class="section-header__right">
+          <el-select v-model="focusReq" size="small" filterable clearable class="graph-req" :placeholder="$t('graph.focusAll')">
+            <el-option value="" :label="$t('graph.focusAll')" />
+            <el-option v-for="r in requirementOptions" :key="r.value" :value="r.value" :label="r.label" />
+          </el-select>
           <el-select v-model="scope" size="small" class="graph-scope">
             <el-option value="all" :label="$t('graph.scopeAll')" />
             <el-option value="open" :label="$t('graph.scopeOpen')" />
@@ -19,8 +23,10 @@
       <div class="graph-legend">
         <span v-for="k in KINDS" :key="k" class="graph-legend__item">
           <i class="graph-legend__dot" :class="`dot--${k}`" />{{ $t(`graph.kind.${k}`) }}
-          <b>{{ countOf(k) }}</b>
+          <b>{{ countLabel(k) }}</b>
         </span>
+        <span v-if="foldedBugCount" class="graph-legend__folded">{{ $t('graph.foldedHint', { n: foldedBugCount }) }}</span>
+        <span v-if="orphanBugCount" class="graph-legend__folded">{{ $t('graph.orphanHint', { n: orphanBugCount }) }}</span>
         <span class="graph-legend__edges">{{ $t('graph.edgesCount', { n: renderedEdges.length }) }}</span>
       </div>
 
@@ -49,12 +55,16 @@
                 <g class="graph-nodes">
                   <g v-for="n in renderedNodes" :key="n.id" :transform="`translate(${n.x},${n.y})`"
                     class="graph-node" :class="[`node--${n.kind}`, { 'graph-node--dim': isDim(n), 'graph-node--active': n.id === selectedId }]"
-                    @click.stop="select(n)">
+                    @click.stop="select(n)" @dblclick.stop="onNodeDblClick(n)">
                     <title>{{ n.label }}</title>
                     <rect :width="NODE_W" :height="NODE_H" rx="8" />
                     <rect class="graph-node__bar" :width="4" :height="NODE_H" rx="2" />
                     <text :x="14" :y="18" class="graph-node__label">{{ clip(n.label) }}</text>
-                    <text :x="14" :y="34" class="graph-node__code">{{ clip(n.code || n.status || '', 26) }}</text>
+                    <text :x="14" :y="34" class="graph-node__code">{{ clip(n.code || n.status || '', 12) }}</text>
+                    <text v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
+                      class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }">
+                      {{ n.expanded ? '▾' : '▸' }} Bug {{ n.bug_total }}{{ n.bug_open ? ` · ${n.bug_open}` : '' }}
+                    </text>
                   </g>
                 </g>
               </g>
@@ -67,8 +77,19 @@
               <span class="graph-detail__label">{{ selected.label }}</span>
               <span class="graph-detail__code mono">{{ selected.code }}</span>
               <span v-if="selected.status" class="graph-detail__status">{{ statusText(selected) }}</span>
+              <span v-if="selectedPlanBugs" class="graph-detail__status">
+                {{ $t('graph.bugStat', { total: selectedPlanBugs.total, open: selectedPlanBugs.open }) }}
+              </span>
             </div>
-            <el-button size="small" type="primary" link @click="openPage(selected)">{{ $t('graph.openPage') }}</el-button>
+            <div class="graph-detail__actions">
+              <el-button v-if="selected.kind === 'requirement'" size="small" type="primary" link @click="toggleFocusReq(selected)">
+                {{ focusReq === selected.ref ? $t('graph.focusAllReq') : $t('graph.focusThisReq') }}
+              </el-button>
+              <el-button v-if="selectedPlanBugs" size="small" type="primary" link @click="togglePlan(selected.id)">
+                {{ expandedPlans.has(selected.id) ? $t('graph.collapseBugs') : $t('graph.expandBugs', { n: selectedPlanBugs.total }) }}
+              </el-button>
+              <el-button size="small" type="primary" link @click="openPage(selected)">{{ $t('graph.openPage') }}</el-button>
+            </div>
           </div>
         </template>
       </div>
@@ -83,23 +104,18 @@ import { useI18n } from 'vue-i18n';
 import { getRelationGraph } from '@/api/graph';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
+import { KINDS, NODE_W, NODE_H, layoutColumns, buildGraphView } from '@/utils/graphView';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
 const { currentProjectId } = useProjectStore();
 
-const KINDS = ['requirement', 'plan', 'bug', 'script'];
-const NODE_W = 200;
-const NODE_H = 44;
-const ROW_H = 58;
-const COL_W = 270;
-const PAD_X = 24;
-const PAD_Y = 16;
-
 const graph = ref({ nodes: [], edges: [] });
 const loading = ref(false);
 const scope = ref('all');
 const selectedId = ref('');
+const focusReq = ref(''); // '' = 全部需求；否则需求 key
+const expandedPlans = ref(new Set()); // 已展开 Bug 的计划节点 id（plan:xxx）
 
 // ─── 缩放 / 平移 ───
 // 鼠标滚轮以光标为中心缩放，按住拖动平移，工具条提供 ± / 适应窗口 / 重置。
@@ -116,34 +132,29 @@ let pan = null;
 let moved = false;
 let resizeObs = null;
 
-const countOf = (kind) => graph.value.nodes.filter((n) => n.kind === kind).length;
+// ─── 视图计算（纯逻辑在 utils/graphView.js）───
+const view = computed(() => buildGraphView({
+  nodes: graph.value.nodes,
+  edges: graph.value.edges,
+  scope: scope.value,
+  focusReq: focusReq.value,
+  expandedPlans: expandedPlans.value,
+}));
+const visibleNodes = computed(() => view.value.visible);
+const planBugStats = computed(() => view.value.planBugStats);
+const foldedBugCount = computed(() => view.value.foldedBugCount);
+const orphanBugCount = computed(() => view.value.orphanBugCount);
+const layout = computed(() => layoutColumns(view.value.columns));
 
-// 「只看未完成」：需求剔除已实现/已归档，计划剔除 done，Bug 剔除 closed/wont_fix/duplicate
-const OPEN_REQ = new Set(['implemented', 'archived']);
-const CLOSED_BUG = new Set(['closed', 'wont_fix', 'duplicate', 'verified']);
-const isOpenNode = (n) => {
-  if (n.kind === 'requirement') return !OPEN_REQ.has(n.status);
-  if (n.kind === 'plan') return n.status !== 'done';
-  if (n.kind === 'bug') return !CLOSED_BUG.has(n.status);
-  return true;
+const requirementOptions = computed(() => graph.value.nodes
+  .filter((n) => n.kind === 'requirement')
+  .map((n) => ({ value: n.ref, label: `${n.code || n.ref} ${n.label}` })));
+
+const countLabel = (kind) => {
+  const vis = visibleNodes.value.filter((n) => n.kind === kind).length;
+  const total = graph.value.nodes.filter((n) => n.kind === kind).length;
+  return vis === total ? `${vis}` : `${vis}/${total}`;
 };
-
-const visibleNodes = computed(() => (scope.value === 'open' ? graph.value.nodes.filter(isOpenNode) : graph.value.nodes));
-
-// 分层布局：按 kind 分 4 列，列内均分；列高按最多的一列居中。位置算在 pos Map 里，不改节点对象
-const layout = computed(() => {
-  const columns = KINDS.map((k) => visibleNodes.value.filter((n) => n.kind === k));
-  const maxLen = Math.max(1, ...columns.map((c) => c.length));
-  const width = PAD_X * 2 + KINDS.length * COL_W - (COL_W - NODE_W);
-  const height = PAD_Y * 2 + maxLen * ROW_H;
-  const pos = new Map();
-  columns.forEach((col, ci) => {
-    const x = PAD_X + ci * COL_W;
-    const startY = PAD_Y + ((maxLen - col.length) * ROW_H) / 2;
-    col.forEach((n, ni) => pos.set(n.id, { x, y: startY + ni * ROW_H }));
-  });
-  return { width, height, pos };
-});
 
 const renderedEdges = computed(() => {
   const pos = layout.value.pos;
@@ -168,7 +179,13 @@ const renderedNodes = computed(() => {
   for (const k of KINDS) {
     for (const n of visibleNodes.value.filter((x) => x.kind === k)) {
       const p = pos.get(n.id) || { x: 0, y: 0 };
-      out.push({ ...n, x: p.x, y: p.y });
+      const stats = n.kind === 'plan' ? planBugStats.value.get(n.id) : null;
+      out.push({
+        ...n, x: p.x, y: p.y,
+        bug_total: stats?.total || 0,
+        bug_open: stats?.open || 0,
+        expanded: expandedPlans.value.has(n.id),
+      });
     }
   }
   return out;
@@ -264,6 +281,8 @@ const onCanvasClick = () => {
 };
 
 const selected = computed(() => graph.value.nodes.find((n) => n.id === selectedId.value) || null);
+const selectedPlanBugs = computed(() => (selected.value && selected.value.kind === 'plan'
+  ? planBugStats.value.get(selected.value.id) || null : null));
 
 // 选中节点后：相邻节点与边高亮，其余变淡
 const neighborIds = computed(() => {
@@ -278,6 +297,18 @@ const neighborIds = computed(() => {
 const isDim = (n) => !!neighborIds.value && !neighborIds.value.has(n.id);
 const isEdgeActive = (e) => !!selectedId.value && (e.from === selectedId.value || e.to === selectedId.value);
 const select = (n) => { if (moved) { moved = false; return; } selectedId.value = selectedId.value === n.id ? '' : n.id; };
+
+// 展开 / 收起某计划的 Bug（双击计划节点或详情条按钮）
+const togglePlan = (id) => {
+  const next = new Set(expandedPlans.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  expandedPlans.value = next;
+};
+const onNodeDblClick = (n) => { if (n.kind === 'plan' && planBugStats.value.has(n.id)) togglePlan(n.id); };
+
+// 只看此需求 / 看全部需求
+const toggleFocusReq = (n) => { focusReq.value = focusReq.value === n.ref ? '' : n.ref; };
 
 const clip = (s, max = 16) => {
   const str = String(s || '');
@@ -303,6 +334,7 @@ const load = async () => {
     const r = await getRelationGraph(currentProjectId.value);
     graph.value = { nodes: r?.nodes || [], edges: r?.edges || [] };
     if (!graph.value.nodes.some((n) => n.id === selectedId.value)) selectedId.value = '';
+    if (focusReq.value && !graph.value.nodes.some((n) => n.id === `req:${focusReq.value}`)) focusReq.value = '';
   } catch {
     graph.value = { nodes: [], edges: [] };
   } finally { loading.value = false; }
@@ -310,7 +342,13 @@ const load = async () => {
 
 watch(currentProjectId, load);
 watch(scope, () => { selectedId.value = ''; });
-// 节点集合 / 布局变化（切换范围、刷新、换项目）后重新把视图夹回边界
+// 切换需求聚焦：清掉选中，并把视图回到 100% 顶部（子图通常小得多）
+watch(focusReq, (v) => {
+  if (v === undefined || v === null) { focusReq.value = ''; return; }
+  selectedId.value = '';
+  resetView();
+});
+// 节点集合 / 布局变化（切换范围、聚焦、展开 Bug、刷新、换项目）后重新把视图夹回边界
 watch(() => [layout.value.width, layout.value.height], () => clampPan());
 
 // 画布元素在 v-if 里（有数据才渲染），出现/消失时重新绑定指针事件与尺寸监听
@@ -353,10 +391,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.graph-scope { width: 150px; }
+.graph-req { width: 210px; }
+.graph-scope { width: 130px; }
 .graph-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
 .graph-legend__item { display: inline-flex; align-items: center; gap: 6px; }
 .graph-legend__dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.graph-legend__folded { color: var(--text-tertiary); }
 .graph-legend__edges { color: var(--text-tertiary); margin-left: auto; }
 .dot--requirement { background: #409eff; }
 .dot--plan { background: #67c23a; }
@@ -385,6 +425,8 @@ onBeforeUnmount(() => {
 .node--script .graph-node__bar { fill: #e6a23c; }
 .graph-node__label { font-size: 12px; fill: var(--text-primary); }
 .graph-node__code { font-size: 10px; fill: var(--text-tertiary); }
+.graph-node__badge { font-size: 10px; fill: var(--text-tertiary); }
+.graph-node__badge--open { fill: #f56c6c; }
 .graph-node--active rect { stroke: var(--accent, #409eff); stroke-width: 2; }
 .graph-node--dim { opacity: 0.25; }
 .graph-node:hover rect { stroke: var(--accent, #409eff); }
@@ -394,5 +436,6 @@ onBeforeUnmount(() => {
 .graph-detail__label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-detail__code { font-size: 12px; color: var(--text-tertiary); }
 .graph-detail__status { font-size: 12px; color: var(--text-secondary); }
+.graph-detail__actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .mono { font-family: monospace; }
 </style>
