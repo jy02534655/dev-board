@@ -13,6 +13,11 @@
       "plan": "Plan",
       "bug": "Bug",
       "script": "Script"
-    }
+    },
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to view",
+    "reset": "Reset view",
+    "zoomHint": "Scroll to zoom · drag to pan"
   }
 }

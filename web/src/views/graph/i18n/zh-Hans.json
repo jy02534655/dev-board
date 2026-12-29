@@ -13,6 +13,11 @@
       "plan": "计划",
       "bug": "Bug",
       "script": "脚本"
-    }
+    },
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "fit": "适应窗口",
+    "reset": "重置视图",
+    "zoomHint": "滚轮缩放 · 按住拖拽平移"
   }
 }
