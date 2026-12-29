@@ -22,6 +22,7 @@ import navRoutes from './routes/nav.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
 import { startAutoBackup } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
+import { startTestRunPrune } from './core/housekeeping.js';
 
 const app = express();
 const PORT = process.env.PORT || 5180;
@@ -141,6 +142,8 @@ startAutoBackup({
 });
 // 定时同步：每分钟检查已配置且间隔到期的项目（DEVBOARD_SYNC_TICK_MS=0 关闭）
 startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
+// 测试记录保留策略：按间隔清理旧 test_run（DEVBOARD_TESTRUN_PRUNE_INTERVAL_MS=0 关闭）
+startTestRunPrune();
 
 // PORT=0 时由操作系统分配空闲端口，日志打印实际监听端口（供测试脚本解析）
 const server = app.listen(PORT, HOST, () => {

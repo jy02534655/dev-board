@@ -536,6 +536,28 @@ server.tool(
 
 // ─── 测试记录 / 人工验证 ───
 server.tool(
+  'prune_test_runs',
+  '按保留策略清理旧测试记录：每个脚本保留最近 keep_per_script 条 + keep_days 天内的记录；运行中/排队中的永不删；每个计划保留最近 1 条 passed（闭环门槛依赖）。默认 dry_run=false 真删，先传 dry_run=true 可试算。',
+  {
+    project_id: z.string().optional(),
+    keep_per_script: z.number().int().min(1).max(10000).optional(),
+    keep_days: z.number().int().min(1).max(3650).optional(),
+    dry_run: z.boolean().optional(),
+  },
+  async (args) => {
+    const r = m.pruneTestRuns({
+      projectId: args.project_id, keepPerScript: args.keep_per_script, keepDays: args.keep_days, dryRun: args.dry_run === true,
+    });
+    return ok(r.data);
+  },
+);
+server.tool(
+  'get_flaky_stats',
+  '不稳定（flaky）用例统计：按脚本取最近 limit 条 passed/failed 记录，数状态翻转次数（transitions≥2 记为 flaky）。只返回有成功也有失败的脚本。',
+  { ...projectFilter, limit: z.number().int().min(2).max(200).optional() },
+  async (args) => ok(m.getFlakyStats({ projectId: args.project_id, limit: args.limit }).data),
+);
+server.tool(
   'list_test_runs',
   '查询测试记录（脚本执行 + 人工验证，按时间倒序）。可按 project_id / script_id / bug_id / plan_id / kind / status / session_id 过滤；默认不返回 output，正文用 get_execution_logs。排序字段 started_at/finished_at/duration_ms/status/kind/id。',
   {

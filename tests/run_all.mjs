@@ -102,6 +102,9 @@ try {
   // 4.1.8 计划验收用例独立表单元（config.test_cases 拆表 / 迁移 / 同步线格式）
   await runStep('计划验收用例单元', process.execPath, ['tests/plan_cases_unit.mjs']);
 
+  // 4.1.9 测试记录保留策略 + flaky 统计单元
+  await runStep('测试记录清理单元', process.execPath, ['tests/testrun_housekeeping_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 

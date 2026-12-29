@@ -35,6 +35,19 @@ router.post('/clear', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// 清理旧测试记录（保留策略）：POST /api/test-runs/prune  body { project_id?, keep_per_script?, keep_days?, dry_run? }
+router.post('/prune', (req, res) => {
+  const b = req.body || {};
+  const r = m.pruneTestRuns({
+    projectId: b.project_id, keepPerScript: b.keep_per_script, keepDays: b.keep_days, dryRun: b.dry_run === true,
+  });
+  res.json({ success: true, data: r.data });
+});
+// 不稳定（flaky）统计：GET /api/test-runs/flaky?project_id=&limit=
+router.get('/flaky', (req, res) => {
+  const r = m.getFlakyStats({ projectId: req.query.project_id, limit: req.query.limit });
+  res.json({ success: true, data: r.data });
+});
 router.get('/:id', (req, res) => {
   const r = m.getTestRun(req.params.id, req.query.project_id, req.query.include_output === '1' || req.query.include_output === 'true');
   if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
