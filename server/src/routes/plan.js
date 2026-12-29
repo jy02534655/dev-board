@@ -41,6 +41,12 @@ router.get('/:id', (req, res) => {
   if (r.errors) return res.status(r.ambiguous ? 400 : 404).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
+// 变更留痕（状态流转等）：GET /api/plans/:id/changes
+router.get('/:id/changes', (req, res) => {
+  const r = m.getChangeLogs({ projectId: req.query.project_id, entity: 'plan', entityKey: req.params.id });
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 router.post('/', async (req, res) => {
   const body = req.body || {};
   const r = m.createPlan(body);

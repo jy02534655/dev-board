@@ -801,11 +801,11 @@ server.tool('get_requirement', '按内部 key 读取单条需求台账条目（�
 });
 server.tool(
   'get_change_log',
-  '查询需求/验收条目的变更留痕（字段级 diff，时间倒序）。需求或验收口径变更后，用它追溯改了什么、什么时候改的。entity=requirement/acceptance，entity_key 为条目内部 key。',
+  '查询变更留痕（字段级 diff，时间倒序）。entity=requirement/acceptance（entity_key 为条目内部 key）/ plan / bug（entity_key 为 id）。计划/Bug 记录状态流转（谁标了 done、谁重开）。',
   {
     ...projectFilter,
-    entity: z.enum(['requirement', 'acceptance']).describe('实体类型'),
-    entity_key: z.string().min(1).describe('条目内部 key（get_requirement 返回的 key）'),
+    entity: z.enum(['requirement', 'acceptance', 'plan', 'bug']).describe('实体类型'),
+    entity_key: z.string().min(1).describe('实体 key：requirement/acceptance 用内部 key，plan/bug 用 id'),
   },
   async (args) => {
     const r = m.getChangeLogs({ projectId: args.project_id, entity: args.entity, entityKey: args.entity_key });

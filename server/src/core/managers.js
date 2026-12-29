@@ -701,6 +701,13 @@ export function updatePlan(id, body) {
     entry.db.exec('ROLLBACK');
     throw err;
   }
+  // 状态流转留痕：谁把计划标成 done / 谁重开了它，可在计划详情「变更记录」追溯
+  if (body.status !== undefined && body.status !== existing.status) {
+    recordChangeLog(entry, {
+      entity: 'plan', entityKey: id, entityId: id, action: 'status',
+      changes: [{ field: 'status', old: existing.status, new: next.status }],
+    });
+  }
   const updated = normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id]));
   attachPlanCases(updated, loadPlanCases(entry, [id])[id] || []);
   return { data: updated };
@@ -726,6 +733,7 @@ export function deletePlan(id, projectId) {
     pRun(entry, 'UPDATE test_run SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, "DELETE FROM link WHERE source_type = 'plan' AND source_id = ?", [id]);
     deletePlanCases(entry, id);
+    pRun(entry, "DELETE FROM change_log WHERE entity = 'plan' AND entity_key = ?", [id]);
     pRun(entry, 'DELETE FROM plan WHERE id = ?', [id]);
     entry.db.exec('COMMIT');
   } catch (err) {
@@ -1434,6 +1442,13 @@ export function updateBug(id, body) {
     [next.plan_id, next.title, next.type, next.description, next.steps, next.actual, next.expected,
       next.code_location, next.source, next.related_bugs, next.fix_info, next.env, next.severity, next.status,
       next.focus, next.focus_reason, next.raw_md || '', next.ai_fixed_at || null, next.updated_at, id]);
+  // 状态流转留痕（open → fixed → verified/closed / transferred 等）
+  if (body.status !== undefined && body.status !== existing.status) {
+    recordChangeLog(entry, {
+      entity: 'bug', entityKey: id, entityId: id, action: 'status',
+      changes: [{ field: 'status', old: existing.status, new: next.status }],
+    });
+  }
   return { data: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 
@@ -1447,6 +1462,7 @@ export function deleteBug(id, projectId) {
     pRun(entry, "DELETE FROM link WHERE source_type = 'bug' AND source_id = ?", [id]);
     pRun(entry, 'DELETE FROM test_run WHERE bug_id = ?', [id]);
     pRun(entry, "DELETE FROM attachment WHERE owner_type = 'bug' AND owner_id = ?", [id]);
+    pRun(entry, "DELETE FROM change_log WHERE entity = 'bug' AND entity_key = ?", [id]);
     pRun(entry, 'DELETE FROM bug WHERE id = ?', [id]);
     entry.db.exec('COMMIT');
   } catch (err) {
@@ -1462,12 +1478,18 @@ export function setBugArchived(id, archived, projectId) {
   const loc = locate('bug', id, projectId);
   if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET archived = ?, updated_at = ? WHERE id = ?', [archived ? 1 : 0, now(), id]);
+  recordChangeLog(loc.entry, {
+    entity: 'bug', entityKey: id, entityId: id,
+    action: archived ? 'archive' : 'unarchive',
+    changes: [{ field: 'archived', old: String(!archived), new: String(archived) }],
+  });
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 export function verifyBug(id, projectId) {
   const loc = locate('bug', id, projectId);
   if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET verified_at = ?, updated_at = ? WHERE id = ?', [now(), now(), id]);
+  recordChangeLog(loc.entry, { entity: 'bug', entityKey: id, entityId: id, action: 'verify', changes: [] });
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 // AI 意见落库（详情页可回显）
@@ -1475,6 +1497,7 @@ export function setBugAiOpinion(id, opinion, projectId) {
   const loc = locate('bug', id, projectId);
   if (loc.errors) return locError(loc);
   pRun(loc.entry, 'UPDATE bug SET ai_opinion = ?, updated_at = ? WHERE id = ?', [String(opinion || ''), now(), id]);
+  recordChangeLog(loc.entry, { entity: 'bug', entityKey: id, entityId: id, action: 'ai_opinion', changes: [] });
   return { data: normalizeBug(pGet(loc.entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 

@@ -179,6 +179,11 @@ const ver = m.createPlanVerification({ plan_id: planA.data.id, result: 'passed',
 ok('计划：人工验证写入测试记录', !ver.errors && ver.data?.run?.status === 'passed', JSON.stringify(ver.errors || {}));
 const donePlan = m.updatePlan(planA.data.id, { status: 'done' });
 ok('计划：门槛通过后可标记完成', !donePlan.errors && donePlan.data?.status === 'done', JSON.stringify(donePlan.errors || {}));
+const planChanges = m.getChangeLogs({ projectId: pid, entity: 'plan', entityKey: planA.data.id }).data || [];
+ok('计划状态流转留痕：planning→done 记入 change_log',
+  planChanges.some((c) => c.action === 'status' && c.changes?.[0]?.old === 'planning' && c.changes?.[0]?.new === 'done'), JSON.stringify(planChanges));
+ok('计划状态流转留痕：需求/验收的变更记录不受影响（entity 隔离）',
+  m.getChangeLogs({ projectId: pid, entity: 'requirement', entityKey: 'FIX-REQ-001' }).data?.every((c) => c.entity === 'requirement') === true);
 
 const reqDetail = m.getRequirement('FIX-REQ-001', pid).data;
 ok('需求详情：带出测试用例（含所属计划）', (reqDetail.test_cases || []).length === 1 && reqDetail.test_cases[0].plan_id === planA.data.id, JSON.stringify(reqDetail.test_cases || []));
@@ -190,6 +195,11 @@ ok('需求：已关联计划时禁止删除并提示归档', !!delLinked.errors 
 
 const bugA = m.createBug({ project_id: pid, title: '关联计划 Bug', severity: 'normal', status: 'open', plan_id: planA.data.id });
 ok('Bug：创建成功', !bugA.errors && !!bugA.data?.id, JSON.stringify(bugA.errors || {}));
+const bugFixedRes = m.updateBug(bugA.data.id, { status: 'fixed' });
+ok('Bug：状态更新成功', !bugFixedRes.errors && bugFixedRes.data?.status === 'fixed', JSON.stringify(bugFixedRes.errors || {}));
+const bugChanges = m.getChangeLogs({ projectId: pid, entity: 'bug', entityKey: bugA.data.id }).data || [];
+ok('Bug 状态流转留痕：open→fixed 记入 change_log',
+  bugChanges.some((c) => c.action === 'status' && c.changes?.[0]?.old === 'open' && c.changes?.[0]?.new === 'fixed'), JSON.stringify(bugChanges));
 const bugList = m.listBugs({ projectId: pid, q: '关联计划 Bug' });
 ok('Bug 列表：带出关联计划标题与状态', bugList.list[0]?.linked_plan?.title === '闭环关联计划' && bugList.list[0]?.linked_plan?.status === 'done', JSON.stringify(bugList.list[0]?.linked_plan || {}));
 
