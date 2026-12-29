@@ -20,7 +20,7 @@ import stageRoutes from './routes/stage.js';
 import testCaseRoutes from './routes/testcase.js';
 import navRoutes from './routes/nav.js';
 import { reconcileRunningRuns, getRunStats, getNotifyFailureCount, startScheduleTick } from './core/managers.js';
-import { startAutoBackup } from './core/backup.js';
+import { startAutoBackup, backupConfig } from './core/backup.js';
 import { startSyncTick } from './core/sync.js';
 import { startTestRunPrune } from './core/housekeeping.js';
 
@@ -135,13 +135,19 @@ app.use((err, _req, res, _next) => {
 
 reconcileRunningRuns();
 startScheduleTick();
-// 自动备份：默认 30 分钟一次，仅对自上次快照后有写入的项目库生成快照（DEVBOARD_BACKUP_INTERVAL_MS=0 可关闭）
-startAutoBackup({
-  intervalMs: Number(process.env.DEVBOARD_BACKUP_INTERVAL_MS) || undefined,
-  keep: Number(process.env.DEVBOARD_BACKUP_KEEP) || undefined,
-});
+// 环境变量数字解析：空/非数字 → undefined（走默认值）；0 保留为 0（用于关闭定时）
+const envNum = (name) => {
+  const raw = process.env[name];
+  if (raw === undefined || String(raw).trim() === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+};
+// 自动备份：默认 30 分钟一次，仅对自上次快照后有写入的项目库生成快照
+// DEVBOARD_BACKUP_INTERVAL_MS=0 关闭；DEVBOARD_BACKUP_KEEP 配置每个项目保留的快照份数（默认 5）
+const bkCfg = backupConfig();
+startAutoBackup({ intervalMs: bkCfg.intervalMs, keep: bkCfg.keep });
 // 定时同步：每分钟检查已配置且间隔到期的项目（DEVBOARD_SYNC_TICK_MS=0 关闭）
-startSyncTick({ intervalMs: Number(process.env.DEVBOARD_SYNC_TICK_MS) || undefined });
+startSyncTick({ intervalMs: envNum('DEVBOARD_SYNC_TICK_MS') });
 // 测试记录保留策略：按间隔清理旧 test_run（DEVBOARD_TESTRUN_PRUNE_INTERVAL_MS=0 关闭）
 startTestRunPrune();
 

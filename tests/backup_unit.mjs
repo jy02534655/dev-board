@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { snapshotDb } from '../server/src/core/backup.js';
+import { snapshotDb, backupConfig } from '../server/src/core/backup.js';
 
 const failures = [];
 const check = (name, cond, extra = '') => {
@@ -35,6 +35,23 @@ const snap = new DatabaseSync(latest);
 const rows = snap.prepare('SELECT * FROM t ORDER BY id').all();
 check('快照内容完整', rows.length === 4 && rows[3].v === 'v2', JSON.stringify(rows));
 snap.close();
+
+// 3. 环境变量配置：DEVBOARD_BACKUP_KEEP 可配；DEVBOARD_BACKUP_INTERVAL_MS=0 真正关闭定时备份
+const savedKeep = process.env.DEVBOARD_BACKUP_KEEP;
+const savedIntv = process.env.DEVBOARD_BACKUP_INTERVAL_MS;
+delete process.env.DEVBOARD_BACKUP_KEEP;
+delete process.env.DEVBOARD_BACKUP_INTERVAL_MS;
+const defCfg = backupConfig();
+check('默认保留 5 份 / 30 分钟一次', defCfg.keep === 5 && defCfg.intervalMs === 30 * 60 * 1000, JSON.stringify(defCfg));
+process.env.DEVBOARD_BACKUP_KEEP = '2';
+process.env.DEVBOARD_BACKUP_INTERVAL_MS = '0';
+const envCfg = backupConfig();
+check('DEVBOARD_BACKUP_KEEP 生效', envCfg.keep === 2, JSON.stringify(envCfg));
+check('DEVBOARD_BACKUP_INTERVAL_MS=0 → 0（而不是回落默认值）', envCfg.intervalMs === 0, JSON.stringify(envCfg));
+process.env.DEVBOARD_BACKUP_KEEP = 'abc';
+check('非法 KEEP 回落默认 5', backupConfig().keep === 5);
+if (savedKeep === undefined) delete process.env.DEVBOARD_BACKUP_KEEP; else process.env.DEVBOARD_BACKUP_KEEP = savedKeep;
+if (savedIntv === undefined) delete process.env.DEVBOARD_BACKUP_INTERVAL_MS; else process.env.DEVBOARD_BACKUP_INTERVAL_MS = savedIntv;
 
 db.close();
 fs.rmSync(tmp, { recursive: true, force: true });

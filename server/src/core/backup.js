@@ -20,6 +20,23 @@ export function backupDirOf(projectPath) {
   return path.join(projectPath, '.dev-board', BACKUP_DIR);
 }
 
+// 备份配置（环境变量，REST 手动快照与定时自动备份共用同一口径）：
+//   DEVBOARD_BACKUP_KEEP=保留份数（>=1，默认 5）；DEVBOARD_BACKUP_INTERVAL_MS=自动快照间隔（0 关闭，默认 30 分钟）
+const envInt = (name) => {
+  const raw = process.env[name];
+  if (raw === undefined || String(raw).trim() === '') return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.trunc(n) : undefined;
+};
+export function backupConfig() {
+  const keepRaw = envInt('DEVBOARD_BACKUP_KEEP');
+  const intervalRaw = envInt('DEVBOARD_BACKUP_INTERVAL_MS');
+  return {
+    keep: keepRaw !== undefined && keepRaw >= 1 ? keepRaw : DEFAULT_KEEP,
+    intervalMs: intervalRaw !== undefined ? intervalRaw : 30 * 60 * 1000,
+  };
+}
+
 function safeBackupFilename(name) {
   return typeof name === 'string' && BACKUP_FILE_RE.test(name) && !name.includes('..');
 }

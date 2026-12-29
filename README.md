@@ -50,6 +50,24 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 - **派生表不进云端同步**：`requirement / acceptance / doc` 的权威源是项目里的 `docs/需求台账.md`、`docs/验收清单.md` 与文档 `.md`（随 git 走），`SYNC_TABLES` 只覆盖 `plan / bug / script / link / test_run / attachment`。云端旧快照里残留的派生行在合并 / 恢复时被忽略，不再出现「同步拉回旧行 → 下次 `sync_library` 被重建冲掉」的假冲突；老版本遗留的派生表待合并冲突行在下次同步时自动清理。
 - **运行队列与定时调度在服务进程内**：同项目脚本串行（FIFO 队列）、`runs.lock` 心跳、定时调度（`script.schedule`）都活在启动的 Node 服务进程里。只挂 MCP（`npx` stdio）不启动 Web 服务时，定时脚本不会触发；同一项目库同时开多个服务实例时，串行只在单进程内生效（跨进程只靠 `test_run` 状态与 `runs.lock` 保护启动结算）。
 
+## 环境变量（可选）
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `PORT` / `HOST` | `5180` / `127.0.0.1` | 后端监听地址；非本机地址必须同时设 `DEVBOARD_TOKEN` |
+| `DEVBOARD_TOKEN` | 空 | 访问令牌（`Authorization: Bearer` / `?token=` / Cookie） |
+| `DEVBOARD_BACKUP_INTERVAL_MS` | `1800000` | 自动快照间隔（`0` 关闭自动快照） |
+| `DEVBOARD_BACKUP_KEEP` | `5` | 每个项目保留的备份快照份数（超出按时间轮转删除） |
+| `DEVBOARD_RUN_CONCURRENCY` | `1` | 同项目同时执行的脚本数（不建议 > 1） |
+| `DEVBOARD_RUN_QUEUE_TIMEOUT` | `1800` | 队列等待超时（秒） |
+| `DEVBOARD_TESTRUN_KEEP` / `DEVBOARD_TESTRUN_KEEP_DAYS` | `50` / `90` | 每个脚本保留的测试记录条数 / 天数（定时清理） |
+| `DEVBOARD_TESTRUN_PRUNE_INTERVAL_MS` | `21600000` | 测试记录清理间隔（`0` 关闭） |
+| `DEVBOARD_SYNC_TICK_MS` | `60000` | 定时同步轮询间隔（`0` 关闭） |
+| `DEVBOARD_SCHED_TICK_MS` | `20000` | 脚本定时调度轮询间隔 |
+| `DEVBOARD_MCP_ALLOW_RUN` | 空 | MCP `run_script` 总开关（`1` 才允许 MCP 触发执行） |
+| `PYTHON_BIN` | `python` | 资料库同步脚本使用的 Python 解释器 |
+| `DEVBOARD_DATA_DIR` | `server/data` | 注册库（项目登记表）所在目录，测试隔离用 |
+
 ## 快速开始
 
 **环境要求**：Node.js ≥ 22.5（数据层 `node:sqlite` 需要）与 Python 3（资料库写入与迁移工具，详见下方「运行时依赖与边界」）。
@@ -78,7 +96,7 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 | 文档 | 内容 |
 |---|---|
 | [`docs/快速上手.md`](https://github.com/jy02534655/dev-board/blob/main/docs/快速上手.md) | 环境要求、启动、MCP/REST 接入、第一次使用 |
-| [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 47 工具清单、闭环口径、迁移工具 |
+| [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 60 工具清单、闭环口径、迁移工具 |
 | [`docs/项目硬约束.md`](https://github.com/jy02534655/dev-board/blob/main/docs/项目硬约束.md) | 门禁互斥 / 调试排队 / 需求闭环 / Bug 台账 / 提交纪律 |
 | [`docs/需求台账.md`](https://github.com/jy02534655/dev-board/blob/main/docs/需求台账.md) · [`docs/验收清单.md`](https://github.com/jy02534655/dev-board/blob/main/docs/验收清单.md) | 需求与验收权威源（计划↔需求互链写回此处） |
 
@@ -119,6 +137,8 @@ dev-board/
 ## 数据迁移（示例）
 
 `tools/migrate_legend_docs.py` 把目标项目 `docs/plans/**` 与 `docs/bugs/**/*.md` 迁入该项目 `.dev-board/dev-board.db`（幂等，`--rebuild` 清空重建）；`tools/sync_legend_library.py` 幂等重建资料库三张派生表。工具本身通用，换项目时替换输入路径即可。详见 [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) §6。
+
+**换机迁移（数据包）**：项目卡片上的「导出数据包」会打包一个 zip（`manifest.json` + `data.json` 全表 + `uploads/` 附件）；在新机器上新建项目后点「导入数据包」即可全量恢复（附件路径自动重写到新项目目录）。对应接口：`GET /api/export/zip?project_id=` 与 `POST /api/import/zip?project_id=&confirm=true`（body 为 zip 二进制）。
 
 ## 验证
 

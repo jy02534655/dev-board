@@ -20,7 +20,8 @@ router.post('/backup', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   const entry = getProjectDb(req.body.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
-  const snap = b.snapshotDb(entry, { keep: Number(process.env.DEVBOARD_BACKUP_KEEP) || undefined });
+  const bk = b.backupConfig();
+  const snap = b.snapshotDb(entry, { keep: bk.keep });
   res.json({ success: true, data: { project_id: req.body.project_id, ...snap } });
 });
 
