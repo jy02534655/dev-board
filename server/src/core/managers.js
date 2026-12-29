@@ -1124,6 +1124,53 @@ export function getProjectProgressReport(projectId) {
   };
 }
 
+// 进度报告导出：把 getProjectProgressReport 的结果拼成一份 Markdown（含阶段进度 / 状态分布 / 需求闭环缺口 / flaky）
+export function exportProgressReportMarkdown(projectId) {
+  const { entry, errors } = requireEntry(projectId);
+  if (errors) return { errors };
+  const rep = getProjectProgressReport(projectId);
+  if (rep.errors) return rep;
+  const d = rep.data;
+  const sum = getRequirementSummary({ projectId }).data || {};
+  const flaky = (getFlakyStats({ projectId, limit: 20 }).data?.list || []).slice(0, 10);
+  const at = now();
+  const L = [];
+  L.push(`# 项目进度报告 · ${entry.project.name}`, '', `> 生成时间：${at}`, '');
+  L.push('## 总览', '', '| 指标 | 数值 |', '| --- | --- |');
+  L.push(`| 计划总数（不含归档） | ${d.total_plans} |`);
+  L.push(`| 已完成计划 | ${d.done_plans}（完成度 ${d.overall_percent}%，加权 ${d.overall_weighted_percent}%） |`);
+  L.push(`| 需求已实现 / 总数 | ${d.done_reqs} / ${d.total_reqs} |`);
+  L.push(`| 测试记录 通过 / 总数 | ${d.test_passed} / ${d.test_total}（通过率 ${d.test_pass_rate}%） |`);
+  L.push(`| Bug 未关闭 / 已修复 / 严重未关闭 | ${d.open_bugs} / ${d.fixed_bugs} / ${d.critical_open} |`);
+  L.push('');
+  L.push('## 阶段进度', '', '| 阶段 | 计划完成 / 总数 | 完成度 | 加权完成度 | 需求完成 / 总数 |', '| --- | --- | --- | --- | --- |');
+  for (const st of d.stages || []) {
+    L.push(`| ${String(st.name || '').replace(/\|/g, '\|')} | ${st.plan_done} / ${st.plan_total} | ${st.percent}% | ${st.weighted_percent}% | ${st.requirement_done || 0} / ${st.requirement_total || 0} |`);
+  }
+  const u = d.unassigned || {};
+  L.push(`| 未分阶段 | ${u.done || 0} / ${u.total || 0} | ${u.percent || 0}% | ${u.weighted_percent || 0}% | ${u.requirement_done || 0} / ${u.requirement_total || 0} |`);
+  L.push('');
+  L.push('## 计划状态分布', '');
+  L.push(`- 规划中：${d.status_dist?.planning || 0}`, `- 进行中：${d.status_dist?.in_progress || 0}`, `- 已完成：${d.status_dist?.done || 0}`);
+  L.push(`- 优先级：P0 ${d.priority_dist?.P0 || 0} / P1 ${d.priority_dist?.P1 || 0} / P2 ${d.priority_dist?.P2 || 0} / P3 ${d.priority_dist?.P3 || 0}`, '');
+  L.push('## 需求闭环缺口', '');
+  const gaps = sum.gaps || {};
+  const gapLabels = { no_plan: '未承接（没有计划）', no_test_case: '缺用例组', no_test_record: '缺测试记录', no_pass: '测试未通过', no_acceptance: '缺验收编号', done_without_pass: '完成但未通过测试' };
+  const gapEntries = Object.entries(gaps).filter(([, n]) => n > 0);
+  if (!gapEntries.length) L.push('- 无');
+  else for (const [k, n] of gapEntries) L.push(`- ${gapLabels[k] || k}：${n}`);
+  L.push('');
+  L.push('## 最不稳定的测试脚本（近 20 条记录）', '');
+  if (!flaky.length) L.push('- 无（没有既通过又失败的脚本）');
+  else {
+    L.push('| 脚本 | 通过 / 失败 | 状态翻转次数 | 最近状态 |', '| --- | --- | --- | --- |');
+    for (const f of flaky) L.push(`| ${String(f.script_name || f.script_id).replace(/\|/g, '\|')} | ${f.passed} / ${f.failed} | ${f.transitions} | ${f.last_status} |`);
+  }
+  L.push('');
+  const day = at.slice(0, 10);
+  return { data: { filename: `进度报告-${entry.project.name}-${day}.md`, markdown: L.join('\n') } };
+}
+
 // ─── test_case（用例，挂在组下） ───
 export function listTestCases({ projectId, groupId, q, page, limit } = {}) {
   const paging = parsePaging({ page, limit });

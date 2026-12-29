@@ -28,6 +28,7 @@
     "expandAll": "全部展开",
     "collapseAll": "全部折叠",
     "refresh": "刷新",
+    "exportReport": "导出报告",
     "milestone": {
       "not_started": "未启动",
       "in_progress": "进行中",

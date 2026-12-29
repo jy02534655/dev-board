@@ -43,7 +43,14 @@ const runStep = (name, cmd, args, env = {}) => {
   console.log(`\n=== ${name} ===`);
   return new Promise((resolve) => {
     const p = spawn(cmd, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: 'inherit' });
-    p.on('exit', (code) => { if (code !== 0) failures++; resolve(code); });
+    p.on('exit', (code, signal) => {
+      if (code !== 0) {
+        failures++;
+        console.log(`\n[FAIL] ${name} 退出码=${code}${signal ? ` 信号=${signal}` : ''}`);
+      }
+      resolve(code);
+    });
+    p.on('error', (err) => { failures++; console.log(`\n[FAIL] ${name} 启动失败: ${err.message}`); resolve(-1); });
   });
 };
 
@@ -104,6 +111,9 @@ try {
 
   // 4.1.9 测试记录保留策略 + flaky 统计单元
   await runStep('测试记录清理单元', process.execPath, ['tests/testrun_housekeeping_unit.mjs']);
+
+  // 4.1.10 进度报告 Markdown 导出单元
+  await runStep('进度报告导出单元', process.execPath, ['tests/report_export_unit.mjs']);
 
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });

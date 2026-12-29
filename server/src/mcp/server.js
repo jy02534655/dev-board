@@ -882,6 +882,17 @@ server.tool(
 );
 
 server.tool(
+  'export_progress_report',
+  '导出项目进度报告（Markdown 文本）：总览指标、阶段进度、计划状态分布、需求闭环缺口、最不稳定脚本（flaky）。只读，不落盘；需要写文件时由调用方自行保存。',
+  { project_id: projectIdSchema },
+  async (args) => {
+    const r = m.exportProgressReportMarkdown(args.project_id);
+    if (r.errors) return fail('导出进度报告失败', r.errors);
+    return ok(r.data);
+  },
+);
+
+server.tool(
   'sync_library',
   '手工改过项目 docs/验收清单.md、docs/需求台账.md 或文档源文件后，主动触发全量同步刷新 doc/acceptance/requirement 三张派生表。',
   { ...projectFilter },

@@ -77,6 +77,13 @@ try {
   const sid = sdata.data?.id;
   check('register_script', !!sid, `sid=${sid}`);
 
+  // 进度报告导出（MCP 通道）
+  const rep = await client.callTool({ name: 'export_progress_report', arguments: { project_id: projId } });
+  const repdata = JSON.parse(rep.content[0].text);
+  check('export_progress_report 返回 Markdown 报告',
+    repdata.success === true && /^# 项目进度报告/.test(repdata.data?.markdown || '') && String(repdata.data?.filename || '').endsWith('.md'),
+    JSON.stringify(repdata).slice(0, 200));
+
   // 未设 DEVBOARD_MCP_ALLOW_RUN：run_script 应被拒绝
   const r1 = await client.callTool({ name: 'run_script', arguments: { script_id: sid, confirm: true } });
   const r1data = JSON.parse(r1.content[0].text);

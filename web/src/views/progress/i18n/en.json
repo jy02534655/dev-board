@@ -28,6 +28,7 @@
     "expandAll": "Expand All",
     "collapseAll": "Collapse All",
     "refresh": "Refresh",
+    "exportReport": "Export report",
     "milestone": {
       "not_started": "Not Started",
       "in_progress": "In Progress",

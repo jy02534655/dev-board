@@ -20,6 +20,12 @@ router.get('/progress', (req, res) => {
   res.json({ success: true, data: r.data });
 });
 
+// 进度报告导出（Markdown）：GET /api/stages/progress/report?project_id=
+router.get('/progress/report', (req, res) => {
+  const r = m.exportProgressReportMarkdown(req.query.project_id);
+  if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
+  res.json({ success: true, data: r.data });
+});
 router.get('/:id', (req, res) => {
   const r = m.getStage(req.params.id, req.query.project_id || req.body?.project_id);
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });

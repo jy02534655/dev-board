@@ -32,3 +32,8 @@ export function removeStage(id, projectId) {
 export function getProgressReport(projectId) {
   return ajaxBack('/stages/progress', { project_id: projectId });
 }
+
+/** 进度报告导出（Markdown 文本） */
+export function exportProgressReport(projectId) {
+  return ajaxBack('/stages/progress/report', { project_id: projectId });
+}

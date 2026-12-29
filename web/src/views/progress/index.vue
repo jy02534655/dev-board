@@ -9,6 +9,7 @@
         </div>
         <div class="section-header__right">
           <el-button size="small" link @click="loadAll">{{ $t('progress.refresh') }}</el-button>
+          <el-button size="small" :loading="exporting" @click="exportReport">{{ $t('progress.exportReport') }}</el-button>
           <el-button size="small" type="primary" @click="openStageDialog()">{{ $t('progress.addStage') }}</el-button>
         </div>
       </div>
@@ -219,7 +220,7 @@
 import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { getProgressReport, getStage, addStage, editStage, removeStage } from '@/api/stage';
+import { getProgressReport, exportProgressReport, getStage, addStage, editStage, removeStage } from '@/api/stage';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
 
@@ -322,6 +323,25 @@ const loadReport = async () => {
 const loadAll = async () => {
   loading.value = true;
   try { await loadReport(); } finally { loading.value = false; }
+};
+
+// 一键导出进度报告（Markdown 文件下载）
+const exporting = ref(false);
+const exportReport = async () => {
+  if (!currentProjectId.value) return;
+  exporting.value = true;
+  try {
+    const r = await exportProgressReport(currentProjectId.value);
+    const blob = new Blob([r.markdown || ''], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = r.filename || 'progress-report.md';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch { /* 错误已由 request 层提示 */ } finally { exporting.value = false; }
 };
 
 // 阶段内计划明细（按需加载）
