@@ -17,8 +17,8 @@
     "status": {
       "open": "待处理",
       "in_progress": "处理中",
-      "fixed": "已修复",
-      "verified": "已验证",
+      "fixed": "AI说修了",
+      "verified": "实际验过",
       "closed": "已关闭",
       "transferred": "转需求",
       "wont_fix": "不修",
@@ -99,6 +99,7 @@
     },
     "checkVerified": "已人工核验",
     "checkAction": "人工核验",
+    "aiFixed": "AI说修了",
     "archive": "归档",
     "unarchive": "取消归档",
     "checked": "已标记人工核验"

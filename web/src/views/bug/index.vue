@@ -73,6 +73,7 @@
                 <el-tag v-if="row.type" size="small" type="info" effect="plain">{{ row.type }}</el-tag>
                 <el-tag size="small" :class="'tag-' + row.severity" effect="plain">{{ $t('bug.severity.' + row.severity) }}</el-tag>
                 <el-tag size="small" :type="statusType(row.status)" effect="plain">{{ $t('bug.status.' + row.status) }}</el-tag>
+                <el-tag v-if="row.ai_fixed_at" size="small" type="warning" effect="dark">{{ $t('bug.aiFixed') }}</el-tag>
                 <el-tag v-if="row.archived" size="small" type="info" effect="dark">{{ $t('bug.card.archived') }}</el-tag>
                 <el-tag
                   v-if="(row.status === 'fixed' || row.status === 'transferred') && row.verified_at"

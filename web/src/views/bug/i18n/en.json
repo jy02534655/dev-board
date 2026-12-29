@@ -17,7 +17,7 @@
     "status": {
       "open": "Open",
       "in_progress": "In Progress",
-      "fixed": "Fixed",
+      "fixed": "AI Fixed",
       "verified": "Verified",
       "closed": "Closed",
       "transferred": "Transferred",
@@ -99,6 +99,7 @@
     },
     "checkVerified": "Verified",
     "checkAction": "Verify",
+    "aiFixed": "AI Fixed",
     "archive": "Archive",
     "unarchive": "Unarchive",
     "checked": "Marked as verified"

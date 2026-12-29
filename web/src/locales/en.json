@@ -12,6 +12,7 @@
     "cloudSync": "Cloud Sync",
     "requirements": "Requirements",
     "constraints": "Constraints",
+    "progress": "Progress",
     "menuManage": "Menu Management"
   },
   "sort": {

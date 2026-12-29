@@ -23,6 +23,7 @@
           <el-tag v-if="bug.type" size="small" type="info" effect="plain">{{ bug.type }}</el-tag>
           <el-tag size="small" :class="'tag-' + bug.severity" effect="plain">{{ $t('bug.severity.' + bug.severity) }}</el-tag>
           <el-tag size="small" :type="statusType(bug.status)" effect="plain">{{ $t('bug.status.' + bug.status) }}</el-tag>
+          <el-tag v-if="bug.ai_fixed_at" size="small" type="warning" effect="dark">{{ $t('bug.aiFixed') }}</el-tag>
           <el-tag v-if="bug.verified_at" size="small" type="success" effect="dark">{{ $t('bug.checkVerified') }}</el-tag>
           <el-tag v-if="bug.archived" size="small" type="warning" effect="plain">{{ $t('bug.archive') }}</el-tag>
         </div>

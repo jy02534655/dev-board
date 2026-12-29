@@ -17,22 +17,29 @@
         <el-input v-model="form.title" />
       </el-form-item>
       <el-row :gutter="12">
-        <el-col :span="8">
+        <el-col :span="6">
           <el-form-item :label="$t('plan.fields.category')">
             <el-input v-model="form.category" :placeholder="$t('plan.fields.categoryPlaceholder')" />
           </el-form-item>
         </el-col>
-        <el-col :span="8">
+        <el-col :span="6">
           <el-form-item :label="$t('plan.fields.priority')">
             <el-select v-model="form.priority" clearable style="width:100%" :placeholder="$t('plan.fields.priorityPlaceholder')">
               <el-option v-for="p in priorities" :key="p" :label="p" :value="p" />
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :span="8">
+        <el-col :span="6">
           <el-form-item :label="$t('common.status')">
             <el-select v-model="form.status" style="width:100%">
               <el-option v-for="s in statuses" :key="s" :label="$t('plan.status.' + s)" :value="s" />
+            </el-select>
+          </el-form-item>
+        </el-col>
+        <el-col :span="6">
+          <el-form-item :label="$t('progress.stage')">
+            <el-select v-model="form.stage_id" clearable style="width:100%" :placeholder="$t('progress.stageNamePlaceholder')">
+              <el-option v-for="s in stages" :key="s.id" :label="s.name" :value="s.id" />
             </el-select>
           </el-form-item>
         </el-col>
@@ -83,6 +90,7 @@ import { ElMessage } from 'element-plus';
 import { Plus, Delete } from '@element-plus/icons-vue';
 import { ajaxBackAll, ajaxPostBack, ajaxPutBack } from '@/utils/request';
 import { setPlanRequirements } from '@/api/plan';
+import { getStageList } from '@/api/stage';
 import { compositionDialogForm } from '@/composition/dialog/Form';
 import { useProjectStore } from '@/composition/projectStore';
 
@@ -105,6 +113,7 @@ const emptyForm = () => ({
   category: '',
   priority: '',
   status: 'planning',
+  stage_id: '',
   requirement_ids: [],
   summary: '',
   acceptance: '',
@@ -114,6 +123,7 @@ const emptyForm = () => ({
 const form = ref(emptyForm());
 const saving = ref(false);
 const requirements = ref([]);
+const stages = ref([]);
 const originalRequirementIds = ref([]);
 const pendingRequirement = ref('');
 
@@ -123,6 +133,14 @@ const loadRequirements = async (pid) => {
     const rows = await ajaxBackAll('/requirements', { project_id: pid, kind: 'requirement' });
     requirements.value = rows.map((r) => ({ id: r.id, title: r.title }));
   } catch { requirements.value = []; }
+};
+
+const loadStages = async (pid) => {
+  if (!pid) { stages.value = []; return; }
+  try {
+    const r = await getStageList({ project_id: pid });
+    stages.value = Array.isArray(r?.data) ? r.data : [];
+  } catch { stages.value = []; }
 };
 
 const {
@@ -143,6 +161,7 @@ const {
         category: data.category || '',
         priority: data.priority || '',
         status: data.status || 'planning',
+        stage_id: data.stage_id || '',
         requirement_ids: reqIds,
         summary: cfg.summary || '',
         acceptance: cfg.acceptance || '',
@@ -155,7 +174,9 @@ const {
       originalRequirementIds.value = [];
       pendingRequirement.value = '';
     }
-    loadRequirements(data ? data.project_id : (currentProjectId.value || projects.value[0]?.id));
+    const pid = data ? data.project_id : (currentProjectId.value || projects.value[0]?.id);
+    loadRequirements(pid);
+    loadStages(pid);
   },
 });
 
@@ -172,6 +193,7 @@ const onSubmit = async () => {
       category: form.value.category,
       priority: form.value.priority,
       status: form.value.status,
+      stage_id: form.value.stage_id || undefined,
       requirement_ids: form.value.requirement_ids,
       // 只提交这几个 config 字段，后端会与已有 config 浅合并（checklist/test_cases/linked_bugs 不丢）
       config: {
