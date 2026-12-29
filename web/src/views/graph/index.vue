@@ -80,6 +80,7 @@
               <span v-if="selectedPlanBugs" class="graph-detail__status">
                 {{ $t('graph.bugStat', { total: selectedPlanBugs.total, open: selectedPlanBugs.open }) }}
               </span>
+              <span v-if="chain" class="graph-detail__status">{{ $t('graph.chainStat', { up: chain.up.size, down: chain.down.size }) }}</span>
             </div>
             <div class="graph-detail__actions">
               <el-button v-if="selected.kind === 'requirement'" size="small" type="primary" link @click="toggleFocusReq(selected)">
@@ -104,7 +105,7 @@ import { useI18n } from 'vue-i18n';
 import { getRelationGraph } from '@/api/graph';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import { KINDS, NODE_W, NODE_H, layoutColumns, buildGraphView } from '@/utils/graphView';
+import { KINDS, NODE_W, NODE_H, layoutColumns, buildGraphView, traceChain, edgeKey } from '@/utils/graphView';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -169,7 +170,7 @@ const renderedEdges = computed(() => {
       const x2 = b.x;
       const y2 = b.y + NODE_H / 2;
       const dx = Math.max(24, (x2 - x1) / 2);
-      return { ...e, key: `${e.from}->${e.to}#${e.kind}`, d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+      return { ...e, key: edgeKey(e), d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
     });
 });
 
@@ -284,18 +285,14 @@ const selected = computed(() => graph.value.nodes.find((n) => n.id === selectedI
 const selectedPlanBugs = computed(() => (selected.value && selected.value.kind === 'plan'
   ? planBugStats.value.get(selected.value.id) || null : null));
 
-// 选中节点后：相邻节点与边高亮，其余变淡
-const neighborIds = computed(() => {
-  if (!selectedId.value) return null;
-  const set = new Set([selectedId.value]);
-  for (const e of renderedEdges.value) {
-    if (e.from === selectedId.value) set.add(e.to);
-    if (e.to === selectedId.value) set.add(e.from);
-  }
-  return set;
+// 选中节点后：高亮它的上下游整条链路（祖先 + 后代 + 之间的边），其余变淡
+const chain = computed(() => (selectedId.value ? traceChain(renderedEdges.value, selectedId.value) : null));
+const isDim = (n) => !!chain.value && !chain.value.nodes.has(n.id);
+const isEdgeActive = (e) => !!chain.value && chain.value.edgeKeys.has(e.key);
+// 选中的节点被折叠 / 过滤掉后清空选择，避免整图变淡却没有详情条
+watch(visibleNodes, (list) => {
+  if (selectedId.value && !list.some((n) => n.id === selectedId.value)) selectedId.value = '';
 });
-const isDim = (n) => !!neighborIds.value && !neighborIds.value.has(n.id);
-const isEdgeActive = (e) => !!selectedId.value && (e.from === selectedId.value || e.to === selectedId.value);
 const select = (n) => { if (moved) { moved = false; return; } selectedId.value = selectedId.value === n.id ? '' : n.id; };
 
 // 展开 / 收起某计划的 Bug（双击计划节点或详情条按钮）

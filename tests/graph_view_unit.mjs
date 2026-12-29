@@ -1,6 +1,6 @@
 // tests/graph_view_unit.mjs — 关系图视图纯逻辑单元（web/src/utils/graphView.js）：
 // 需求聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
-import { buildGraphView, orderColumns, layoutColumns, isOpenNode, CLOSED_BUG, NODE_W, COL_W, PAD_X } from '../web/src/utils/graphView.js';
+import { buildGraphView, orderColumns, layoutColumns, isOpenNode, traceChain, edgeKey, CLOSED_BUG, NODE_W, COL_W, PAD_X } from '../web/src/utils/graphView.js';
 
 const fails = [];
 const ok = (name, cond, extra = '') => {
@@ -154,6 +154,42 @@ const ids = (v) => v.visible.map((n) => n.id).sort().join(',');
   ];
   const v = buildGraphView({ nodes: nn, edges: [] });
   ok('无父计划的已修复 Bug 不画', !v.visible.some((n) => n.id === 'bug:Z1') && v.orphanBugCount === 1, JSON.stringify({ n: v.visible.length, o: v.orphanBugCount }));
+}
+
+// 11. 上下游链路（选中节点高亮整条链路）
+{
+  const allEdges = edges;
+  // 选中中间的计划 P1：上游是需求 R1，下游是它的 3 个 Bug + 脚本 S1
+  const c1 = traceChain(allEdges, 'plan:P1');
+  ok('链路：P1 上游 = R1', [...c1.up].join(',') === 'req:R1', [...c1.up].join(','));
+  ok('链路：P1 下游 = B1/B2/B3 + S1', [...c1.down].sort().join(',') === 'bug:B1,bug:B2,bug:B3,script:S1', [...c1.down].sort().join(','));
+  ok('链路：P1 节点集合含自身', c1.nodes.has('plan:P1') && c1.nodes.size === 6, String(c1.nodes.size));
+  ok('链路：P1 激活边不包括别的需求', !c1.edgeKeys.has(edgeKey({ from: 'req:R2', to: 'plan:P3', kind: 'requirement_plan' }))
+    && c1.edgeKeys.has(edgeKey({ from: 'req:R1', to: 'plan:P1', kind: 'requirement_plan' }))
+    && c1.edgeKeys.has(edgeKey({ from: 'plan:P1', to: 'script:S1', kind: 'script_link' })), String(c1.edgeKeys.size));
+
+  // 选中需求 R1：没有上游，下游覆盖它的计划、计划下的 Bug、脚本，但不含 R2 分支
+  const c2 = traceChain(allEdges, 'req:R1');
+  ok('链路：R1 上游为空', c2.up.size === 0, String(c2.up.size));
+  ok('链路：R1 下游不含 R2 分支', ['plan:P1', 'plan:P2', 'bug:B1', 'script:S1'].every((id) => c2.down.has(id))
+    && !c2.down.has('plan:P3') && !c2.down.has('bug:B4') && !c2.down.has('script:S2') && !c2.down.has('req:R2'), [...c2.down].join(','));
+
+  // 选中叶子 Bug B1：上游是 P1 与 R1，下游为空
+  const c3 = traceChain(allEdges, 'bug:B1');
+  ok('链路：B1 上游 = P1 + R1', [...c3.up].sort().join(',') === 'plan:P1,req:R1', [...c3.up].sort().join(','));
+  ok('链路：B1 下游为空', c3.down.size === 0, String(c3.down.size));
+
+  // 孤立节点 / 空边集合
+  const c4 = traceChain([], 'req:R1');
+  ok('链路：无边时只有自己', c4.nodes.size === 1 && c4.edgeKeys.size === 0 && c4.up.size === 0 && c4.down.size === 0);
+
+  // 有环也不会死循环
+  const cyc = [
+    { from: 'a', to: 'b', kind: 'requirement_plan' },
+    { from: 'b', to: 'a', kind: 'requirement_plan' },
+  ];
+  const c5 = traceChain(cyc, 'a');
+  ok('链路：有环可终止且不含自身于上下游', c5.up.size === 1 && c5.down.size === 1 && c5.nodes.size === 2, JSON.stringify({ u: c5.up.size, d: c5.down.size }));
 }
 
 if (fails.length) {

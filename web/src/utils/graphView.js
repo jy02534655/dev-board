@@ -19,6 +19,8 @@ export const CLOSED_BUG = new Set(['verified', 'closed', 'transferred', 'wont_fi
 // 无（可见）计划归属的 Bug 只在以下状态显示，其余（fixed/closed/...）视为噪声不画
 const ORPHAN_SHOW = new Set(['open', 'in_progress']);
 
+export const edgeKey = (e) => `${e.from}->${e.to}#${e.kind}`;
+
 export function isOpenNode(n) {
   if (n.kind === 'requirement') return !OPEN_REQ_DONE.has(n.status);
   if (n.kind === 'plan') return n.status !== 'done';
@@ -59,6 +61,41 @@ export function orderColumns(visible, edges) {
   const plans = sortByParents(pick('plan'), parents, reqs.map((n) => n.id));
   const bugs = sortByParents(pick('bug'), parents, plans.map((n) => n.id));
   return [reqs, plans, bugs, pick('script')];
+}
+
+// 选中节点的上下游链路：沿边方向做可达性遍历（只走传进来的可见边）。
+// 下游 = 从该节点顺着边能到达的所有节点（如 需求 → 它的计划 / 计划下的 Bug / 相关脚本）；
+// 上游 = 能顺着边到达该节点的所有节点。用来回答「这条 Bug 是从哪个需求来的、会影响哪些脚本」。
+export function traceChain(edges, startId) {
+  const out = new Map();
+  const inc = new Map();
+  for (const e of edges) {
+    if (!out.has(e.from)) out.set(e.from, []);
+    out.get(e.from).push(e.to);
+    if (!inc.has(e.to)) inc.set(e.to, []);
+    inc.get(e.to).push(e.from);
+  }
+  const walk = (adj) => {
+    const seen = new Set();
+    const stack = [startId];
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const nxt of adj.get(cur) || []) {
+        if (nxt === startId || seen.has(nxt)) continue;
+        seen.add(nxt);
+        stack.push(nxt);
+      }
+    }
+    return seen;
+  };
+  const up = walk(inc);
+  const down = walk(out);
+  const nodes = new Set([startId, ...up, ...down]);
+  const edgeKeys = new Set();
+  for (const e of edges) {
+    if (nodes.has(e.from) && nodes.has(e.to)) edgeKeys.add(edgeKey(e));
+  }
+  return { up, down, nodes, edgeKeys };
 }
 
 // 分层布局：列 x 固定，列内按顺序从顶部排。列高对齐到顶（不居中）：

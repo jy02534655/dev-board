@@ -18,7 +18,7 @@
     "zoomOut": "缩小",
     "fit": "适应窗口",
     "reset": "重置视图",
-    "zoomHint": "滚轮缩放 · 拖拽平移 · 双击计划节点展开 Bug",
+    "zoomHint": "滚轮缩放 · 拖拽平移 · 单击节点高亮上下游 · 双击计划节点展开 Bug",
     "focusAll": "全部需求",
     "focusThisReq": "只看此需求",
     "focusAllReq": "看全部需求",
@@ -26,6 +26,7 @@
     "collapseBugs": "收起 Bug",
     "bugStat": "Bug {total} 个（未完成 {open}）",
     "foldedHint": "已折叠 {n} 个 Bug，双击计划节点展开",
-    "orphanHint": "已忽略 {n} 个未挂计划（或计划已归档）的已完成 Bug"
+    "orphanHint": "已忽略 {n} 个未挂计划（或计划已归档）的已完成 Bug",
+    "chainStat": "上游 {up} · 下游 {down}"
   }
 }

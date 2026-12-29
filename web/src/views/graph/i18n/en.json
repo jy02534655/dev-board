@@ -18,7 +18,7 @@
     "zoomOut": "Zoom out",
     "fit": "Fit to view",
     "reset": "Reset view",
-    "zoomHint": "Scroll to zoom · drag to pan · double-click a plan to expand bugs",
+    "zoomHint": "Scroll to zoom · drag to pan · click a node to highlight its chain · double-click a plan to expand bugs",
     "focusAll": "All requirements",
     "focusThisReq": "Focus this requirement",
     "focusAllReq": "Show all requirements",
@@ -26,6 +26,7 @@
     "collapseBugs": "Collapse bugs",
     "bugStat": "{total} bugs ({open} open)",
     "foldedHint": "{n} bugs folded — double-click a plan to expand",
-    "orphanHint": "{n} bugs ignored (no active plan / plan archived, already closed)"
+    "orphanHint": "{n} bugs ignored (no active plan / plan archived, already closed)",
+    "chainStat": "{up} upstream · {down} downstream"
   }
 }
