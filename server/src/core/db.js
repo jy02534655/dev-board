@@ -619,6 +619,35 @@ CREATE INDEX IF NOT EXISTS idx_run_client_req ON test_run(client_request_id);
   `);
 }
 
+// test_run 重建表的目标列（顺序与 PROJECT_SCHEMA 的 test_run 一致；第二项是旧表没这列时的取值表达式，null = NULL）
+// 建表列与 INSERT 列都从这一份清单生成，避免「建表少列 / INSERT 多列」漂移（评审 bug_76634acb）
+const TEST_RUN_COLS = [
+  ['id', null, 'TEXT PRIMARY KEY'],
+  ['project_id', null, 'TEXT NOT NULL'],
+  ['script_id', null, 'TEXT'],
+  ['bug_id', null, 'TEXT'],
+  ['plan_id', null, 'TEXT'],
+  ['test_case_id', null, 'TEXT'],
+  ['kind', "'script'", "TEXT NOT NULL DEFAULT 'script'"],
+  ['status', "'running'", "TEXT NOT NULL DEFAULT 'running'"],
+  ['exit_code', null, 'INTEGER'],
+  ['output', "''", "TEXT NOT NULL DEFAULT ''"],
+  ['script_snapshot', "'{}'", "TEXT NOT NULL DEFAULT '{}'"],
+  ['duration_ms', null, 'INTEGER'],
+  ['trigger_source', "'manual'", "TEXT NOT NULL DEFAULT 'manual'"],
+  ['trigger_actor', "''", "TEXT NOT NULL DEFAULT ''"],
+  ['attempt', '1', 'INTEGER NOT NULL DEFAULT 1'],
+  ['max_attempts', '1', 'INTEGER NOT NULL DEFAULT 1'],
+  ['params_json', "'{}'", "TEXT NOT NULL DEFAULT '{}'"],
+  ['env_fingerprint', "'{}'", "TEXT NOT NULL DEFAULT '{}'"],
+  ['session_id', "''", "TEXT NOT NULL DEFAULT ''"],
+  ['summary', "''", "TEXT NOT NULL DEFAULT ''"],
+  ['log_path', "''", "TEXT NOT NULL DEFAULT ''"],
+  ['started_at', "''", 'TEXT NOT NULL'],
+  ['finished_at', null, 'TEXT'],
+  ['client_request_id', null, 'TEXT'],
+];
+
 // 迁移 test_run：老库 script_id 带 NOT NULL 约束或缺 plan_id/test_case_id 时重建表（保留已有数据）
 function migrateTestRun(db) {
   const info = db.prepare('PRAGMA table_info(test_run)').all();
@@ -627,30 +656,23 @@ function migrateTestRun(db) {
   const scriptNullable = scriptCol && Number(scriptCol.notnull) === 0;
   const needsRebuild = !scriptNullable || !cols.includes('plan_id') || !cols.includes('test_case_id');
   if (needsRebuild) {
-    const src = (name) => (cols.includes(name) ? name : 'NULL');
+    // 旧表有哪些列就搬哪些列，没的列用默认值；旧表里该列是 NULL 的也补默认值（NOT NULL 列不能塞 NULL）
+    const pick = ([name, fallback]) => {
+      if (!cols.includes(name)) return fallback === null ? 'NULL' : fallback;
+      return fallback === null ? name : `COALESCE(${name}, ${fallback})`;
+    };
+    const ddl = TEST_RUN_COLS.map(([name, , type]) => `          ${name} ${type}`).join(',\n');
+    const insertCols = TEST_RUN_COLS.map(([name]) => name).join(', ');
+    const selectCols = TEST_RUN_COLS.map(pick).join(', ');
     db.exec('BEGIN');
     try {
       db.exec(`
         DROP TABLE IF EXISTS test_run_new;
         CREATE TABLE test_run_new (
-          id          TEXT PRIMARY KEY,
-          project_id  TEXT NOT NULL,
-          script_id   TEXT,
-          bug_id      TEXT,
-          plan_id     TEXT,
-          test_case_id TEXT,
-          kind        TEXT NOT NULL DEFAULT 'script',
-          status      TEXT NOT NULL DEFAULT 'running',
-          exit_code   INTEGER,
-          output      TEXT NOT NULL DEFAULT '',
-          script_snapshot TEXT NOT NULL DEFAULT '{}',
-          session_id TEXT NOT NULL DEFAULT '',
-          started_at  TEXT NOT NULL,
-          finished_at TEXT,
-          client_request_id TEXT
+${ddl}
         );
-        INSERT INTO test_run_new (id, project_id, script_id, bug_id, plan_id, test_case_id, kind, status, exit_code, output, script_snapshot, params_json, env_fingerprint, session_id, started_at, finished_at, client_request_id)
-          SELECT id, project_id, script_id, bug_id, ${src('plan_id')}, ${src('test_case_id')}, COALESCE(${src('kind')}, 'script'), status, exit_code, output, COALESCE(${src('script_snapshot')}, '{}'), COALESCE(${src('params_json')}, '{}'), COALESCE(${src('env_fingerprint')}, '{}'), COALESCE(${src('session_id')}, ''), started_at, finished_at, client_request_id
+        INSERT INTO test_run_new (${insertCols})
+          SELECT ${selectCols}
           FROM test_run;
         DROP TABLE test_run;
         ALTER TABLE test_run_new RENAME TO test_run;

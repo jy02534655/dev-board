@@ -1535,10 +1535,15 @@ function isCmdFile(cmd) {
 
 // Windows .cmd/.bat 必须经 cmd.exe /d /c 执行，cmd 会二次解析元字符；
 // 命中即拒绝，避免 command 或参数值注入额外命令（P0-1）
-const CMD_META_RE = /[&|<>^%!()]/;
+// 换行符（CR / LF）同样是 cmd 的命令分隔符（批处理一行一条命令），一起拒绝（评审 bug_cc5f3594）
+const CMD_META_RE = /[\r\n&|<>^%!()]/;
+const CMD_META_LABEL = { '\r': '\\r', '\n': '\\n' };
 function findCmdMeta(text) {
   const m = CMD_META_RE.exec(String(text ?? ''));
   return m ? m[0] : null;
+}
+function cmdMetaLabel(ch) {
+  return CMD_META_LABEL[ch] || ch;
 }
 
 // 确认门控与敏感参数遮蔽：仅影响日志/历史展示，子进程仍收到真实参数值
@@ -2056,7 +2061,7 @@ export function runScript(scriptId, options = {}) {
     const badToken = tokens.map((t) => findCmdMeta(t)).find(Boolean);
     const badArg = paramArgs.map((a) => findCmdMeta(a)).find(Boolean);
     if (badToken || badArg) {
-      return { errors: [{ field: 'command', message: `Windows 批处理脚本（.cmd/.bat）的命令与参数不允许包含 cmd 元字符 & | < > ^ % ! ( )（命中：${badToken || badArg}）` }] };
+      return { errors: [{ field: 'command', message: `Windows 批处理脚本（.cmd/.bat）的命令与参数不允许包含 cmd 元字符 & | < > ^ % ! ( ) 与换行符（命中：${cmdMetaLabel(badToken || badArg)}）` }] };
     }
   }
 

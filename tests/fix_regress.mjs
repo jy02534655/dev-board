@@ -6,7 +6,8 @@ import path from 'node:path';
 import os from 'node:os';
 import * as m from '../server/src/core/managers.js';
 import * as lw from '../server/src/core/libraryWrite.js';
-import { getProjectDb, pRun } from '../server/src/core/db.js';
+import { DatabaseSync } from 'node:sqlite';
+import { getProjectDb, pRun, ensureSchema } from '../server/src/core/db.js';
 import { linkPlanRequirements } from '../server/src/core/closure.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'db-fix-'));
@@ -315,6 +316,80 @@ ok('P2-4：新建 requirement created_at ≤ updated_at', !timeReq.errors && !!t
 const ledgerNow = fs.readFileSync(path.join(tmp, 'docs', '需求台账.md'), 'utf8');
 const defaultHeadingCount = (ledgerNow.match(/^## 补充需求\s*$/gm) || []).length;
 ok('P2-5：新项目骨架命中默认需求落点且不重复建章节', defaultHeadingCount === 1 && !/^## 需求\s*$/m.test(ledgerNow), JSON.stringify({ defaultHeadingCount }));
+
+// ── 14. 老库 test_run 重建迁移：建表列清单与 INSERT 列清单一致（评审 bug_76634acb） ──
+{
+  const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'db-fix-migtestrun-'));
+  extraTmp.push(legacyDir);
+  const legacyFile = path.join(legacyDir, 'legacy.db');
+  const legacy = new DatabaseSync(legacyFile);
+  legacy.exec(`
+CREATE TABLE test_run (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  script_id TEXT NOT NULL,
+  bug_id TEXT,
+  status TEXT NOT NULL DEFAULT 'running',
+  exit_code INTEGER,
+  output TEXT NOT NULL DEFAULT '',
+  duration_ms INTEGER,
+  attempt INTEGER,
+  summary TEXT,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  client_request_id TEXT
+);`);
+  legacy.exec(`INSERT INTO test_run (id, project_id, script_id, bug_id, status, exit_code, output, duration_ms, attempt, summary, started_at, finished_at) VALUES
+    ('r1', 'p1', 's1', 'b1', 'passed', 0, 'hello', 12, 2, 'old summary', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:05.000Z'),
+    ('r2', 'p1', 's1', NULL, 'failed', 1, 'bad', NULL, NULL, NULL, '2026-12-01T00:00:01.000Z', NULL)`);
+  legacy.close();
+
+  const db2 = new DatabaseSync(legacyFile);
+  let migErr = null;
+  try { ensureSchema(db2); } catch (e) { migErr = e; }
+  ok('迁移：老库 test_run 重建不报错（no such column）', !migErr, migErr?.message || '');
+  const cols = db2.prepare('PRAGMA table_info(test_run)').all().map((c) => c.name);
+  const fresh = new DatabaseSync(':memory:');
+  ensureSchema(fresh);
+  const freshCols = fresh.prepare('PRAGMA table_info(test_run)').all().map((c) => c.name);
+  fresh.close();
+  ok('迁移：重建后的 test_run 列清单与新库完全一致', cols.join(',') === freshCols.join(','), JSON.stringify({ cols: cols.join(','), fresh: freshCols.join(',') }));
+  const rows = db2.prepare('SELECT * FROM test_run ORDER BY id').all();
+  const r1 = rows[0] || {};
+  const r2 = rows[1] || {};
+  ok('迁移：旧数据保留且新列取默认值', rows.length === 2 && r1.id === 'r1' && r1.status === 'passed' && r1.output === 'hello'
+    && r1.duration_ms === 12 && r1.attempt === 2 && r1.summary === 'old summary' && r1.kind === 'script'
+    && r1.params_json === '{}' && r1.env_fingerprint === '{}' && r1.trigger_source === 'manual' && r1.max_attempts === 1,
+  JSON.stringify(rows));
+  ok('迁移：旧表 NULL 的 NOT NULL 列回落默认值', r2.id === 'r2' && r2.attempt === 1 && r2.summary === '' && r2.duration_ms === null, JSON.stringify(r2));
+  const idx = db2.prepare("SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='test_run'").all().map((r) => r.name);
+  ok('迁移：重建后 test_run 索引补回（含 client_request_id）', idx.includes('idx_run_project') && idx.includes('idx_run_client_req'), idx.join(','));
+  let againErr = null;
+  try { ensureSchema(db2); } catch (e) { againErr = e; }
+  ok('迁移：重复 ensureSchema 幂等', !againErr && db2.prepare('SELECT COUNT(*) c FROM test_run').get().c === 2, againErr?.message || '');
+  db2.close();
+}
+
+// ── 15. .cmd/.bat 元字符黑名单补换行符（评审 bug_cc5f3594） ──
+{
+  const batScript = m.createScript({ project_id: pid, name: '批处理参数回归', type: 'other', command: 'tools\\check.bat', timeout: 30 });
+  ok('批处理脚本：注册成功', !batScript.errors && !!batScript.data?.id, JSON.stringify(batScript.errors || {}));
+  const lfArg = m.runScript(batScript.data.id, { params: { msg: 'ok\necho INJECTED' } });
+  ok('批处理脚本：参数含 LF 被拒绝并提示换行', !!lfArg.errors && lfArg.errors[0]?.field === 'command' && /换行/.test(String(lfArg.errors[0]?.message || '')), JSON.stringify(lfArg.errors || {}));
+  const crArg = m.runScript(batScript.data.id, { params: { msg: 'ok\recho INJECTED' } });
+  ok('批处理脚本：参数含 CR 被拒绝', !!crArg.errors && crArg.errors[0]?.field === 'command', JSON.stringify(crArg.errors || {}));
+  const metaArg = m.runScript(batScript.data.id, { params: { msg: 'a&b' } });
+  ok('批处理脚本：原有 & 元字符仍被拒绝', !!metaArg.errors && metaArg.errors[0]?.field === 'command', JSON.stringify(metaArg.errors || {}));
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(tmp, 'fix-regress-check.bat'), '@echo off\r\necho ok %*\r\n');
+    const batOk = m.createScript({ project_id: pid, name: '批处理正常参数', type: 'other', command: 'fix-regress-check.bat', timeout: 30 });
+    const okRun = batOk.errors ? { errors: batOk.errors } : m.runScript(batOk.data.id, { params: { msg: 'hello' } });
+    const okFinal = okRun.errors ? null : await waitFinal(okRun.data.id);
+    const okOut = okFinal ? String(m.getTestRun(okFinal.id, undefined, true).data?.output || '') : '';
+    ok('批处理脚本：正常参数（无换行/元字符）可执行通过', !okRun.errors && okFinal?.status === 'passed' && okOut.includes('ok msg=hello'),
+      JSON.stringify({ err: okRun.errors || null, status: okFinal?.status, out: okOut.slice(0, 160) }));
+  }
+}
 
 // 清理（由 exit 钩子统一执行，异常退出也会注销）
 cleanup();
