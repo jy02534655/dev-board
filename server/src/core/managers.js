@@ -13,7 +13,7 @@ import {
 import {
   validateProject, validatePlan, validateBug, validateScript, validateLink,
   validateScriptRunOptions, validateManualVerification,
-  validateTestGroup, validateTestCase,
+  validateTestGroup, validateTestCase, validateStage,
   ATTACHMENT_OWNER_TYPES, isValidCronExpr,
 } from './validation.js';
 import {
@@ -80,6 +80,11 @@ const compareIdAsc = (a, b) => {
   const ib = String(b.id || b.key || '');
   return ia === ib ? 0 : (ia < ib ? -1 : 1);
 };
+const compareStageSort = (a, b) => (
+  (Number(a.sort || 0) - Number(b.sort || 0))
+  || String(a.created_at || '').localeCompare(String(b.created_at || ''))
+  || String(a.id || '').localeCompare(String(b.id || ''))
+);
 // 跨库合并时 rowid 各自从 1 开始，同 rowid 再按项目 id / 主键兜底，保证顺序稳定
 const compareRowIdAsc = (a, b) => (
   (Number(a._rowid || 0) - Number(b._rowid || 0))
@@ -615,9 +620,10 @@ export function createPlan(body) {
   if (dup) return { data: normalizePlan(dup) };
   const id = genId('plan');
   pRun(entry,
-    `INSERT INTO plan (id, project_id, title, category, priority, status, config, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO plan (id, project_id, title, category, priority, status, stage_id, config, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, entry.project.id, body.title, body.category || '', body.priority || '', body.status || 'planning',
+      body.stage_id || null,
       JSON.stringify(body.config || {}), now(), now(), body.client_request_id || null]);
   return { data: { ...normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id])), requirement_ids: requirementIds } };
 }
@@ -633,6 +639,7 @@ export function updatePlan(id, body) {
   if (body.status !== undefined) next.status = body.status;
   if (body.category !== undefined) next.category = body.category;
   if (body.priority !== undefined) next.priority = body.priority;
+  if (body.stage_id !== undefined) next.stage_id = body.stage_id || null;
   if (body.config !== undefined) {
     // 浅合并，避免编辑弹窗只提交部分字段时丢掉 summary / checklist / test_cases / linked_bugs
     next.config = JSON.stringify({ ...parseJson(existing.config, {}), ...body.config });
@@ -656,8 +663,8 @@ export function updatePlan(id, body) {
   }
   next.updated_at = now();
   pRun(entry,
-    'UPDATE plan SET title = ?, status = ?, category = ?, priority = ?, config = ?, updated_at = ? WHERE id = ?',
-    [next.title, next.status, next.category, next.priority, next.config, next.updated_at, id]);
+    'UPDATE plan SET title = ?, status = ?, category = ?, priority = ?, stage_id = ?, config = ?, updated_at = ? WHERE id = ?',
+    [next.title, next.status, next.category, next.priority, next.stage_id, next.config, next.updated_at, id]);
   return { data: normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id])) };
 }
 
@@ -693,6 +700,9 @@ export function deletePlan(id, projectId) {
 const TG_SEARCH_COLS = ['id', 'name', 'description'];
 
 function normalizeTestGroup(r) {
+  return r ? { ...r } : r;
+}
+function normalizeStage(r) {
   return r ? { ...r } : r;
 }
 function normalizeTestCase(r) {
@@ -805,6 +815,269 @@ export function deleteTestGroup(id, projectId) {
     throw err;
   }
   return { data: { deleted: true, removed_cases: cases.length } };
+}
+
+// ─── stage（项目阶段：手动维护，阶段内关联计划，报表按阶段算完成度） ───
+const STAGE_SEARCH_COLS = ['name', 'description'];
+
+function stageEntries(projectId) {
+  if (projectId) {
+    const entry = getProjectDb(projectId);
+    return entry ? [entry] : [];
+  }
+  return listProjectDbs();
+}
+
+export function listStages({ projectId, q, page, limit } = {}) {
+  const paging = parsePaging({ page, limit });
+  const entries = stageEntries(projectId);
+  const whereFor = (entry) => {
+    const where = ['s.project_id = ?'];
+    const params = [entry.project.id];
+    applyQ(where, params, q, STAGE_SEARCH_COLS.map((c) => `s.${c}`));
+    return { where: where.join(' AND '), params };
+  };
+  const { list: rawList, total, paging: pg } = pagedQueryAcross(entries, paging, {
+    whereFor,
+    countSql: 'SELECT COUNT(*) c FROM stage s',
+    selectSql: 'SELECT s.* FROM stage s',
+    orderBy: 's.sort ASC, s.created_at ASC, s.id ASC',
+    compare: compareStageSort,
+  });
+  // 每个阶段带计划数 / 完成数，供阶段卡片直接展示
+  const byProject = new Map();
+  for (const row of rawList) {
+    if (!byProject.has(row.project_id)) byProject.set(row.project_id, []);
+    byProject.get(row.project_id).push(row.id);
+  }
+  for (const [pid, ids] of byProject) {
+    const entry = getProjectDb(pid);
+    if (!entry) continue;
+    const ph = ids.map(() => '?').join(',');
+    for (const r of pAll(entry,
+      `SELECT stage_id,
+        COUNT(*) AS plan_total,
+        COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS plan_done
+       FROM plan WHERE stage_id IN (${ph}) GROUP BY stage_id`, ids)) {
+      const s = rawList.find((x) => x.id === r.stage_id);
+      if (s) { s.plan_total = r.plan_total; s.plan_done = r.plan_done; }
+    }
+  }
+  for (const row of rawList) {
+    if (row.plan_total === undefined) { row.plan_total = 0; row.plan_done = 0; }
+  }
+  return pageResult(rawList.map(normalizeStage), total, pg);
+}
+
+export function getStage(id, projectId) {
+  const loc = locate('stage', id, projectId);
+  if (loc.errors) return locError(loc);
+  const { entry, row } = loc;
+  const data = normalizeStage(row);
+  const plans = pAll(entry, 'SELECT id, title, status, priority FROM plan WHERE stage_id = ? ORDER BY created_at ASC, id ASC', [id]);
+  data.plans = plans;
+  return { data };
+}
+
+export function createStage(body) {
+  const errors = validateStage(body);
+  if (errors.length) return { errors };
+  const { entry, errors: pErr } = requireEntry(body.project_id);
+  if (pErr) return { errors: pErr };
+  const dup = findByIdempotencyKey(entry, 'stage', body.client_request_id);
+  if (dup) return { data: normalizeStage(dup) };
+  const id = genId('stg');
+  pRun(entry,
+    `INSERT INTO stage (id, project_id, name, description, sort, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, entry.project.id, body.name, body.description || '', Number(body.sort) || 0, now(), now(), body.client_request_id || null]);
+  return { data: normalizeStage(pGet(entry, 'SELECT * FROM stage WHERE id = ?', [id])) };
+}
+
+export function updateStage(id, body) {
+  const errors = validateStage(body, { partial: true });
+  if (errors.length) return { errors };
+  const loc = locate('stage', id, body.project_id);
+  if (loc.errors) return locError(loc);
+  const { entry, row: existing } = loc;
+  const next = { ...existing };
+  if (body.name !== undefined) next.name = body.name;
+  if (body.description !== undefined) next.description = body.description;
+  if (body.sort !== undefined) next.sort = Number(body.sort) || 0;
+  next.updated_at = now();
+  pRun(entry, 'UPDATE stage SET name = ?, description = ?, sort = ?, updated_at = ? WHERE id = ?',
+    [next.name, next.description, next.sort, next.updated_at, id]);
+  return { data: normalizeStage(pGet(entry, 'SELECT * FROM stage WHERE id = ?', [id])) };
+}
+
+export function deleteStage(id, projectId) {
+  const loc = locate('stage', id, projectId);
+  if (loc.errors) return locError(loc);
+  const { entry } = loc;
+  // 解除该阶段下计划的 stage_id 引用，避免悬挂引用
+  entry.db.exec('BEGIN');
+  try {
+    pRun(entry, 'UPDATE plan SET stage_id = NULL WHERE stage_id = ?', [id]);
+    pRun(entry, 'DELETE FROM stage WHERE id = ?', [id]);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  return { data: { deleted: true } };
+}
+
+// ─── 项目进度报表：按阶段汇总计划完成度 + 总体（传统项目管理口径） ───
+// 里程碑/阶段门：阶段作为里程碑，状态 未启动/进行中/已完成
+// 加权完成度：按计划优先级权重（P0=3,P1=2,P2=1,P3=0.5）算，比简单 done/total 更真实
+// 时间线：阶段创建时间 + 阶段内计划时间跨度，供前端甘特式展示
+const PRIORITY_WEIGHT = { P0: 3, P1: 2, P2: 1, P3: 0.5 };
+function planWeight(p) {
+  return PRIORITY_WEIGHT[p.priority] ?? 1;
+}
+function milestoneStatus(stat) {
+  if (!stat.total) return 'not_started';
+  if (stat.done >= stat.total) return 'done';
+  return 'in_progress';
+}
+
+export function getProjectProgressReport(projectId) {
+  const { entry, errors } = requireEntry(projectId);
+  if (errors) return { errors };
+  const stages = pAll(entry, 'SELECT id, name, description, sort, created_at FROM stage ORDER BY sort ASC, created_at ASC, id ASC');
+  const plans = pAll(entry,
+    `SELECT id, stage_id, status, priority, title, created_at FROM plan WHERE status <> 'archived'`);
+  const archivedPlans = pAll(entry, "SELECT COUNT(*) c FROM plan WHERE status = 'archived'")[0]?.c || 0;
+  const planById = {};
+  for (const p of plans) planById[p.id] = p;
+  const planByStage = {};
+  const totalPlans = plans.length;
+  let donePlans = 0;
+  let totalWeight = 0;
+  let doneWeight = 0;
+  // 状态分布 + 优先级分布
+  const statusDist = { planning: 0, in_progress: 0, done: 0 };
+  const priorityDist = { P0: 0, P1: 0, P2: 0, P3: 0, '': 0 };
+  for (const p of plans) {
+    const w = planWeight(p);
+    totalWeight += w;
+    if (p.status === 'done') { donePlans += 1; doneWeight += w; }
+    if (statusDist[p.status] !== undefined) statusDist[p.status] += 1;
+    const pr = p.priority || '';
+    if (priorityDist[pr] !== undefined) priorityDist[pr] += 1;
+    else priorityDist[''] += 1;
+    const key = p.stage_id || '';
+    if (!planByStage[key]) planByStage[key] = { total: 0, done: 0, weight: 0, done_weight: 0, min_at: null, max_at: null };
+    const st = planByStage[key];
+    st.total += 1;
+    st.weight += w;
+    if (p.status === 'done') { st.done += 1; st.done_weight += w; }
+    const at = p.created_at || '';
+    if (at) {
+      if (!st.min_at || at < st.min_at) st.min_at = at;
+      if (!st.max_at || at > st.max_at) st.max_at = at;
+    }
+  }
+  // 测试通过率（直接从 test_run 表统计，修复之前 .get 三元表达式导致永远返回空数组的 bug）
+  const testStats = pAll(entry,
+    `SELECT
+       COUNT(*) AS total,
+       SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS passed,
+       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
+     FROM test_run`);
+  const testTotal = testStats[0]?.total || 0;
+  const testPassed = testStats[0]?.passed || 0;
+  const testFailed = testStats[0]?.failed || 0;
+  // Bug 统计
+  const bugCounts = pAll(entry,
+    `SELECT
+       SUM(CASE WHEN status IN ('open','in_progress') THEN 1 ELSE 0 END) AS open_count,
+       SUM(CASE WHEN status = 'fixed' THEN 1 ELSE 0 END) AS fixed_count,
+       SUM(CASE WHEN status = 'verified' THEN 1 ELSE 0 END) AS verified_count,
+       SUM(CASE WHEN severity = 'critical' AND status NOT IN ('closed','wont_fix','duplicate') THEN 1 ELSE 0 END) AS critical_open
+     FROM bug`);
+  const openBugs = bugCounts[0]?.open_count || 0;
+  const fixedBugs = bugCounts[0]?.fixed_count || 0;
+  const criticalOpen = bugCounts[0]?.critical_open || 0;
+  // 需求覆盖度：需求经 plan_ids 关联计划，全部关联计划 done 视为已实现（不要求归入阶段）
+  const reqs = pAll(entry, "SELECT id, plan_ids FROM requirement WHERE kind = 'requirement' AND archived = 0");
+  const totalReqs = reqs.length;
+  let doneReqs = 0;
+  const reqByStage = {};
+  for (const r of reqs) {
+    const pids = parseJson(r.plan_ids, []);
+    if (!Array.isArray(pids) || !pids.length) continue;
+    // 需求已实现不依赖阶段归属：只要关联计划全部 done 即视为已实现
+    const allDone = pids.every((pid) => planById[pid]?.status === 'done');
+    if (allDone) doneReqs += 1;
+    // 阶段内统计：仅在归入阶段时计数
+    let stageKey = '';
+    for (const pid of pids) { if (planById[pid]?.stage_id) { stageKey = planById[pid].stage_id; break; } }
+    if (stageKey) {
+      if (!reqByStage[stageKey]) reqByStage[stageKey] = { total: 0, done: 0 };
+      reqByStage[stageKey].total += 1;
+      if (allDone) reqByStage[stageKey].done += 1;
+    }
+  }
+  const stageRows = stages.map((s) => {
+    const stat = planByStage[s.id] || { total: 0, done: 0, weight: 0, done_weight: 0, min_at: null, max_at: null };
+    const rstat = reqByStage[s.id] || { total: 0, done: 0 };
+    const percent = stat.total ? Math.round((stat.done / stat.total) * 100) : 0;
+    const weightedPercent = stat.weight ? Math.round((stat.done_weight / stat.weight) * 100) : 0;
+    return {
+      ...s,
+      plan_total: stat.total,
+      plan_done: stat.done,
+      requirement_total: rstat.total,
+      requirement_done: rstat.done,
+      percent,
+      weighted_percent: weightedPercent,
+      milestone: milestoneStatus(stat),
+      start_at: stat.min_at || s.created_at || '',
+      end_at: stat.max_at || '',
+    };
+  });
+  const unassignedStat = planByStage[''] || { total: 0, done: 0, weight: 0, done_weight: 0 };
+  const unassignedReq = { total: 0, done: 0 };
+  for (const r of reqs) {
+    const pids = parseJson(r.plan_ids, []);
+    if (!Array.isArray(pids) || !pids.length) continue;
+    const linked = pids.some((pid) => planById[pid]);
+    if (!linked) continue;
+    unassignedReq.total += 1;
+    if (pids.every((pid) => planById[pid]?.status === 'done')) unassignedReq.done += 1;
+  }
+  const overallPercent = totalPlans ? Math.round((donePlans / totalPlans) * 100) : 0;
+  const overallWeighted = totalWeight ? Math.round((doneWeight / totalWeight) * 100) : 0;
+  const testPassRate = testTotal ? Math.round((testPassed / testTotal) * 100) : 0;
+  return {
+    data: {
+      stages: stageRows,
+      unassigned: {
+        ...unassignedStat,
+        requirement_total: unassignedReq.total,
+        requirement_done: unassignedReq.done,
+        percent: unassignedStat.total ? Math.round((unassignedStat.done / unassignedStat.total) * 100) : 0,
+        weighted_percent: unassignedStat.weight ? Math.round((unassignedStat.done_weight / unassignedStat.weight) * 100) : 0,
+      },
+      total_plans: totalPlans,
+      archived_plans: archivedPlans,
+      done_plans: donePlans,
+      overall_percent: overallPercent,
+      overall_weighted_percent: overallWeighted,
+      status_dist: statusDist,
+      priority_dist: priorityDist,
+      test_total: testTotal,
+      test_passed: testPassed,
+      test_failed: testFailed,
+      test_pass_rate: testPassRate,
+      total_reqs: totalReqs,
+      done_reqs: doneReqs,
+      open_bugs: openBugs,
+      fixed_bugs: fixedBugs,
+      critical_open: criticalOpen,
+    },
+  };
 }
 
 // ─── test_case（用例，挂在组下） ───
@@ -1074,15 +1347,17 @@ export function createBug(body) {
   const dup = findByIdempotencyKey(entry, 'bug', body.client_request_id);
   if (dup) return { data: normalizeBug(dup) };
   const id = genId('bug');
+  const initStatus = body.status || 'open';
+  const initAiFixedAt = initStatus === 'fixed' ? now() : null;
   pRun(entry,
     `INSERT INTO bug (id, project_id, plan_id, title, type, description, steps, actual, expected, code_location, source,
-       related_bugs, fix_info, env, severity, status, focus, focus_reason, raw_md, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       related_bugs, fix_info, env, severity, status, focus, focus_reason, raw_md, ai_fixed_at, created_at, updated_at, client_request_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [id, entry.project.id, body.plan_id || null, body.title, body.type || '', body.description || '',
       body.steps || '', body.actual || '', body.expected || '', body.code_location || '', body.source || '',
       JSON.stringify(body.related_bugs || []), JSON.stringify(body.fix_info || {}), body.env || '',
-      body.severity || 'normal', body.status || 'open', body.focus ? 1 : 0, body.focus_reason || '',
-      body.raw_md || '', now(), now(), body.client_request_id || null]);
+      body.severity || 'normal', initStatus, body.focus ? 1 : 0, body.focus_reason || '',
+      body.raw_md || '', initAiFixedAt, now(), now(), body.client_request_id || null]);
   return { data: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 
@@ -1112,13 +1387,17 @@ export function updateBug(id, body) {
     return { errors: [{ field: 'plan_id', message: 'status 为 transferred 时 plan_id 必填' }] };
   }
   next.updated_at = now();
+  // 状态进入 fixed 时自动记录 ai_fixed_at（仅首次，避免重复覆盖）
+  if (body.status === 'fixed' && existing.status !== 'fixed' && !existing.ai_fixed_at) {
+    next.ai_fixed_at = now();
+  }
   pRun(entry,
     `UPDATE bug SET plan_id = ?, title = ?, type = ?, description = ?, steps = ?, actual = ?, expected = ?,
        code_location = ?, source = ?, related_bugs = ?, fix_info = ?, env = ?, severity = ?, status = ?,
-       focus = ?, focus_reason = ?, raw_md = ?, updated_at = ? WHERE id = ?`,
+       focus = ?, focus_reason = ?, raw_md = ?, ai_fixed_at = ?, updated_at = ? WHERE id = ?`,
     [next.plan_id, next.title, next.type, next.description, next.steps, next.actual, next.expected,
       next.code_location, next.source, next.related_bugs, next.fix_info, next.env, next.severity, next.status,
-      next.focus, next.focus_reason, next.raw_md || '', next.updated_at, id]);
+      next.focus, next.focus_reason, next.raw_md || '', next.ai_fixed_at || null, next.updated_at, id]);
   return { data: normalizeBug(pGet(entry, 'SELECT * FROM bug WHERE id = ?', [id])) };
 }
 
@@ -3477,4 +3756,52 @@ export function decideApproval(id, approved, projectId) {
   pRun(entry, 'UPDATE approval SET status = ?, decided_at = ? WHERE id = ?',
     [approved ? 'approved' : 'rejected', now(), id]);
   return { data: { approved, status: approved ? 'approved' : 'rejected', result: result.data } };
+}
+
+// ─── 菜单配置（全局，存注册库 nav_config 表，不按项目隔离）───
+const NAV_NAMES_KEY = 'nav_names';
+const NAV_ORDER_KEY = 'nav_order';
+
+function readNavConfig() {
+  const namesRow = regGet('SELECT value FROM nav_config WHERE key = ?', [NAV_NAMES_KEY]);
+  const orderRow = regGet('SELECT value FROM nav_config WHERE key = ?', [NAV_ORDER_KEY]);
+  let names = {};
+  let order = [];
+  try { names = namesRow ? JSON.parse(namesRow.value) : {}; } catch { names = {}; }
+  if (typeof names !== 'object' || names === null || Array.isArray(names)) names = {};
+  try { order = orderRow ? JSON.parse(orderRow.value) : []; } catch { order = []; }
+  if (!Array.isArray(order)) order = [];
+  return { names, order };
+}
+
+// 读取菜单配置（名称覆盖 + 排序）
+export function getNavConfig() {
+  return { data: readNavConfig() };
+}
+
+// 保存单个菜单名称覆盖（name 为空则清除该覆盖）
+export function saveNavName(key, name) {
+  if (typeof key !== 'string' || !key.trim()) return { errors: [{ field: 'key', message: 'key 为必填项' }] };
+  const { names } = readNavConfig();
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  if (trimmed) {
+    names[key] = trimmed;
+  } else {
+    delete names[key];
+  }
+  regRun('INSERT OR REPLACE INTO nav_config (key, value) VALUES (?, ?)', [NAV_NAMES_KEY, JSON.stringify(names)]);
+  return { data: { key, name: trimmed || null } };
+}
+
+// 保存菜单排序（完整数组替换）
+export function saveNavOrder(order) {
+  if (!Array.isArray(order)) return { errors: [{ field: 'order', message: 'order 必须为数组' }] };
+  regRun('INSERT OR REPLACE INTO nav_config (key, value) VALUES (?, ?)', [NAV_ORDER_KEY, JSON.stringify(order)]);
+  return { data: { order } };
+}
+
+// 重置全部菜单配置（名称覆盖 + 排序）
+export function resetNavConfig() {
+  regRun('DELETE FROM nav_config WHERE key IN (?, ?)', [NAV_NAMES_KEY, NAV_ORDER_KEY]);
+  return { data: true };
 }
