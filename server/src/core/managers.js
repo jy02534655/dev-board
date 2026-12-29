@@ -1,6 +1,13 @@
 // managers.js — 业务层：CRUD + 幂等（client_request_id）+ 模糊查询/分类/状态筛选
 // 存储：注册库（project 表）+ 每项目独立本地库 <project>/.dev-board/dev-board.db
 // 写操作全部经过 validation；REST 与 MCP 共用本层
+//
+// 拆分出来的同域模块（本文件继续 re-export，调用方不用改）：
+//   shared.js           通用辅助：id / JSON / 分页 / 排序 / 跨库分页 / 模糊匹配 / 实体定位
+//   requirementStats.js 需求闭环 SQL CTE + 缺口 SQL + getRequirementSummary
+//   progressReport.js   项目进度报表 + 进度报告 Markdown 导出
+//   testRunStats.js     测试记录保留策略（清理）+ flaky 统计
+//   navConfig.js        菜单配置（全局，存注册库 nav_config 表）
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -26,200 +33,17 @@ import {
 } from './planCases.js';
 import { recordChangeLog } from './libraryWrite.js';
 
-// ─── 通用辅助 ───
-function genId(prefix) {
-  // 强唯一 id：UUID 杜绝多人协作/合并时的撞号（时间戳+随机位理论可能撞）
-  return `${prefix}_${crypto.randomUUID()}`;
-}
-
-function parseJson(text, fallback) {
-  try {
-    const v = JSON.parse(text);
-    return v === null || v === undefined ? fallback : v;
-  } catch {
-    return fallback;
-  }
-}
-
-// 分页：未传 page/limit 时返回全部（AI/MCP 场景不静默截断）；传了则下推到 SQL LIMIT/OFFSET
-function hasPagingValue(v) {
-  return v !== undefined && v !== null && v !== '';
-}
-function parsePaging({ page, limit } = {}) {
-  if (!hasPagingValue(page) && !hasPagingValue(limit)) {
-    return { paginated: false, page: 1, limit: null, offset: 0 };
-  }
-  const p = Math.max(1, parseInt(page, 10) || 1);
-  const l = Math.max(1, parseInt(limit, 10) || 10);
-  return { paginated: true, page: p, limit: l, offset: (p - 1) * l };
-}
-
-// 统一分页元数据：保留 list/total 兼容旧调用方，额外返回 page/page_size/total_pages/has_more
-function pageResult(list, total, paging) {
-  const t = Number(total || 0);
-  if (!paging.paginated) {
-    return {
-      list, total: t, page: 1, page_size: t, total_pages: t > 0 ? 1 : 0,
-      has_more: false, paginated: false,
-    };
-  }
-  const totalPages = Math.ceil(t / paging.limit);
-  return {
-    list, total: t, page: paging.page, page_size: paging.limit,
-    total_pages: totalPages, has_more: paging.page < totalPages, paginated: true,
-  };
-}
-
-const compareCreatedDescIdAsc = (a, b) => (
-  String(b.created_at || '').localeCompare(String(a.created_at || ''))
-  || String(a.id || '').localeCompare(String(b.id || ''))
-);
-const compareStartedDescIdAsc = (a, b) => (
-  String(b.started_at || '').localeCompare(String(a.started_at || ''))
-  || String(a.id || '').localeCompare(String(b.id || ''))
-);
-const compareIdAsc = (a, b) => {
-  const ia = String(a.id || a.key || '');
-  const ib = String(b.id || b.key || '');
-  return ia === ib ? 0 : (ia < ib ? -1 : 1);
-};
-const compareStageSort = (a, b) => (
-  (Number(a.sort || 0) - Number(b.sort || 0))
-  || String(a.created_at || '').localeCompare(String(b.created_at || ''))
-  || String(a.id || '').localeCompare(String(b.id || ''))
-);
-// 跨库合并时 rowid 各自从 1 开始，同 rowid 再按项目 id / 主键兜底，保证顺序稳定
-const compareRowIdAsc = (a, b) => (
-  (Number(a._rowid || 0) - Number(b._rowid || 0))
-  || (String(a.project_id || '') < String(b.project_id || '') ? -1 : String(a.project_id || '') > String(b.project_id || '') ? 1 : 0)
-  || compareIdAsc(a, b)
-);
-
-// ─── 列表排序（sort_by / sort_order）───
-// 每个列表声明可用字段：expr(SQL 表达式，NULL 用 COALESCE 兜底) / get(行取值) / type(string|number)。
-// 同一份 spec 同时产出 SQL ORDER BY 与跨库合并 compare，保证单库/多库顺序一致。
-function compareSortValues(a, b, type) {
-  if (type === 'number') {
-    const na = Number(a ?? 0);
-    const nb = Number(b ?? 0);
-    return na === nb ? 0 : (na < nb ? -1 : 1);
-  }
-  const sa = String(a ?? '');
-  const sb = String(b ?? '');
-  return sa === sb ? 0 : (sa < sb ? -1 : 1);
-}
-function resolveSort({ sortBy, sortOrder } = {}, spec, defaultField, defaultOrder = 'desc', tie = { sql: 'id ASC', cmp: compareIdAsc }) {
-  const key = hasPagingValue(sortBy) ? String(sortBy).trim() : defaultField;
-  const def = Object.prototype.hasOwnProperty.call(spec, key) ? spec[key] : null;
-  if (!def) {
-    return { errors: [{ field: 'sort_by', message: `不支持的排序字段「${key}」，可选：${Object.keys(spec).join(' / ')}` }] };
-  }
-  const rawOrder = hasPagingValue(sortOrder) ? String(sortOrder).trim().toLowerCase() : '';
-  if (rawOrder && rawOrder !== 'asc' && rawOrder !== 'desc') {
-    return { errors: [{ field: 'sort_order', message: 'sort_order 只能是 asc 或 desc' }] };
-  }
-  const order = rawOrder || (hasPagingValue(sortBy) ? 'desc' : defaultOrder);
-  const dir = order === 'asc' ? 'ASC' : 'DESC';
-  const tieSql = def.tie || tie.sql;
-  const tieCmp = def.tieCmp || tie.cmp;
-  const type = def.type || 'string';
-  return {
-    key,
-    order,
-    orderBy: `${def.expr} ${dir}, ${tieSql}`,
-    compare: (a, b) => {
-      const c = compareSortValues(def.get(a), def.get(b), type);
-      if (c !== 0) return order === 'asc' ? c : -c;
-      return tieCmp(a, b);
-    },
-  };
-}
-
-// JSON 文本列的安全表达式：坏 JSON / 非数组按 [] 处理，避免 json_each/json_type 抛错
-const jsonArrayExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END ELSE '[]' END`;
-const jsonArrayLenExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN json_array_length(${col}) ELSE 0 END ELSE 0 END`;
-// 计划验收用例计数：独立表 plan_test_case（不再从 plan.config JSON 列里数）
-const configTestCaseCountExpr = (alias) => `(SELECT COUNT(*) FROM plan_test_case ptc WHERE ptc.plan_id = ${alias}.id)`;
-// 配置对象取值：已 hydrate 的 plan.config 是对象，老数据/外部调用可能是 JSON 文本
-const cfgObj = (c) => (c && typeof c === 'object' ? c : parseJson(c, {}));
-
-// 多个项目库（不传 project_id）时的统一 SQL 分页：
-// 单库直接 LIMIT/OFFSET；多库各取前 offset+limit 行按同一排序合并后切片（有界读取，不全表加载）
-function pagedQueryAcross(entries, paging, { whereFor, countSql, selectSql, orderBy, compare }) {
-  const all = [];
-  let total = 0;
-  const single = entries.length === 1;
-  for (const entry of entries) {
-    const { where, params } = whereFor(entry);
-    const wherePart = where ? ` WHERE ${where}` : '';
-    total += (pGet(entry, `${countSql}${wherePart}`, params).c || 0);
-    if (paging.paginated) {
-      if (single) {
-        all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-          [...params, paging.limit, paging.offset]));
-      } else {
-        all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy} LIMIT ?`,
-          [...params, paging.offset + paging.limit]));
-      }
-    } else {
-      all.push(...pAll(entry, `${selectSql}${wherePart} ORDER BY ${orderBy}`, params));
-    }
-  }
-  if (!single) {
-    all.sort(compare);
-    if (paging.paginated) {
-      return { list: all.slice(paging.offset, paging.offset + paging.limit), total, paging };
-    }
-  }
-  return { list: all, total, paging };
-}
-
-// 多项目库 CTE 查询的分页排序：单库下推 LIMIT/OFFSET；多库各取前 offset+limit 行按同一 compare 合并后切片
-// parts: [{ entry, baseSql, baseParams, whereSql?, whereParams?, count }]，selectSql 形如 'SELECT * FROM acc_rows'
-function pagedPartsAcross(parts, paging, { orderBy, compare, selectSql }) {
-  const all = [];
-  let total = 0;
-  const single = parts.length === 1;
-  const need = paging.offset + paging.limit;
-  for (const part of parts) {
-    total += part.count;
-    const wherePart = part.whereSql ? ` WHERE ${part.whereSql}` : '';
-    const params = [...part.baseParams, ...(part.whereParams || [])];
-    const sqlBase = `${part.baseSql} ${selectSql}${wherePart} ORDER BY ${orderBy}`;
-    if (paging.paginated && single) {
-      all.push(...pAll(part.entry, `${sqlBase} LIMIT ? OFFSET ?`, [...params, paging.limit, paging.offset]));
-    } else if (paging.paginated) {
-      all.push(...pAll(part.entry, `${sqlBase} LIMIT ?`, [...params, need]));
-    } else {
-      all.push(...pAll(part.entry, sqlBase, params));
-    }
-  }
-  if (!single) {
-    all.sort(compare);
-    if (paging.paginated) return { list: all.slice(paging.offset, paging.offset + paging.limit), total };
-  }
-  return { list: all, total };
-}
-
-function escapeLike(term) {
-  return String(term).replace(/[\\%_]/g, (m) => `\\${m}`);
-}
-
-// 多关键词 AND 模糊匹配：每个词命中任一列即可
-function applyQ(where, params, q, columns) {
-  if (!q || !String(q).trim()) return;
-  const terms = String(q).trim().split(/\s+/).filter(Boolean).slice(0, 8);
-  for (const term of terms) {
-    const pat = `%${escapeLike(term)}%`;
-    const clause = columns.map((c) => `${c} LIKE ? ESCAPE '\\'`).join(' OR ');
-    where.push(`(${clause})`);
-    for (let i = 0; i < columns.length; i++) params.push(pat);
-  }
-}
-
-function sortRows(rows) {
-  return rows.sort(compareCreatedDescIdAsc);
-}
+import {
+  genId, parseJson, hasPagingValue, parsePaging, pageResult,
+  compareCreatedDescIdAsc, compareStartedDescIdAsc, compareIdAsc, compareStageSort, compareRowIdAsc,
+  compareSortValues, resolveSort, jsonArrayExpr, jsonArrayLenExpr, configTestCaseCountExpr, cfgObj,
+  pagedQueryAcross, pagedPartsAcross, escapeLike, applyQ, sortRows,
+  ambiguousMatchError, locError, ENTITY_LIST_HINTS, notFoundError, locate, requireEntry, findByIdempotencyKey,
+  dirExists, libEntries, planEntries,
+} from './shared.js';
+import { requirementClosureCte, REQ_GAP_SQL, getRequirementSummary } from './requirementStats.js';
+import { pruneTestRuns, getFlakyStats } from './testRunStats.js';
+import { getProjectProgressReport, exportProgressReportMarkdown } from './progressReport.js';
 
 const normalizePlan = (r) => (r ? { ...r, config: parseJson(r.config, {}) } : r);
 
@@ -274,66 +98,6 @@ const normalizeScript = (r) => (r ? { ...r, params: parseJson(r.params, {}), sec
 // 执行记录：解析 summary JSON 供详情/对比接口直接使用
 const normalizeRun = (r) => (r ? { ...r, summary: parseJson(r.summary, {}), script_snapshot: parseJson(r.script_snapshot, {}), env_fingerprint: parseJson(r.env_fingerprint, {}), params_json: parseJson(r.params_json, {}) } : r);
 
-// 在指定项目库或全部项目库中定位一条记录；省略 projectId 时若命中多个项目必须报歧义，避免读错数据
-function ambiguousMatchError(id, matches) {
-  const names = matches.map((m) => m.entry.project.name || m.entry.project.id).join('、');
-  return {
-    errors: [{ field: 'project_id', message: `记录 ${id} 在多个项目中存在（${names}），请指定 project_id` }],
-    ambiguous: true,
-  };
-}
-const locError = (loc) => ({ errors: loc.errors, ...(loc.ambiguous ? { ambiguous: true } : {}) });
-
-// 实体不存在时的行动导向提示：告诉调用方去哪拿合法 ID（AI/Agent 据此可自行纠正）
-const ENTITY_LIST_HINTS = {
-  plan: '可用 list_plans 获取合法计划编号',
-  bug: '可用 list_bugs 获取合法 Bug 编号',
-  script: '可用 list_scripts 获取合法脚本编号',
-  test_run: '可用 list_test_runs 获取合法执行记录编号',
-  link: '可用 list_links 获取合法关联编号',
-  doc: '可用 list_docs 获取合法文档编号',
-  acceptance: '可用 list_acceptance 获取合法验收编号',
-  requirement: '可用 list_requirements 获取合法需求编号',
-  test_group: '可用 list_test_groups 获取合法用例组编号',
-  test_case: '可用 list_test_cases 获取合法用例编号',
-};
-function notFoundError(table, id) {
-  const hint = ENTITY_LIST_HINTS[table] ? `（${ENTITY_LIST_HINTS[table]}）` : '';
-  return { errors: [{ field: 'id', message: `记录 ${id} 不存在${hint}` }], notFound: true };
-}
-
-function locate(table, id, projectId) {
-  if (projectId) {
-    const entry = getProjectDb(projectId);
-    if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
-    const row = pGet(entry, `SELECT * FROM ${table} WHERE id = ?`, [id]);
-    if (!row) return notFoundError(table, id);
-    return { entry, row };
-  }
-  const matches = [];
-  for (const entry of listProjectDbs()) {
-    const row = pGet(entry, `SELECT * FROM ${table} WHERE id = ?`, [id]);
-    if (row) matches.push({ entry, row });
-  }
-  if (matches.length === 1) return matches[0];
-  if (matches.length > 1) return ambiguousMatchError(id, matches);
-  return notFoundError(table, id);
-}
-
-function requireEntry(projectId) {
-  const entry = getProjectDb(projectId);
-  if (!entry) return { errors: [{ field: 'project_id', message: '项目不存在' }] };
-  return { entry };
-}
-
-function findByIdempotencyKey(entry, table, key) {
-  if (!key) return null;
-  return pGet(entry, `SELECT * FROM ${table} WHERE client_request_id = ?`, [key]);
-}
-
-function dirExists(p) {
-  try { return fs.statSync(p).isDirectory(); } catch { return false; }
-}
 
 // ─── project（注册库） ───
 function withCounts(project) {
@@ -429,14 +193,6 @@ export function deleteProject(id) {
 
 // ─── plan ───
 const PLAN_SEARCH_COLS = ['id', 'title', 'category', 'config'];
-
-function planEntries(projectId) {
-  if (projectId) {
-    const entry = getProjectDb(projectId);
-    return entry ? [entry] : [];
-  }
-  return listProjectDbs();
-}
 
 // 计划闭环缺口下推到 SQL：依赖 requirement.plan_ids / plan.config / test_run 聚合，
 // 用相关子查询表达，保证 gap 筛选后 LIMIT/OFFSET 与 COUNT 仍然正确。
@@ -969,206 +725,6 @@ export function deleteStage(id, projectId) {
     throw err;
   }
   return { data: { deleted: true } };
-}
-
-// ─── 项目进度报表：按阶段汇总计划完成度 + 总体（传统项目管理口径） ───
-// 里程碑/阶段门：阶段作为里程碑，状态 未启动/进行中/已完成
-// 加权完成度：按计划优先级权重（P0=3,P1=2,P2=1,P3=0.5）算，比简单 done/total 更真实
-// 时间线：阶段创建时间 + 阶段内计划时间跨度，供前端甘特式展示
-const PRIORITY_WEIGHT = { P0: 3, P1: 2, P2: 1, P3: 0.5 };
-function planWeight(p) {
-  return PRIORITY_WEIGHT[p.priority] ?? 1;
-}
-function milestoneStatus(stat) {
-  if (!stat.total) return 'not_started';
-  if (stat.done >= stat.total) return 'done';
-  return 'in_progress';
-}
-
-export function getProjectProgressReport(projectId) {
-  const { entry, errors } = requireEntry(projectId);
-  if (errors) return { errors };
-  const stages = pAll(entry, 'SELECT id, name, description, sort, created_at FROM stage ORDER BY sort ASC, created_at ASC, id ASC');
-  const plans = pAll(entry,
-    `SELECT id, stage_id, status, priority, title, created_at FROM plan WHERE status <> 'archived'`);
-  const archivedPlans = pAll(entry, "SELECT COUNT(*) c FROM plan WHERE status = 'archived'")[0]?.c || 0;
-  const planById = {};
-  for (const p of plans) planById[p.id] = p;
-  const planByStage = {};
-  const totalPlans = plans.length;
-  let donePlans = 0;
-  let totalWeight = 0;
-  let doneWeight = 0;
-  // 状态分布 + 优先级分布
-  const statusDist = { planning: 0, in_progress: 0, done: 0 };
-  const priorityDist = { P0: 0, P1: 0, P2: 0, P3: 0, '': 0 };
-  for (const p of plans) {
-    const w = planWeight(p);
-    totalWeight += w;
-    if (p.status === 'done') { donePlans += 1; doneWeight += w; }
-    if (statusDist[p.status] !== undefined) statusDist[p.status] += 1;
-    const pr = p.priority || '';
-    if (priorityDist[pr] !== undefined) priorityDist[pr] += 1;
-    else priorityDist[''] += 1;
-    const key = p.stage_id || '';
-    if (!planByStage[key]) planByStage[key] = { total: 0, done: 0, weight: 0, done_weight: 0, min_at: null, max_at: null };
-    const st = planByStage[key];
-    st.total += 1;
-    st.weight += w;
-    if (p.status === 'done') { st.done += 1; st.done_weight += w; }
-    const at = p.created_at || '';
-    if (at) {
-      if (!st.min_at || at < st.min_at) st.min_at = at;
-      if (!st.max_at || at > st.max_at) st.max_at = at;
-    }
-  }
-  // 测试通过率（直接从 test_run 表统计，修复之前 .get 三元表达式导致永远返回空数组的 bug）
-  const testStats = pAll(entry,
-    `SELECT
-       COUNT(*) AS total,
-       SUM(CASE WHEN status = 'passed' THEN 1 ELSE 0 END) AS passed,
-       SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
-     FROM test_run`);
-  const testTotal = testStats[0]?.total || 0;
-  const testPassed = testStats[0]?.passed || 0;
-  const testFailed = testStats[0]?.failed || 0;
-  // Bug 统计
-  const bugCounts = pAll(entry,
-    `SELECT
-       SUM(CASE WHEN status IN ('open','in_progress') THEN 1 ELSE 0 END) AS open_count,
-       SUM(CASE WHEN status = 'fixed' THEN 1 ELSE 0 END) AS fixed_count,
-       SUM(CASE WHEN status = 'verified' THEN 1 ELSE 0 END) AS verified_count,
-       SUM(CASE WHEN severity = 'critical' AND status NOT IN ('closed','wont_fix','duplicate') THEN 1 ELSE 0 END) AS critical_open
-     FROM bug`);
-  const openBugs = bugCounts[0]?.open_count || 0;
-  const fixedBugs = bugCounts[0]?.fixed_count || 0;
-  const criticalOpen = bugCounts[0]?.critical_open || 0;
-  // 需求覆盖度：需求经 plan_ids 关联计划，全部关联计划 done 视为已实现（不要求归入阶段）
-  const reqs = pAll(entry, "SELECT id, plan_ids FROM requirement WHERE kind = 'requirement' AND archived = 0");
-  const totalReqs = reqs.length;
-  let doneReqs = 0;
-  const reqByStage = {};
-  for (const r of reqs) {
-    const pids = parseJson(r.plan_ids, []);
-    if (!Array.isArray(pids) || !pids.length) continue;
-    // 需求已实现不依赖阶段归属：只要关联计划全部 done 即视为已实现
-    const allDone = pids.every((pid) => planById[pid]?.status === 'done');
-    if (allDone) doneReqs += 1;
-    // 阶段内统计：仅在归入阶段时计数
-    let stageKey = '';
-    for (const pid of pids) { if (planById[pid]?.stage_id) { stageKey = planById[pid].stage_id; break; } }
-    if (stageKey) {
-      if (!reqByStage[stageKey]) reqByStage[stageKey] = { total: 0, done: 0 };
-      reqByStage[stageKey].total += 1;
-      if (allDone) reqByStage[stageKey].done += 1;
-    }
-  }
-  const stageRows = stages.map((s) => {
-    const stat = planByStage[s.id] || { total: 0, done: 0, weight: 0, done_weight: 0, min_at: null, max_at: null };
-    const rstat = reqByStage[s.id] || { total: 0, done: 0 };
-    const percent = stat.total ? Math.round((stat.done / stat.total) * 100) : 0;
-    const weightedPercent = stat.weight ? Math.round((stat.done_weight / stat.weight) * 100) : 0;
-    return {
-      ...s,
-      plan_total: stat.total,
-      plan_done: stat.done,
-      requirement_total: rstat.total,
-      requirement_done: rstat.done,
-      percent,
-      weighted_percent: weightedPercent,
-      milestone: milestoneStatus(stat),
-      start_at: stat.min_at || s.created_at || '',
-      end_at: stat.max_at || '',
-    };
-  });
-  const unassignedStat = planByStage[''] || { total: 0, done: 0, weight: 0, done_weight: 0 };
-  const unassignedReq = { total: 0, done: 0 };
-  for (const r of reqs) {
-    const pids = parseJson(r.plan_ids, []);
-    if (!Array.isArray(pids) || !pids.length) continue;
-    const linked = pids.some((pid) => planById[pid]);
-    if (!linked) continue;
-    unassignedReq.total += 1;
-    if (pids.every((pid) => planById[pid]?.status === 'done')) unassignedReq.done += 1;
-  }
-  const overallPercent = totalPlans ? Math.round((donePlans / totalPlans) * 100) : 0;
-  const overallWeighted = totalWeight ? Math.round((doneWeight / totalWeight) * 100) : 0;
-  const testPassRate = testTotal ? Math.round((testPassed / testTotal) * 100) : 0;
-  return {
-    data: {
-      stages: stageRows,
-      unassigned: {
-        ...unassignedStat,
-        requirement_total: unassignedReq.total,
-        requirement_done: unassignedReq.done,
-        percent: unassignedStat.total ? Math.round((unassignedStat.done / unassignedStat.total) * 100) : 0,
-        weighted_percent: unassignedStat.weight ? Math.round((unassignedStat.done_weight / unassignedStat.weight) * 100) : 0,
-      },
-      total_plans: totalPlans,
-      archived_plans: archivedPlans,
-      done_plans: donePlans,
-      overall_percent: overallPercent,
-      overall_weighted_percent: overallWeighted,
-      status_dist: statusDist,
-      priority_dist: priorityDist,
-      test_total: testTotal,
-      test_passed: testPassed,
-      test_failed: testFailed,
-      test_pass_rate: testPassRate,
-      total_reqs: totalReqs,
-      done_reqs: doneReqs,
-      open_bugs: openBugs,
-      fixed_bugs: fixedBugs,
-      critical_open: criticalOpen,
-    },
-  };
-}
-
-// 进度报告导出：把 getProjectProgressReport 的结果拼成一份 Markdown（含阶段进度 / 状态分布 / 需求闭环缺口 / flaky）
-export function exportProgressReportMarkdown(projectId) {
-  const { entry, errors } = requireEntry(projectId);
-  if (errors) return { errors };
-  const rep = getProjectProgressReport(projectId);
-  if (rep.errors) return rep;
-  const d = rep.data;
-  const sum = getRequirementSummary({ projectId }).data || {};
-  const flaky = (getFlakyStats({ projectId, limit: 20 }).data?.list || []).slice(0, 10);
-  const at = now();
-  const L = [];
-  L.push(`# 项目进度报告 · ${entry.project.name}`, '', `> 生成时间：${at}`, '');
-  L.push('## 总览', '', '| 指标 | 数值 |', '| --- | --- |');
-  L.push(`| 计划总数（不含归档） | ${d.total_plans} |`);
-  L.push(`| 已完成计划 | ${d.done_plans}（完成度 ${d.overall_percent}%，加权 ${d.overall_weighted_percent}%） |`);
-  L.push(`| 需求已实现 / 总数 | ${d.done_reqs} / ${d.total_reqs} |`);
-  L.push(`| 测试记录 通过 / 总数 | ${d.test_passed} / ${d.test_total}（通过率 ${d.test_pass_rate}%） |`);
-  L.push(`| Bug 未关闭 / 已修复 / 严重未关闭 | ${d.open_bugs} / ${d.fixed_bugs} / ${d.critical_open} |`);
-  L.push('');
-  L.push('## 阶段进度', '', '| 阶段 | 计划完成 / 总数 | 完成度 | 加权完成度 | 需求完成 / 总数 |', '| --- | --- | --- | --- | --- |');
-  for (const st of d.stages || []) {
-    L.push(`| ${String(st.name || '').replace(/\|/g, '\|')} | ${st.plan_done} / ${st.plan_total} | ${st.percent}% | ${st.weighted_percent}% | ${st.requirement_done || 0} / ${st.requirement_total || 0} |`);
-  }
-  const u = d.unassigned || {};
-  L.push(`| 未分阶段 | ${u.done || 0} / ${u.total || 0} | ${u.percent || 0}% | ${u.weighted_percent || 0}% | ${u.requirement_done || 0} / ${u.requirement_total || 0} |`);
-  L.push('');
-  L.push('## 计划状态分布', '');
-  L.push(`- 规划中：${d.status_dist?.planning || 0}`, `- 进行中：${d.status_dist?.in_progress || 0}`, `- 已完成：${d.status_dist?.done || 0}`);
-  L.push(`- 优先级：P0 ${d.priority_dist?.P0 || 0} / P1 ${d.priority_dist?.P1 || 0} / P2 ${d.priority_dist?.P2 || 0} / P3 ${d.priority_dist?.P3 || 0}`, '');
-  L.push('## 需求闭环缺口', '');
-  const gaps = sum.gaps || {};
-  const gapLabels = { no_plan: '未承接（没有计划）', no_test_case: '缺用例组', no_test_record: '缺测试记录', no_pass: '测试未通过', no_acceptance: '缺验收编号', done_without_pass: '完成但未通过测试' };
-  const gapEntries = Object.entries(gaps).filter(([, n]) => n > 0);
-  if (!gapEntries.length) L.push('- 无');
-  else for (const [k, n] of gapEntries) L.push(`- ${gapLabels[k] || k}：${n}`);
-  L.push('');
-  L.push('## 最不稳定的测试脚本（近 20 条记录）', '');
-  if (!flaky.length) L.push('- 无（没有既通过又失败的脚本）');
-  else {
-    L.push('| 脚本 | 通过 / 失败 | 状态翻转次数 | 最近状态 |', '| --- | --- | --- | --- |');
-    for (const f of flaky) L.push(`| ${String(f.script_name || f.script_id).replace(/\|/g, '\|')} | ${f.passed} / ${f.failed} | ${f.transitions} | ${f.last_status} |`);
-  }
-  L.push('');
-  const day = at.slice(0, 10);
-  return { data: { filename: `进度报告-${entry.project.name}-${day}.md`, markdown: L.join('\n') } };
 }
 
 // ─── test_case（用例，挂在组下） ───
@@ -1764,86 +1320,6 @@ const TEST_RUN_SORT = {
   kind: { expr: "COALESCE(tr.kind, '')", get: (r) => r.kind || '' },
   id: { expr: "COALESCE(tr.id, '')", get: (r) => r.id || '' },
 };
-// ─── 测试记录保留策略（清理旧记录）+ 不稳定用例（flaky）统计 ───
-// 保留口径：每个脚本最近 keepPerScript 条；keepDays 天内的记录全留；运行中/排队中的永不删；
-//          每个计划保留最近 1 条 passed（闭环门槛依赖「至少有 1 条 passed」，删了就判不通过）。
-const TESTRUN_KEEP_PER_SCRIPT = () => Math.max(1, parseInt(process.env.DEVBOARD_TESTRUN_KEEP, 10) || 50);
-const TESTRUN_KEEP_DAYS = () => Math.max(1, parseInt(process.env.DEVBOARD_TESTRUN_KEEP_DAYS, 10) || 90);
-
-export function pruneTestRuns({ projectId, keepPerScript, keepDays, dryRun = false } = {}) {
-  const keepN = Math.max(1, parseInt(keepPerScript ?? TESTRUN_KEEP_PER_SCRIPT(), 10) || TESTRUN_KEEP_PER_SCRIPT());
-  const keepD = Math.max(1, parseInt(keepDays ?? TESTRUN_KEEP_DAYS(), 10) || TESTRUN_KEEP_DAYS());
-  const entries = projectId ? [getProjectDb(projectId)].filter(Boolean) : listProjectDbs();
-  const cutoff = new Date(Date.now() - keepD * 86400000).toISOString();
-  const summary = { projects: entries.length, scanned: 0, deleted: 0, kept: 0, keep_per_script: keepN, keep_days: keepD, dry_run: !!dryRun };
-  for (const entry of entries) {
-    const rows = pAll(entry, "SELECT id, script_id, plan_id, status, started_at FROM test_run ORDER BY COALESCE(started_at, '') DESC, id DESC");
-    summary.scanned += rows.length;
-    const keep = new Set();
-    const perScript = new Map();
-    const passedPlan = new Set();
-    for (const r of rows) {
-      if (['running', 'queued', 'retrying'].includes(r.status)) { keep.add(r.id); continue; }
-      if (r.plan_id && r.status === 'passed' && !passedPlan.has(r.plan_id)) { passedPlan.add(r.plan_id); keep.add(r.id); continue; }
-      if (r.started_at && r.started_at >= cutoff) { keep.add(r.id); continue; }
-      const key = r.script_id || '';
-      const n = (perScript.get(key) || 0) + 1;
-      perScript.set(key, n);
-      if (n <= keepN) keep.add(r.id);
-    }
-    const stale = rows.filter((r) => !keep.has(r.id)).map((r) => r.id);
-    if (!dryRun) {
-      for (const id of stale) pRun(entry, 'DELETE FROM test_run WHERE id = ?', [id]);
-    }
-    summary.deleted += stale.length;
-    summary.kept += rows.length - stale.length;
-  }
-  return { data: summary };
-}
-
-// 不稳定（flaky）统计：按脚本取最近 limit 条记录，数 passed/failed 之间的状态翻转次数
-export function getFlakyStats({ projectId, limit = 20 } = {}) {
-  const n = Math.max(2, Math.min(200, parseInt(limit, 10) || 20));
-  const entries = planEntries(projectId);
-  const out = [];
-  for (const entry of entries) {
-    const scripts = new Map();
-    for (const sc of pAll(entry, 'SELECT id, name FROM script')) scripts.set(sc.id, sc.name || '');
-    const runs = pAll(entry,
-      `SELECT id, script_id, status, started_at FROM test_run
-       WHERE script_id IS NOT NULL AND status IN ('passed', 'failed')
-       ORDER BY COALESCE(started_at, '') DESC, id DESC`);
-    const byScript = new Map();
-    for (const r of runs) {
-      if (!byScript.has(r.script_id)) byScript.set(r.script_id, []);
-      const list = byScript.get(r.script_id);
-      if (list.length < n) list.push(r);
-    }
-    for (const [sid, list] of byScript) {
-      if (list.length < 2) continue;
-      let transitions = 0;
-      for (let i = 1; i < list.length; i += 1) if (list[i].status !== list[i - 1].status) transitions += 1;
-      const passed = list.filter((r) => r.status === 'passed').length;
-      const failed = list.length - passed;
-      if (!passed || !failed) continue; // 全过或全挂 = 稳定（不是 flaky）
-      out.push({
-        project_id: entry.project.id,
-        script_id: sid,
-        script_name: scripts.get(sid) || '',
-        recent: list.length,
-        passed,
-        failed,
-        transitions,
-        flaky: transitions >= 2, // 至少「挂了又好、好了又挂」一次往返才算 flaky
-        last_status: list[0].status,
-        last_at: list[0].started_at || '',
-      });
-    }
-  }
-  out.sort((a, b) => (b.transitions - a.transitions) || String(a.script_name).localeCompare(String(b.script_name)));
-  return { data: { limit: n, list: out } };
-}
-
 export function listTestRuns({ projectId, scriptId, bugId, planId, kind, status, sessionId, includeOutput = false, sortBy, sortOrder, page, limit } = {}) {
   const paging = parsePaging({ page, limit });
   const sort = resolveSort({ sortBy, sortOrder }, TEST_RUN_SORT, 'started_at', 'desc', { sql: 'tr.id ASC' });
@@ -3179,12 +2655,6 @@ export function deleteAttachment(id, projectId) {
 }
 
 // ─── 资料库：doc / acceptance / requirement（由 tools/sync_legend_library.py 同步，只读） ───
-function libEntries(projectId) {
-  if (!projectId) return listProjectDbs();
-  const entry = getProjectDb(projectId);
-  return entry ? [entry] : [];
-}
-
 function getByKey(table, key, projectId) {
   const matches = [];
   for (const entry of libEntries(projectId)) {
@@ -3321,81 +2791,6 @@ export function deleteCategory({ projectId, entity, name } = {}) {
   });
   return { data: { entity, name, cleared } };
 }
-
-// 需求闭环的 SQL CTE：把「计划状态 + 测试统计 → 需求派生状态/缺口判断」下推到 SQLite，
-// 供 listRequirements / listAcceptance / getRequirementSummary 共用。
-// 输出 req_closed：requirement 全列 + 内部字段（_rowid/_plan_count/_acceptance_total/_test_group_total/_test_run_total/_test_passed_total/_derived_status）
-function requirementClosureCte(entry) {
-  const pid = entry.project.id;
-  const planIdsExpr = jsonArrayExpr('r.plan_ids');
-  const sql = `
-WITH plan_stats AS (
-  SELECT p.id, p.status,
-    ${configTestCaseCountExpr('p')} AS test_cases,
-    (SELECT COUNT(*) FROM test_run tr WHERE tr.plan_id = p.id) AS run_total,
-    (SELECT COUNT(*) FROM test_run tr WHERE tr.plan_id = p.id AND tr.status = 'passed') AS run_passed,
-    (SELECT tr.status FROM test_run tr WHERE tr.plan_id = p.id ORDER BY tr.started_at DESC, tr.id DESC LIMIT 1) AS last_status
-  FROM plan p WHERE p.project_id = ?
-),
-req_plan AS (
-  SELECT r.key AS req_key, ps.id AS plan_id, ps.status, ps.test_cases, ps.run_total, ps.run_passed, ps.last_status
-  FROM requirement r
-  JOIN json_each(${planIdsExpr}) j
-  JOIN plan_stats ps ON ps.id = j.value
-  WHERE r.project_id = ?
-),
-req_agg AS (
-  SELECT r.key,
-    COUNT(rp.plan_id) AS plan_count,
-    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' THEN 1 ELSE 0 END), 0) AS active_count,
-    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'in_progress' THEN 1 ELSE 0 END), 0) AS in_progress_count,
-    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'planning' THEN 1 ELSE 0 END), 0) AS planning_count,
-    COALESCE(SUM(CASE WHEN rp.status IS NOT NULL AND rp.status <> 'archived' AND rp.status = 'done' THEN 1 ELSE 0 END), 0) AS done_count,
-    COALESCE(SUM(rp.test_cases), 0) AS test_case_total,
-    COALESCE(SUM(rp.run_total), 0) AS test_run_total,
-    COALESCE(SUM(rp.run_passed), 0) AS test_passed_total,
-    COALESCE(MAX(CASE WHEN rp.last_status = 'failed' THEN 1 ELSE 0 END), 0) AS last_failed
-  FROM requirement r
-  LEFT JOIN req_plan rp ON rp.req_key = r.key
-  WHERE r.project_id = ?
-  GROUP BY r.key
-),
-req_closed AS (
-  SELECT r.*, r.rowid AS _rowid,
-    COALESCE(a.plan_count, 0) AS _plan_count,
-    ${jsonArrayLenExpr('r.acceptance_ids')} AS _acceptance_total,
-    ${jsonArrayLenExpr('r.test_group_ids')} AS _test_group_total,
-    COALESCE(a.test_run_total, 0) AS _test_run_total,
-    COALESCE(a.test_passed_total, 0) AS _test_passed_total,
-    CASE
-      WHEN r.archived = 1 THEN 'archived'
-      WHEN COALESCE(a.plan_count, 0) = 0 THEN 'unplanned'
-      WHEN COALESCE(a.active_count, 0) = 0 THEN 'archived'
-      WHEN COALESCE(a.in_progress_count, 0) > 0 THEN 'in_progress'
-      WHEN a.active_count = a.planning_count THEN 'planned'
-      WHEN a.active_count = a.done_count THEN
-        CASE
-          WHEN COALESCE(a.last_failed, 0) = 1 THEN 'test_failed'
-          WHEN COALESCE(a.test_passed_total, 0) > 0 THEN 'implemented'
-          WHEN COALESCE(a.test_run_total, 0) > 0 THEN 'test_failed'
-          ELSE 'pending_test'
-        END
-      ELSE 'partial'
-    END AS _derived_status
-  FROM requirement r LEFT JOIN req_agg a ON a.key = r.key
-  WHERE r.project_id = ?
-)`;
-  return { sql, params: [pid, pid, pid, pid] };
-}
-
-const REQ_GAP_SQL = {
-  no_plan: `_plan_count = 0`,
-  no_test_case: `_plan_count > 0 AND _test_group_total = 0`,
-  no_test_record: `_plan_count > 0 AND _test_run_total = 0`,
-  no_pass: `_test_run_total > 0 AND _test_passed_total = 0`,
-  no_acceptance: `_acceptance_total = 0`,
-  done_without_pass: `_derived_status IN ('pending_test', 'test_failed')`,
-};
 
 // 验收覆盖：验收 → 需求（台账「验收编号」列）→ 计划 → 测试记录 派生
 // covered 已实现 / failed 关联需求测试未通过 / in_progress 需求未实现 / unlinked 没有被任何需求引用
@@ -3709,50 +3104,6 @@ export function listRequirements({ projectId, q, kind, status, gap, derived, sor
   return pageResult(applySummary(enrichRequirementRows(rawList), 'requirement', summary), total, paging);
 }
 
-// 需求统计：服务端 SQL 聚合派生状态与缺口，不再把全量需求读入内存
-// 返回 { data: { total, derived, gaps, stale_link_count } }
-export function getRequirementSummary({ projectId } = {}) {
-  const derived = {};
-  const gaps = {};
-  let total = 0;
-  let stale = 0;
-  for (const entry of libEntries(projectId)) {
-    const cte = requirementClosureCte(entry);
-    for (const r of pAll(entry,
-      `${cte.sql} SELECT _derived_status AS d, COUNT(*) c FROM req_closed WHERE kind = 'requirement' GROUP BY _derived_status`,
-      cte.params)) {
-      derived[r.d] = (derived[r.d] || 0) + r.c;
-      total += r.c;
-    }
-    const gapRow = pGet(entry,
-      `${cte.sql} SELECT
-        COALESCE(SUM(CASE WHEN _plan_count = 0 THEN 1 ELSE 0 END), 0) AS g_no_plan,
-        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_group_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
-        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_run_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_record,
-        COALESCE(SUM(CASE WHEN _test_run_total > 0 AND _test_passed_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_pass,
-        COALESCE(SUM(CASE WHEN _acceptance_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_acceptance,
-        COALESCE(SUM(CASE WHEN _derived_status IN ('pending_test', 'test_failed') THEN 1 ELSE 0 END), 0) AS g_done_without_pass,
-        COALESCE(SUM(CASE WHEN EXISTS (
-          SELECT 1 FROM json_each(${jsonArrayExpr('rc.plan_ids')}) j
-          WHERE NOT EXISTS (SELECT 1 FROM plan p WHERE p.id = j.value AND p.project_id = rc.project_id)
-        ) THEN 1 ELSE 0 END), 0) AS g_stale
-      FROM req_closed rc WHERE rc.kind = 'requirement'`, cte.params);
-    if (gapRow) {
-      const map = {
-        no_plan: gapRow.g_no_plan,
-        no_test_case: gapRow.g_no_test_case,
-        no_test_record: gapRow.g_no_test_record,
-        no_pass: gapRow.g_no_pass,
-        no_acceptance: gapRow.g_no_acceptance,
-        done_without_pass: gapRow.g_done_without_pass,
-      };
-      for (const [key, n] of Object.entries(map)) if (n > 0) gaps[key] = (gaps[key] || 0) + n;
-      stale += gapRow.g_stale || 0;
-    }
-  }
-  return { data: { total, derived, gaps, stale_link_count: stale } };
-}
-
 export function getRequirement(key, projectId) {
   const loc = getByKey('requirement', key, projectId);
   if (loc.errors) return locError(loc);
@@ -3962,50 +3313,9 @@ export function decideApproval(id, approved, projectId) {
   return { data: { approved, status: approved ? 'approved' : 'rejected', result: result.data } };
 }
 
-// ─── 菜单配置（全局，存注册库 nav_config 表，不按项目隔离）───
-const NAV_NAMES_KEY = 'nav_names';
-const NAV_ORDER_KEY = 'nav_order';
+// 菜单配置已拆到 navConfig.js，保留原导出名
+export { getNavConfig, saveNavName, saveNavOrder, resetNavConfig } from './navConfig.js';
 
-function readNavConfig() {
-  const namesRow = regGet('SELECT value FROM nav_config WHERE key = ?', [NAV_NAMES_KEY]);
-  const orderRow = regGet('SELECT value FROM nav_config WHERE key = ?', [NAV_ORDER_KEY]);
-  let names = {};
-  let order = [];
-  try { names = namesRow ? JSON.parse(namesRow.value) : {}; } catch { names = {}; }
-  if (typeof names !== 'object' || names === null || Array.isArray(names)) names = {};
-  try { order = orderRow ? JSON.parse(orderRow.value) : []; } catch { order = []; }
-  if (!Array.isArray(order)) order = [];
-  return { names, order };
-}
-
-// 读取菜单配置（名称覆盖 + 排序）
-export function getNavConfig() {
-  return { data: readNavConfig() };
-}
-
-// 保存单个菜单名称覆盖（name 为空则清除该覆盖）
-export function saveNavName(key, name) {
-  if (typeof key !== 'string' || !key.trim()) return { errors: [{ field: 'key', message: 'key 为必填项' }] };
-  const { names } = readNavConfig();
-  const trimmed = typeof name === 'string' ? name.trim() : '';
-  if (trimmed) {
-    names[key] = trimmed;
-  } else {
-    delete names[key];
-  }
-  regRun('INSERT OR REPLACE INTO nav_config (key, value) VALUES (?, ?)', [NAV_NAMES_KEY, JSON.stringify(names)]);
-  return { data: { key, name: trimmed || null } };
-}
-
-// 保存菜单排序（完整数组替换）
-export function saveNavOrder(order) {
-  if (!Array.isArray(order)) return { errors: [{ field: 'order', message: 'order 必须为数组' }] };
-  regRun('INSERT OR REPLACE INTO nav_config (key, value) VALUES (?, ?)', [NAV_ORDER_KEY, JSON.stringify(order)]);
-  return { data: { order } };
-}
-
-// 重置全部菜单配置（名称覆盖 + 排序）
-export function resetNavConfig() {
-  regRun('DELETE FROM nav_config WHERE key IN (?, ?)', [NAV_NAMES_KEY, NAV_ORDER_KEY]);
-  return { data: true };
-}
+export { getRequirementSummary } from './requirementStats.js';
+export { pruneTestRuns, getFlakyStats } from './testRunStats.js';
+export { getProjectProgressReport, exportProgressReportMarkdown } from './progressReport.js';
