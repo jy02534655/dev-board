@@ -38,6 +38,9 @@
       "passed": "Has passing run",
       "failed": "Failing only"
     },
-    "hoverTip": "Click to highlight its chain"
+    "hoverTip": "Click to highlight its chain",
+    "layoutLabel": "Layout",
+    "layoutColumns": "Layered",
+    "layoutForce": "Force-directed"
   }
 }

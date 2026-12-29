@@ -38,6 +38,9 @@
       "passed": "有通过记录",
       "failed": "仅失败记录"
     },
-    "hoverTip": "单击可高亮上下游链路"
+    "hoverTip": "单击可高亮上下游链路",
+    "layoutLabel": "布局",
+    "layoutColumns": "分层视图",
+    "layoutForce": "力导向视图"
   }
 }

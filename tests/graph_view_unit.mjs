@@ -1,6 +1,6 @@
 // tests/graph_view_unit.mjs — 关系图视图纯逻辑单元（web/src/utils/graphView.js）：
 // 需求聚焦、Bug 折叠、范围过滤、列内按父节点排序、布局尺寸
-import { buildGraphView, orderColumns, layoutColumns, isOpenNode, traceChain, edgeKey, CLOSED_BUG, NODE_W, COL_W, PAD_X } from '../web/src/utils/graphView.js';
+import { buildGraphView, orderColumns, layoutColumns, layoutForce, edgePath, LAYOUT_KINDS, isOpenNode, traceChain, edgeKey, CLOSED_BUG, NODE_W, NODE_H, COL_W, PAD_X } from '../web/src/utils/graphView.js';
 
 const fails = [];
 const ok = (name, cond, extra = '') => {
@@ -190,6 +190,53 @@ const ids = (v) => v.visible.map((n) => n.id).sort().join(',');
   ];
   const c5 = traceChain(cyc, 'a');
   ok('链路：有环可终止且不含自身于上下游', c5.up.size === 1 && c5.down.size === 1 && c5.nodes.size === 2, JSON.stringify({ u: c5.up.size, d: c5.down.size }));
+}
+
+// 12. 布局抽象：分层 / 力导向 + 连线路由
+{
+  ok('布局可选项 = 分层 + 力导向', LAYOUT_KINDS.join(',') === 'columns,force', LAYOUT_KINDS.join(','));
+
+  const v = buildGraphView({ nodes, edges, expandedPlans: new Set(['plan:P1', 'plan:P3']) });
+  const lo = layoutForce(v.columns, edges);
+  ok('力导向：每个可见节点都有坐标', v.visible.every((n) => lo.pos.has(n.id)));
+  ok('力导向：坐标都是有限数', [...lo.pos.values()].every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+  ok('力导向：返回宽高包住所有节点', [...lo.pos.values()].every((p) => p.x >= 0 && p.y >= 0 && p.x + NODE_W <= lo.width && p.y + NODE_H <= lo.height),
+    JSON.stringify({ w: lo.width, h: lo.height }));
+  ok('力导向：kind = force', lo.kind === 'force', String(lo.kind));
+
+  // 确定性：同样输入两次结果完全一致（无随机数）
+  const lo2 = layoutForce(v.columns, edges);
+  ok('力导向：确定性（两次结果一致）', JSON.stringify([...lo.pos]) === JSON.stringify([...lo2.pos]));
+
+  // 语义：有边相连的节点平均距离 < 无关联节点平均距离
+  const ids = [...lo.pos.keys()];
+  const linked = new Set(edges.map((e) => `${e.from}>${e.to}`));
+  const lk = [];
+  const un = [];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = lo.pos.get(ids[i]);
+      const b = lo.pos.get(ids[j]);
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      (linked.has(`${ids[i]}>${ids[j]}`) || linked.has(`${ids[j]}>${ids[i]}`) ? lk : un).push(d);
+    }
+  }
+  const avg = (arr) => arr.reduce((x, y) => x + y, 0) / (arr.length || 1);
+  ok('力导向：相连节点比无关节点更近', avg(lk) < avg(un), `linked=${Math.round(avg(lk))} unlinked=${Math.round(avg(un))}`);
+
+  // 边界：空列 / 单节点
+  const empty = layoutForce([[], [], [], []], []);
+  ok('力导向：空数据不报错', empty.kind === 'force' && empty.pos.size === 0);
+  const one = layoutForce([[nodes[0]]], []);
+  ok('力导向：单节点也返回坐标', one.pos.size === 1 && one.pos.has(nodes[0].id));
+
+  // 连线路由：分层走横向贝塞尔（C），力导向走直线（L），起点终点跟节点坐标一致
+  const a = { x: 10, y: 20 };
+  const b = { x: 400, y: 200 };
+  const pCol = edgePath(a, b, 'columns');
+  const pForce = edgePath(a, b, 'force');
+  ok('路由：分层 = 右缘出发的贝塞尔', pCol.startsWith(`M ${a.x + NODE_W} ${a.y + NODE_H / 2}`) && pCol.includes(' C '), pCol);
+  ok('路由：力导向 = 中心到中心的直线', pForce === `M ${a.x + NODE_W / 2} ${a.y + NODE_H / 2} L ${b.x + NODE_W / 2} ${b.y + NODE_H / 2}`, pForce);
 }
 
 if (fails.length) {

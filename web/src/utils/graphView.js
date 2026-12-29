@@ -113,6 +113,105 @@ export function layoutColumns(columns) {
   return { width, height, pos };
 }
 
+// ─── 布局：分层（四列） / 力导向 ───
+// 布局函数统一返回 { kind, width, height, pos: Map<id,{x,y}> }，切换布局只换函数，渲染层只按 kind 选连线路由。
+export const LAYOUT_KINDS = ['columns', 'force'];
+
+// 力导向布局（确定性：无随机数，纯函数可单测）：
+// 初始位置铺成方阵（按列顺序，先需求后计划…）；再跑「节点两两斥力 + 边弹簧 + 向心弱引力」迭代把相关节点拉近、无关节点推开。
+// 位移按 1/(k·√n) 归一化后受温度上限约束，迭代次数随节点数收缩，避免 O(n²·iter) 在大图上拖住主线程。
+export function layoutForce(columns, edges, opts = {}) {
+  const base = layoutColumns(columns);
+  const list = columns.flat();
+  const n = list.length;
+  if (n <= 1) return { ...base, kind: 'force' };
+  const idx = new Map(list.map((node, i) => [node.id, i]));
+  const gridCols = Math.ceil(Math.sqrt(n));
+  const spacing = 96;
+  const xs = new Float64Array(n);
+  const ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    xs[i] = (i % gridCols) * spacing;
+    ys[i] = Math.floor(i / gridCols) * spacing;
+  }
+  const links = [];
+  for (const e of edges) {
+    const a = idx.get(e.from);
+    const b = idx.get(e.to);
+    if (a !== undefined && b !== undefined && a !== b) links.push([a, b]);
+  }
+  const k = opts.ideal || 160; // 理想边长
+  const k2 = k * k;
+  const norm = 2 / (k * Math.sqrt(n));
+  const iters = opts.iterations || Math.max(30, Math.min(180, Math.round(14000 / n)));
+  const temp0 = 60;
+  const fx = new Float64Array(n);
+  const fy = new Float64Array(n);
+  for (let it = 0; it < iters; it++) {
+    fx.fill(0); fy.fill(0);
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let dx = xs[i] - xs[j];
+        let dy = ys[i] - ys[j];
+        let d2 = dx * dx + dy * dy;
+        if (d2 < 0.01) { dx = 0.1 + ((i * 7 + j * 13) % 5) * 0.1; dy = 0.7; d2 = dx * dx + dy * dy; }
+        const d = Math.sqrt(d2);
+        const f = k2 / d; // 斥力：k² / d
+        fx[i] += (dx / d) * f; fy[i] += (dy / d) * f;
+        fx[j] -= (dx / d) * f; fy[j] -= (dy / d) * f;
+      }
+    }
+    for (const [a, b] of links) {
+      const dx = xs[b] - xs[a];
+      const dy = ys[b] - ys[a];
+      const d = Math.max(0.01, Math.sqrt(dx * dx + dy * dy));
+      const f = (d * d) / k; // 边弹簧：d² / k
+      fx[a] += (dx / d) * f; fy[a] += (dy / d) * f;
+      fx[b] -= (dx / d) * f; fy[b] -= (dy / d) * f;
+    }
+    for (let i = 0; i < n; i++) { // 向心弱引力，避免互不相连的子图一直往外飘
+      fx[i] -= xs[i] * 0.02;
+      fy[i] -= ys[i] * 0.02;
+    }
+    const temp = temp0 * (1 - it / iters);
+    for (let i = 0; i < n; i++) {
+      const len = Math.sqrt(fx[i] * fx[i] + fy[i] * fy[i]);
+      if (!len) continue;
+      const step = Math.min(Math.max(0.05, temp), len * norm);
+      xs[i] += (fx[i] / len) * step;
+      ys[i] += (fy[i] / len) * step;
+    }
+  }
+  // 归一化到左上角（留 PAD），保证返回的宽高能包住所有节点
+  let minX = Infinity;
+  let minY = Infinity;
+  for (let i = 0; i < n; i++) { minX = Math.min(minX, xs[i]); minY = Math.min(minY, ys[i]); }
+  const pos = new Map();
+  let maxX = 0;
+  let maxY = 0;
+  list.forEach((node, i) => {
+    const x = Math.round(xs[i] - minX) + PAD_X;
+    const y = Math.round(ys[i] - minY) + PAD_Y;
+    pos.set(node.id, { x, y });
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  });
+  return { kind: 'force', width: maxX + NODE_W + PAD_X, height: maxY + NODE_H + PAD_Y, pos };
+}
+
+// 连线路由：分层走「右缘 → 左缘」横向贝塞尔；力导向节点不在列上，走中心到中心的直线
+export function edgePath(a, b, layoutKind = 'columns') {
+  if (layoutKind === 'force') {
+    return `M ${a.x + NODE_W / 2} ${a.y + NODE_H / 2} L ${b.x + NODE_W / 2} ${b.y + NODE_H / 2}`;
+  }
+  const x1 = a.x + NODE_W;
+  const y1 = a.y + NODE_H / 2;
+  const x2 = b.x;
+  const y2 = b.y + NODE_H / 2;
+  const dx = Math.max(24, (x2 - x1) / 2);
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
 /**
  * 关系图视图计算
  * @param {object} p

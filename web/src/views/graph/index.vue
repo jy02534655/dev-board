@@ -39,6 +39,10 @@
               <el-button size="small" :disabled="scale >= MAX_SCALE" :title="$t('graph.zoomIn')" @click="zoomBy(1.2)">+</el-button>
             </el-button-group>
             <span class="graph-toolbar__pct">{{ Math.round(scale * 100) }}%</span>
+            <el-select v-model="layoutKind" size="small" class="graph-layout" :title="$t('graph.layoutLabel')">
+              <el-option value="columns" :label="$t('graph.layoutColumns')" />
+              <el-option value="force" :label="$t('graph.layoutForce')" />
+            </el-select>
             <el-button size="small" link @click="fitView">{{ $t('graph.fit') }}</el-button>
             <el-button size="small" link @click="resetView">{{ $t('graph.reset') }}</el-button>
             <span class="graph-toolbar__hint">{{ $t('graph.zoomHint') }}</span>
@@ -119,7 +123,7 @@ import { useI18n } from 'vue-i18n';
 import { getRelationGraph } from '@/api/graph';
 import { useProjectStore } from '@/composition/projectStore';
 import BrandEmpty from '@/components/brand/BrandEmpty.vue';
-import { KINDS, NODE_W, NODE_H, layoutColumns, buildGraphView, traceChain, edgeKey } from '@/utils/graphView';
+import { KINDS, NODE_W, NODE_H, layoutColumns, layoutForce, edgePath, buildGraphView, traceChain, edgeKey } from '@/utils/graphView';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
@@ -128,6 +132,7 @@ const { currentProjectId } = useProjectStore();
 const graph = ref({ nodes: [], edges: [] });
 const loading = ref(false);
 const scope = ref('all');
+const layoutKind = ref('columns'); // 'columns' 分层四列 / 'force' 力导向
 const selectedId = ref('');
 const focusReq = ref(''); // '' = 全部需求；否则需求 key
 const expandedPlans = ref(new Set()); // 已展开 Bug 的计划节点 id（plan:xxx）
@@ -159,7 +164,13 @@ const visibleNodes = computed(() => view.value.visible);
 const planBugStats = computed(() => view.value.planBugStats);
 const foldedBugCount = computed(() => view.value.foldedBugCount);
 const orphanBugCount = computed(() => view.value.orphanBugCount);
-const layout = computed(() => layoutColumns(view.value.columns));
+const visibleEdgeList = computed(() => {
+  const ids = new Set(visibleNodes.value.map((n) => n.id));
+  return graph.value.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+});
+const layout = computed(() => (layoutKind.value === 'force'
+  ? layoutForce(view.value.columns, visibleEdgeList.value)
+  : layoutColumns(view.value.columns)));
 
 const requirementOptions = computed(() => graph.value.nodes
   .filter((n) => n.kind === 'requirement')
@@ -173,19 +184,11 @@ const countLabel = (kind) => {
 
 const renderedEdges = computed(() => {
   const pos = layout.value.pos;
-  const byId = new Map(visibleNodes.value.map((n) => [n.id, n]));
-  return graph.value.edges
-    .filter((e) => byId.has(e.from) && byId.has(e.to))
-    .map((e) => {
-      const a = pos.get(e.from);
-      const b = pos.get(e.to);
-      const x1 = a.x + NODE_W;
-      const y1 = a.y + NODE_H / 2;
-      const x2 = b.x;
-      const y2 = b.y + NODE_H / 2;
-      const dx = Math.max(24, (x2 - x1) / 2);
-      return { ...e, key: edgeKey(e), d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
-    });
+  return visibleEdgeList.value.map((e) => ({
+    ...e,
+    key: edgeKey(e),
+    d: edgePath(pos.get(e.from), pos.get(e.to), layoutKind.value),
+  }));
 });
 
 const renderedNodes = computed(() => {
@@ -396,6 +399,8 @@ watch(focusReq, (v) => {
   selectedId.value = '';
   resetView();
 });
+// 切布局：图的范围/长宽比例都变了，清掉选中并缩放到刚好装下
+watch(layoutKind, () => { selectedId.value = ''; fitView(); });
 // 节点集合 / 布局变化（切换范围、聚焦、展开 Bug、刷新、换项目）后重新把视图夹回边界
 watch(() => [layout.value.width, layout.value.height], () => clampPan());
 
@@ -441,6 +446,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .graph-req { width: 210px; }
 .graph-scope { width: 130px; }
+.graph-layout { width: 118px; }
 .graph-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-bottom: 10px; font-size: 12px; color: var(--text-secondary); }
 .graph-legend__item { display: inline-flex; align-items: center; gap: 6px; }
 .graph-legend__dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
