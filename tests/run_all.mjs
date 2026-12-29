@@ -39,6 +39,11 @@ const stopServer = (proc) => {
 };
 
 let failures = 0;
+// GitHub Actions 下用 ::error:: 输出失败步骤，检查注解 / 失败邮件里能直接看到是哪一步挂了
+const failNote = (msg) => {
+  console.log(`\n[FAIL] ${msg}`);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=回归失败::${msg}`);
+};
 const runStep = (name, cmd, args, env = {}) => {
   console.log(`\n=== ${name} ===`);
   return new Promise((resolve) => {
@@ -46,11 +51,11 @@ const runStep = (name, cmd, args, env = {}) => {
     p.on('exit', (code, signal) => {
       if (code !== 0) {
         failures++;
-        console.log(`\n[FAIL] ${name} 退出码=${code}${signal ? ` 信号=${signal}` : ''}`);
+        failNote(`${name} 退出码=${code}${signal ? ` 信号=${signal}` : ''}`);
       }
       resolve(code);
     });
-    p.on('error', (err) => { failures++; console.log(`\n[FAIL] ${name} 启动失败: ${err.message}`); resolve(-1); });
+    p.on('error', (err) => { failures++; failNote(`${name} 启动失败: ${err.message}`); resolve(-1); });
   });
 };
 

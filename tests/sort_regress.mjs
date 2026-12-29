@@ -154,4 +154,6 @@ if (base) {
 }
 
 console.log(`\n排序回归: PASS ${pass} / FAIL ${fail}`);
-process.exit(fail === 0 ? 0 : 1);
+// 不直接 process.exit：fetch(undici) 的 keep-alive 句柄未关闭时强退，Windows 下会触发 libuv 断言
+// （Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)）；设 exitCode 让事件循环自然退出。
+process.exitCode = fail === 0 ? 0 : 1;
