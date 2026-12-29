@@ -7,6 +7,17 @@
     "resetDone": "已恢复默认排序",
     "saved": "排序已保存",
     "dragHint": "拖拽行调整顺序",
-    "currentOrder": "当前顺序"
+    "currentOrder": "当前顺序",
+    "editName": "改名",
+    "editNameTitle": "修改菜单名称",
+    "nameLabel": "菜单名称",
+    "namePlaceholder": "输入菜单名称",
+    "nameRequired": "菜单名称不能为空",
+    "nameSaved": "名称已保存",
+    "nameReset": "已恢复默认名称",
+    "customized": "自定义",
+    "resetName": "恢复默认",
+    "loadFailed": "加载菜单配置失败",
+    "saveFailed": "保存失败，请重试"
   }
 }

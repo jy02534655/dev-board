@@ -35,14 +35,29 @@
         </div>
         <div class="col-name">
           <el-icon class="row-icon"><component :is="item.icon" /></el-icon>
-          <span class="row-label">{{ $t(item.i18nKey) }}</span>
+          <span class="row-label" :class="{ 'is-customized': item._customName }">{{ displayName(item) }}</span>
+          <el-tag v-if="item._customName" size="small" type="success" effect="plain">{{ $t('menuManage.customized') }}</el-tag>
         </div>
         <div class="col-actions">
           <el-button size="small" :disabled="idx === 0" @click="moveUp(idx)">↑</el-button>
           <el-button size="small" :disabled="idx === menuList.length - 1" @click="moveDown(idx)">↓</el-button>
+          <el-button size="small" @click="openEditName(idx)">{{ $t('menuManage.editName') }}</el-button>
         </div>
       </div>
     </div>
+
+    <el-dialog v-model="editDialogVisible" :title="$t('menuManage.editNameTitle')" width="420px" :close-on-click-modal="false">
+      <el-form label-width="80px">
+        <el-form-item :label="$t('menuManage.nameLabel')">
+          <el-input v-model="editName" :placeholder="$t('menuManage.namePlaceholder')" maxlength="20" show-word-limit clearable @keyup.enter="confirmEditName" />
+        </el-form-item>
+        <el-form-item>
+          <el-button @click="editDialogVisible = false">{{ $t('common.cancel') }}</el-button>
+          <el-button type="primary" @click="confirmEditName">{{ $t('common.confirm') }}</el-button>
+          <el-button v-if="editOriginalName" link type="info" @click="resetEditName">{{ $t('menuManage.resetName') }}</el-button>
+        </el-form-item>
+      </el-form>
+    </el-dialog>
 
     <p class="menumgr-hint">{{ $t('menuManage.desc') }}</p>
   </div>
@@ -54,40 +69,67 @@ import { Rank } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { ALL_NAV_ITEMS, resolveNavOrder } from '@/navigation';
+import { useNavConfig } from '@/composition/navStore';
 
 const { t } = useI18n();
+const { navConfig, loadNavConfig, saveNavNameApi, saveNavOrderApi, resetNavConfigApi } = useNavConfig();
 
 const menuList = ref([]);
+const loading = ref(false);
 const dragIndex = ref(-1);
 const dragOverIndex = ref(-1);
 const dragOverDir = ref(null); // 'top' | 'bottom'
 const isDragging = ref(false);
 
-const loadOrder = () => {
-  const saved = localStorage.getItem('devboard-nav-order');
-  // resolveNavOrder 合并默认顺序并过滤配置中已不存在的残留 key（避免幽灵条目）
-  const keys = resolveNavOrder(saved);
-  menuList.value = keys.map(key => ({ ...ALL_NAV_ITEMS[key], _key: key }));
+const editDialogVisible = ref(false);
+const editIndex = ref(-1);
+const editName = ref('');
+const editOriginalName = ref('');
+
+const displayName = (item) => {
+  return item._customName || t(item.i18nKey);
 };
 
-const saveOrder = () => {
-  const order = menuList.value.map(item => item._key);
-  localStorage.setItem('devboard-nav-order', JSON.stringify(order));
-  ElMessage.success(t('menuManage.saved'));
+const loadOrder = async () => {
+  loading.value = true;
+  try {
+    await loadNavConfig(true); // force reload
+    const { names, order } = navConfig.value;
+    // resolveNavOrder 合并默认顺序并过滤配置中已不存在的残留 key（避免幽灵条目）
+    const keys = resolveNavOrder(JSON.stringify(order));
+    menuList.value = keys.map(key => {
+      const custom = names[key] || null;
+      return { ...ALL_NAV_ITEMS[key], _key: key, _customName: custom };
+    });
+  } catch (e) {
+    ElMessage.error(t('menuManage.loadFailed'));
+  } finally {
+    loading.value = false;
+  }
 };
 
-const moveUp = (index) => {
+const saveOrder = async () => {
+  try {
+    const order = menuList.value.map(item => item._key);
+    await saveNavOrderApi(order);
+    ElMessage.success(t('menuManage.saved'));
+  } catch (e) {
+    ElMessage.error(t('menuManage.saveFailed'));
+  }
+};
+
+const moveUp = async (index) => {
   if (index === 0) return;
   const list = menuList.value;
   [list[index - 1], list[index]] = [list[index], list[index - 1]];
-  saveOrder();
+  await saveOrder();
 };
 
-const moveDown = (index) => {
+const moveDown = async (index) => {
   if (index === menuList.value.length - 1) return;
   const list = menuList.value;
   [list[index], list[index + 1]] = [list[index + 1], list[index]];
-  saveOrder();
+  await saveOrder();
 };
 
 // --- HTML5 Drag & Drop ---
@@ -116,7 +158,7 @@ const onDragLeave = () => {
   dragOverDir.value = null;
 };
 
-const onDrop = (targetIdx) => {
+const onDrop = async (targetIdx) => {
   const from = dragIndex.value;
   if (from === -1 || from === targetIdx) {
     onDragEnd();
@@ -127,8 +169,10 @@ const onDrop = (targetIdx) => {
   // Adjust target if removing shifted indices
   let insertAt = targetIdx;
   if (from < targetIdx) insertAt--;
+  // 拖到目标行下半部分：插到目标后面（实现交换）；上半部分：插到目标前面
+  if (dragOverDir.value === 'bottom') insertAt++;
   list.splice(insertAt, 0, moved);
-  saveOrder();
+  await saveOrder();
   onDragEnd();
 };
 
@@ -139,13 +183,63 @@ const onDragEnd = () => {
   isDragging.value = false;
 };
 
+// --- 修改菜单名称 ---
+const openEditName = (idx) => {
+  const item = menuList.value[idx];
+  editIndex.value = idx;
+  editOriginalName.value = item._customName || t(item.i18nKey);
+  editName.value = editOriginalName.value;
+  editDialogVisible.value = true;
+};
+
+const confirmEditName = async () => {
+  const trimmed = editName.value.trim();
+  if (!trimmed) {
+    ElMessage.warning(t('menuManage.nameRequired'));
+    return;
+  }
+  const item = menuList.value[editIndex.value];
+  const key = item._key;
+  if (trimmed === (item._customName || t(item.i18nKey))) {
+    // 与当前显示一致，无需保存
+    editDialogVisible.value = false;
+    return;
+  }
+  try {
+    await saveNavNameApi(key, trimmed);
+    item._customName = trimmed;
+    editDialogVisible.value = false;
+    ElMessage.success(t('menuManage.nameSaved'));
+  } catch (e) {
+    ElMessage.error(t('menuManage.saveFailed'));
+  }
+};
+
+const resetEditName = async () => {
+  const item = menuList.value[editIndex.value];
+  const key = item._key;
+  try {
+    await saveNavNameApi(key, '');
+    item._customName = null;
+    editName.value = t(item.i18nKey);
+    editOriginalName.value = t(item.i18nKey);
+    ElMessage.success(t('menuManage.nameReset'));
+  } catch (e) {
+    ElMessage.error(t('menuManage.saveFailed'));
+  }
+};
+
 const resetOrder = async () => {
   try {
     await ElMessageBox.confirm(t('menuManage.resetConfirm'), t('common.confirm'), { type: 'warning' });
   } catch { return; }
-  localStorage.removeItem('devboard-nav-order');
-  loadOrder();
-  ElMessage.success(t('menuManage.resetDone'));
+  try {
+    await resetNavConfigApi();
+    await loadOrder();
+    ElMessage.success(t('menuManage.resetDone'));
+  } catch (e) {
+    ElMessage.error(t('menuManage.saveFailed'));
+  }
 };
 
 onMounted(loadOrder);
@@ -186,7 +280,7 @@ onMounted(loadOrder);
 
 .menumgr-thead {
   display: grid;
-  grid-template-columns: 80px 100px 1fr 100px;
+  grid-template-columns: 80px 100px 1fr 150px;
   background: var(--el-fill-color-light);
   font-size: 13px;
   font-weight: 600;
@@ -210,7 +304,7 @@ onMounted(loadOrder);
 
 .menumgr-row {
   display: grid;
-  grid-template-columns: 80px 100px 1fr 100px;
+  grid-template-columns: 80px 100px 1fr 150px;
   align-items: center;
   border-top: 1px solid var(--el-border-color-lighter);
   transition: background-color 0.15s, box-shadow 0.15s;
@@ -265,6 +359,15 @@ onMounted(loadOrder);
 
 .row-label {
   font-size: 14px;
+}
+
+.row-label.is-customized {
+  font-weight: 600;
+  color: var(--el-color-primary);
+}
+
+.col-name .el-tag {
+  margin-left: 6px;
 }
 
 .menumgr-row .col-actions {

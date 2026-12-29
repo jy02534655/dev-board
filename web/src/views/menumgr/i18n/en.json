@@ -7,6 +7,17 @@
     "resetDone": "Reset to default order",
     "saved": "Order saved",
     "dragHint": "Drag rows to reorder",
-    "currentOrder": "Current Order"
+    "currentOrder": "Current Order",
+    "editName": "Rename",
+    "editNameTitle": "Edit Menu Name",
+    "nameLabel": "Menu Name",
+    "namePlaceholder": "Enter menu name",
+    "nameRequired": "Name cannot be empty",
+    "nameSaved": "Name saved",
+    "nameReset": "Reset to default name",
+    "customized": "Custom",
+    "resetName": "Reset Name",
+    "loadFailed": "Failed to load menu config",
+    "saveFailed": "Save failed, please retry"
   }
 }

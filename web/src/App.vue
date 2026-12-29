@@ -55,10 +55,10 @@
               :to="{ name: item.route }"
               class="nav-item"
               :class="{ active: route.name === item.route }"
-              :title="$t(item.i18nKey)"
+              :title="item.displayName || $t(item.i18nKey)"
             >
               <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
-              <span v-show="!sidebarCollapsed" class="nav-label">{{ $t(item.i18nKey) }}</span>
+              <span v-show="!sidebarCollapsed" class="nav-label">{{ item.displayName || $t(item.i18nKey) }}</span>
             </router-link>
           </nav>
         </aside>
@@ -98,6 +98,7 @@ import { useI18n } from 'vue-i18n';
 import { Fold, Expand, Key, Refresh } from '@element-plus/icons-vue';
 import { useActiveRefresher } from '@/composition/table/pageRefresh';
 import { resolveNavOrder, ALL_NAV_ITEMS } from '@/navigation';
+import { useNavConfig } from '@/composition/navStore';
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
 import enLoc from 'element-plus/dist/locale/en.mjs';
 import { setLocale } from '@/i18n';
@@ -158,9 +159,15 @@ const applyTheme = (val) => {
   localStorage.setItem('devboard-theme', val);
 };
 
+const { navConfig, loadNavConfig } = useNavConfig();
+
 const navItems = computed(() => {
-  const saved = localStorage.getItem('devboard-nav-order');
-  return resolveNavOrder(saved).map((key) => ALL_NAV_ITEMS[key]);
+  const keys = resolveNavOrder(JSON.stringify(navConfig.value.order));
+  return keys.map((key) => {
+    const item = ALL_NAV_ITEMS[key];
+    const custom = navConfig.value.names[key] || null;
+    return { ...item, _key: key, displayName: custom };
+  });
 });
 
 const onLocaleChange = (val) => {
@@ -190,6 +197,8 @@ onMounted(async () => {
   theme.value = saved;
   applyTheme(saved);
   await loadProjects();
+  // 加载菜单配置（名称覆盖 + 排序）
+  loadNavConfig();
   // 首次使用令牌模式时，用令牌换取 HttpOnly Cookie（供图片/EventSource/日志新窗口复用）
   if (getAuthToken()) { try { await fetch('/api/projects', { headers: { Authorization: `Bearer ${getAuthToken()}` } }); } catch { /* ignore */ } }
 });

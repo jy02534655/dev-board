@@ -2,12 +2,12 @@
 // App.vue（侧边栏实际导航）与 views/menumgr/index.vue（菜单管理页）共用此配置，
 // 增删菜单项只改这里，两处永远一致，避免两份独立清单不同步（曾出现"AI 设置"幽灵条目）。
 import { markRaw } from 'vue';
-import { Folder, Tickets, Collection, Warning, Reading, PriceTag, Cpu, VideoPlay, Share, Key, Menu as MenuIcon, Files } from '@element-plus/icons-vue';
+import { Folder, Tickets, Collection, Warning, Reading, PriceTag, Cpu, VideoPlay, Share, Key, Menu as MenuIcon, Files, TrendCharts } from '@element-plus/icons-vue';
 
 export const DEFAULT_NAV_ORDER = [
   'projects', 'requirements', 'plans', 'bugs', 'library',
   'categories', 'test-groups', 'scripts', 'test-runs', 'sync', 'constraints',
-  'menu-manage',
+  'progress', 'menu-manage',
 ];
 
 export const ALL_NAV_ITEMS = {
@@ -22,6 +22,7 @@ export const ALL_NAV_ITEMS = {
   'test-runs':  { route: 'test-runs',   icon: markRaw(VideoPlay),  i18nKey: 'nav.testRuns' },
   sync:         { route: 'sync',         icon: markRaw(Share),      i18nKey: 'nav.cloudSync' },
   constraints:  { route: 'constraints',  icon: markRaw(Key),        i18nKey: 'nav.constraints' },
+  progress:     { route: 'progress',     icon: markRaw(TrendCharts), i18nKey: 'nav.progress' },
   'menu-manage': { route: 'menu-manage', icon: markRaw(MenuIcon),  i18nKey: 'nav.menuManage' },
 };
 
