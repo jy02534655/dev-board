@@ -127,12 +127,14 @@ router.get('/conflicts', (req, res) => {
   const entry = getProjectDb(req.query.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
   const status = String(req.query.status || 'pending');
-  const where = status === 'all' ? 'project_id = ?'
-    : status === 'resolved' ? "project_id = ? AND resolution <> ''"
-      : "project_id = ? AND resolution = ''";
+  // 资料库派生表（requirement/acceptance/doc）已不参与同步，历史冲突行不再展示
+  const synced = `table_name IN (${sync.SYNC_TABLES.map(() => '?').join(',')})`;
+  const where = status === 'all' ? `project_id = ? AND ${synced}`
+    : status === 'resolved' ? `project_id = ? AND resolution <> '' AND ${synced}`
+      : `project_id = ? AND resolution = '' AND ${synced}`;
   const rows = entry.db.prepare(
     `SELECT id, table_name, row_id, local_json, remote_json, resolution, resolved_at, created_at FROM sync_merge_conflict WHERE ${where} ORDER BY created_at DESC`,
-  ).all(entry.project.id);
+  ).all(entry.project.id, ...sync.SYNC_TABLES);
   const data = rows.map((x) => ({
     id: x.id, table: x.table_name, row_id: x.row_id,
     local: JSON.parse(x.local_json || '{}'),

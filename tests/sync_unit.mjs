@@ -114,26 +114,48 @@ check('同步后写 sync_log 记录', logRows.length >= 3 && logRows[0].status =
 // 7. supabase provider 已注册
 check('supabase provider 已注册', sync.listProviders().includes('supabase'), JSON.stringify(sync.listProviders()));
 
-// 8. 主键合并：acceptance 主键是 key，同 id 不同 key 的两行不算同一行、不算冲突
+// 8. 资料库派生表不参与同步：远端快照里的 acceptance / requirement / doc 旧行被忽略——
+//    权威源是项目里的 Markdown（随 git），拉回旧行会被下一次 sync_library 重建冲掉
 const db2 = new DatabaseSync(path.join(tmp, 'proj-key.db'));
 ensureSchema(db2);
 const entry2 = { db: db2, project: { id: 'proj_sync_key', name: 'sync-key', path: tmp }, dir: tmp };
 const insertAcc = (key, id, must, updatedAt) => db2.prepare(
   'INSERT INTO acceptance (key, id, project_id, series, section, must, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 ).run(key, id, entry2.project.id, 'A', 's', must, '2026-01-01T00:00:00Z', updatedAt);
-insertAcc('A1', 'A1', '旧行', '2026-01-01T00:00:00Z');
-insertAcc('A1__2', 'A1', '新卡牌行', '2026-01-01T00:00:00Z');
-store.set(entry2.project.id, { tables: { acceptance: db2.prepare('SELECT * FROM acceptance WHERE key = ?').all('A1') }, cursor: 'k1' });
+insertAcc('A1', 'A1', '本地行', '2026-01-01T00:00:00Z');
+insertAcc('A1__2', 'A1', '本地新卡牌行', '2026-01-01T00:00:00Z');
+const insertPlan = (id, title, updatedAt) => db2.prepare(
+  'INSERT INTO plan (id, project_id, title, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+).run(id, entry2.project.id, title, 'planning', '2026-01-01T00:00:00Z', updatedAt);
+insertPlan('plan-a', '计划原始', '2026-01-01T00:00:00Z');
+insertPlan('plan-b', '计划B', '2026-01-01T00:00:00Z');
+store.set(entry2.project.id, {
+  tables: { acceptance: [{ key: 'A1', id: 'A1', project_id: entry2.project.id, series: 'A', section: 's', must: '远端旧行', created_at: '2026-01-01T00:00:00Z', updated_at: '2027-01-01T00:00:00Z' }] },
+  cursor: 'k1',
+});
 r = await sync.syncProject(entry2, { providerName: 'mock' });
-let accKeys = db2.prepare('SELECT key FROM acceptance ORDER BY key').all().map((x) => x.key);
-check('acceptance 同 id 不同 key：不判冲突、同步后两行都在',
-  !r.errors && sync.countPendingConflicts(entry2) === 0 && accKeys.join(',') === 'A1,A1__2',
-  JSON.stringify({ errors: r.errors, conflicts: sync.countPendingConflicts(entry2), keys: accKeys }));
+const accKeys = db2.prepare('SELECT key FROM acceptance ORDER BY key').all().map((x) => x.key);
+check('SYNC_TABLES 不含资料库派生表（doc/acceptance/requirement）',
+  !['doc', 'acceptance', 'requirement'].some((t) => sync.SYNC_TABLES.includes(t)) && sync.SYNC_TABLES.includes('plan'),
+  JSON.stringify(sync.SYNC_TABLES));
+check('远端资料库旧行被忽略：本地 acceptance 不被覆盖、不判冲突、两行都在',
+  accKeys.join(',') === 'A1,A1__2' && db2.prepare("SELECT must FROM acceptance WHERE key = 'A1'").get().must === '本地行'
+    && sync.countPendingConflicts(entry2) === 0,
+  JSON.stringify({ accKeys, conflicts: sync.countPendingConflicts(entry2), errors: r.errors }));
+check('tableKey：acceptance/requirement 仍按 key 取主键', sync.tableKey('acceptance') === 'key' && sync.tableKey('requirement') === 'key' && sync.tableKey('plan') === 'id');
+
+// 8.1 老版本遗留的资料库冲突行不阻塞同步：同步一次即清理
+db2.prepare(`INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
+  VALUES ('mc-legacy', ?, 'acceptance', 'A1', '{}', '{}', '', '2026-01-01T00:00:00Z')`).run(entry2.project.id);
+check('遗留资料库冲突行不计入待合并数', sync.countPendingConflicts(entry2) === 0);
+r = await sync.syncProject(entry2, { providerName: 'mock' });
+check('同步后遗留资料库冲突行被清理', db2.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE id = 'mc-legacy'").get().c === 0,
+  JSON.stringify({ err: r.errors }));
 
 // 9. 三方冲突：双方自基线后都改过且内容不同 → 落冲突；strategy=local 以本地为准
-db2.prepare('UPDATE acceptance SET must = ?, updated_at = ? WHERE key = ?').run('本地版本', '2026-02-02T00:00:00Z', 'A1');
+db2.prepare('UPDATE plan SET title = ?, updated_at = ? WHERE id = ?').run('本地版本', '2026-02-02T00:00:00Z', 'plan-a');
 store.set(entry2.project.id, {
-  tables: { acceptance: db2.prepare('SELECT * FROM acceptance').all().map((x) => (x.key === 'A1' ? { ...x, must: '远端版本', updated_at: '2026-02-01T00:00:00Z' } : x)) },
+  tables: { plan: db2.prepare('SELECT * FROM plan').all().map((x) => (x.id === 'plan-a' ? { ...x, title: '远端版本', updated_at: '2026-02-01T00:00:00Z' } : x)) },
   cursor: 'k2',
 });
 db2.prepare(`INSERT INTO sync_state (project_id, provider, config, cursor, last_sync_at, last_status, last_error, sync_interval_min, updated_at)
@@ -143,45 +165,45 @@ r = await sync.syncProject(entry2, { providerName: 'mock' });
 check('双方都改且内容不同 → 落 1 条冲突', !r.errors && r.data?.conflicts?.length === 1 && sync.countPendingConflicts(entry2) === 1,
   JSON.stringify(r.data?.conflicts || r.errors));
 let res = sync.resolveMergeConflicts(entry2, { strategy: 'local' });
-const accA1 = db2.prepare('SELECT * FROM acceptance WHERE key = ?').get('A1');
+const planA = db2.prepare('SELECT * FROM plan WHERE id = ?').get('plan-a');
 const state2 = db2.prepare('SELECT * FROM sync_state WHERE project_id = ?').get(entry2.project.id);
 check('strategy=local 写回本地版本并清零状态',
-  res.data?.resolved === 1 && res.data?.remaining === 0 && accA1.must === '本地版本' && state2.last_status === 'ok' && !state2.last_error,
-  JSON.stringify({ res: res.data || res.errors, must: accA1.must, state: state2.last_status }));
+  res.data?.resolved === 1 && res.data?.remaining === 0 && planA.title === '本地版本' && state2.last_status === 'ok' && !state2.last_error,
+  JSON.stringify({ res: res.data || res.errors, title: planA.title, state: state2.last_status }));
 
 // 10. strategy=remote：全部以远端为准
-db2.prepare('UPDATE acceptance SET must = ?, updated_at = ? WHERE key = ?').run('本地再改', '2026-03-02T00:00:00Z', 'A1');
+db2.prepare('UPDATE plan SET title = ?, updated_at = ? WHERE id = ?').run('本地再改', '2026-03-02T00:00:00Z', 'plan-a');
 store.set(entry2.project.id, {
-  tables: { acceptance: db2.prepare('SELECT * FROM acceptance').all().map((x) => (x.key === 'A1' ? { ...x, must: '远端新版', updated_at: '2026-03-03T00:00:00Z' } : x)) },
+  tables: { plan: db2.prepare('SELECT * FROM plan').all().map((x) => (x.id === 'plan-a' ? { ...x, title: '远端新版', updated_at: '2026-03-03T00:00:00Z' } : x)) },
   cursor: 'k3',
 });
 db2.prepare('UPDATE sync_state SET last_sync_at = ?, updated_at = ? WHERE project_id = ?').run('2026-02-20T00:00:00Z', '2026-02-20T00:00:00Z', entry2.project.id);
 r = await sync.syncProject(entry2, { providerName: 'mock' });
 check('再次同步重新落冲突', r.data?.conflicts?.length === 1, JSON.stringify(r.data?.conflicts || r.errors));
 res = sync.resolveMergeConflicts(entry2, { strategy: 'remote' });
-const accA1b = db2.prepare('SELECT * FROM acceptance WHERE key = ?').get('A1');
-check('strategy=remote 写回远端版本', res.data?.remaining === 0 && accA1b.must === '远端新版',
-  JSON.stringify({ res: res.data || res.errors, must: accA1b.must }));
+const planAb = db2.prepare('SELECT * FROM plan WHERE id = ?').get('plan-a');
+check('strategy=remote 写回远端版本', res.data?.remaining === 0 && planAb.title === '远端新版',
+  JSON.stringify({ res: res.data || res.errors, title: planAb.title }));
 
 // 11. 逐条合并：按冲突 id 单条解决，remaining 递减；row_id 存主键
-db2.prepare('UPDATE acceptance SET must = ?, updated_at = ? WHERE key = ?').run('本地A1', '2026-04-02T00:00:00Z', 'A1');
-db2.prepare('UPDATE acceptance SET must = ?, updated_at = ? WHERE key = ?').run('本地A1_2', '2026-04-02T00:00:00Z', 'A1__2');
+db2.prepare('UPDATE plan SET title = ?, updated_at = ? WHERE id = ?').run('本地A', '2026-04-02T00:00:00Z', 'plan-a');
+db2.prepare('UPDATE plan SET title = ?, updated_at = ? WHERE id = ?').run('本地B', '2026-04-02T00:00:00Z', 'plan-b');
 store.set(entry2.project.id, {
-  tables: { acceptance: db2.prepare('SELECT * FROM acceptance').all().map((x) => ({ ...x, must: `远端${x.key}`, updated_at: '2026-04-01T00:00:00Z' })) },
+  tables: { plan: db2.prepare('SELECT * FROM plan').all().map((x) => ({ ...x, title: `远端${x.id}`, updated_at: '2026-04-01T00:00:00Z' })) },
   cursor: 'k4',
 });
 db2.prepare('UPDATE sync_state SET last_sync_at = ?, updated_at = ? WHERE project_id = ?').run('2026-03-20T00:00:00Z', '2026-03-20T00:00:00Z', entry2.project.id);
 r = await sync.syncProject(entry2, { providerName: 'mock' });
 const pendingRows = db2.prepare("SELECT id, row_id FROM sync_merge_conflict WHERE project_id = ? AND resolution = '' ORDER BY row_id").all(entry2.project.id);
-check('两条冲突落库且 row_id 为主键', pendingRows.length === 2 && pendingRows.every((x) => ['A1', 'A1__2'].includes(x.row_id)), JSON.stringify(pendingRows));
+check('两条冲突落库且 row_id 为主键', pendingRows.length === 2 && pendingRows.every((x) => ['plan-a', 'plan-b'].includes(x.row_id)), JSON.stringify(pendingRows));
 res = sync.resolveMergeConflicts(entry2, { resolutions: [{ id: pendingRows[0].id, choice: 'local' }] });
 check('单条解决后 remaining=1', res.data?.resolved === 1 && res.data?.remaining === 1, JSON.stringify(res.data || res.errors));
 res = sync.resolveMergeConflicts(entry2, { resolutions: [{ id: pendingRows[1].id, choice: 'remote' }] });
-const accA1c = db2.prepare('SELECT * FROM acceptance WHERE key = ?').get('A1');
-const accA12 = db2.prepare('SELECT * FROM acceptance WHERE key = ?').get('A1__2');
+const planAc = db2.prepare('SELECT * FROM plan WHERE id = ?').get('plan-a');
+const planBc = db2.prepare('SELECT * FROM plan WHERE id = ?').get('plan-b');
 check('逐条解决：local/remote 各取所值，remaining=0',
-  res.data?.remaining === 0 && accA1c.must === '本地A1' && accA12.must === '远端A1__2',
-  JSON.stringify({ res: res.data || res.errors, a1: accA1c.must, a12: accA12.must }));
+  res.data?.remaining === 0 && planAc.title === '本地A' && planBc.title === '远端plan-b',
+  JSON.stringify({ res: res.data || res.errors, a: planAc.title, b: planBc.title }));
 
 // 12. 大快照分片：按行切块、往返一致、小快照写单行并清理旧分片
 const bigRows = Array.from({ length: 6 }, (_, i) => ({ id: `plan-${i}`, config: 'x'.repeat(400 * 1024) }));
@@ -212,9 +234,9 @@ check('改回小快照后清理旧分片', [...memory.keys()].filter((k) => k.st
   JSON.stringify([...memory.keys()].filter((k) => k.startsWith('proj_chunk::'))));
 
 // 13. 定时同步抑制：有未合并冲突 / 间隔未到 / 未配置 → 不排
-db2.prepare('UPDATE acceptance SET must = ?, updated_at = ? WHERE key = ?').run('本地X', '2026-05-02T00:00:00Z', 'A1');
+db2.prepare('UPDATE plan SET title = ?, updated_at = ? WHERE id = ?').run('本地X', '2026-05-02T00:00:00Z', 'plan-a');
 store.set(entry2.project.id, {
-  tables: { acceptance: db2.prepare('SELECT * FROM acceptance').all().map((x) => ({ ...x, must: `远端X${x.key}`, updated_at: '2026-05-01T00:00:00Z' })) },
+  tables: { plan: db2.prepare('SELECT * FROM plan').all().map((x) => ({ ...x, title: `远端X${x.id}`, updated_at: '2026-05-01T00:00:00Z' })) },
   cursor: 'k5',
 });
 db2.prepare('UPDATE sync_state SET last_sync_at = ?, updated_at = ? WHERE project_id = ?').run('2026-04-20T00:00:00Z', '2026-04-20T00:00:00Z', entry2.project.id);
@@ -229,14 +251,14 @@ check('间隔已过且无冲突 → 排', sync.shouldRunScheduled(entry2, { ...s
 check('未配置间隔 → 不排', sync.shouldRunScheduled(entry2, { ...st2, sync_interval_min: 0 }) === false);
 
 // 14. 以本地覆盖云端：本地删除的行不会在下次同步被云端旧行合回来
-db2.prepare('DELETE FROM acceptance WHERE key = ?').run('A1__2'); // 模拟本地清理
-const localCount = db2.prepare('SELECT COUNT(*) c FROM acceptance').get().c;
+db2.prepare('DELETE FROM plan WHERE id = ?').run('plan-b'); // 模拟本地清理
+const localCount = db2.prepare('SELECT COUNT(*) c FROM plan').get().c;
 const pushOut = await sync.pushLocalToCloud(entry2, { providerName: 'mock-snapshot' });
-const remoteCount = ((snapStore.get(entry2.project.id)?.acceptance) || []).length;
+const remoteCount = ((snapStore.get(entry2.project.id)?.plan) || []).length;
 check('覆盖推送把本地快照写到云端', !pushOut.errors && remoteCount === localCount,
   JSON.stringify({ err: pushOut.errors, remoteCount, localCount }));
 r = await sync.syncProject(entry2, { providerName: 'mock-snapshot' });
-const afterSyncCount = db2.prepare('SELECT COUNT(*) c FROM acceptance').get().c;
+const afterSyncCount = db2.prepare('SELECT COUNT(*) c FROM plan').get().c;
 check('覆盖推送后同步不再把云端旧行合回本地', !r.errors && afterSyncCount === localCount,
   JSON.stringify({ afterSyncCount, localCount, conflicts: r.data?.conflicts?.length }));
 

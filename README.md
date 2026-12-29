@@ -47,6 +47,7 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 ## 运行时依赖与边界
 
 - **Python 3 是「资料库写入」的运行时依赖**（只影响需求 / 验收清单 / 文档这三类写入）：`core/libraryWrite.js` 先回写项目内源 Markdown，再 `spawn` 调 `tools/sync_legend_library.py` 由唯一解析器重建 `requirement / acceptance / doc` 三张派生表。没装 Python 或 `python` 不在 PATH 时，这三类写入会直接返回字段级错误（其余功能——计划 / Bug / 测试脚本 / 测试记录 / 同步 / 备份——不受影响，AI 侧照常可用）。解释器不在 PATH 时用环境变量 `PYTHON_BIN` 指定（如 `py` 或绝对路径）。
+- **派生表不进云端同步**：`requirement / acceptance / doc` 的权威源是项目里的 `docs/需求台账.md`、`docs/验收清单.md` 与文档 `.md`（随 git 走），`SYNC_TABLES` 只覆盖 `plan / bug / script / link / test_run / attachment`。云端旧快照里残留的派生行在合并 / 恢复时被忽略，不再出现「同步拉回旧行 → 下次 `sync_library` 被重建冲掉」的假冲突；老版本遗留的派生表待合并冲突行在下次同步时自动清理。
 - **运行队列与定时调度在服务进程内**：同项目脚本串行（FIFO 队列）、`runs.lock` 心跳、定时调度（`script.schedule`）都活在启动的 Node 服务进程里。只挂 MCP（`npx` stdio）不启动 Web 服务时，定时脚本不会触发；同一项目库同时开多个服务实例时，串行只在单进程内生效（跨进程只靠 `test_run` 状态与 `runs.lock` 保护启动结算）。
 
 ## 快速开始

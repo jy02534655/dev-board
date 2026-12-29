@@ -5,7 +5,16 @@
 import { pAll, pGet, pRun, now, listProjectDbs } from './db.js';
 
 // 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
-export const SYNC_TABLES = ['plan', 'bug', 'script', 'link', 'test_run', 'attachment', 'doc', 'acceptance', 'requirement'];
+// 资料库派生表（requirement / acceptance / doc）不参与同步：它们的权威源是项目里的 Markdown
+// （docs/需求台账.md、docs/验收清单.md、文档 .md，随 git 走），由 tools/sync_legend_library.py 重建。
+// 若纳入快照同步，拉回的旧行会被下一次 sync_library 重建冲掉，反而制造假冲突。
+export const SYNC_TABLES = ['plan', 'bug', 'script', 'link', 'test_run', 'attachment'];
+// 资料库派生表：不进同步、拉回的旧行直接忽略（仅导出展示/兼容用）
+export const LIBRARY_DERIVED_TABLES = ['doc', 'acceptance', 'requirement'];
+// 老版本快照里可能残留的资料库派生行：合并/恢复/手动合并时一律跳过
+export function isSyncedTable(table) {
+  return SYNC_TABLES.includes(table);
+}
 
 // 合并身份列：acceptance/requirement 的主键是 key，id 只是展示编号（允许重复，如 A1 与 A1__2），
 // 其余表主键是 id。统一按主键合并，避免把不同行判成同一行（旧实现一律按 id，产生假冲突并丢行）。
@@ -28,7 +37,10 @@ function countRows(tables) {
 export function countPendingConflicts(entry) {
   if (!entry) return 0;
   try {
-    return entry.db.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE project_id = ? AND resolution = ''").get(entry.project.id).c;
+    // 只数仍参与同步的表：老版本落下的资料库派生表冲突行已无意义，不再阻塞定时同步
+    return entry.db.prepare(
+      `SELECT COUNT(*) c FROM sync_merge_conflict WHERE project_id = ? AND resolution = '' AND table_name IN (${SYNC_TABLES.map(() => '?').join(',')})`,
+    ).get(entry.project.id, ...SYNC_TABLES).c;
   } catch { return 0; }
 }
 
@@ -192,6 +204,9 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
       conflicts.push(...m.conflicts);
     }
     emit('merge', { stats, conflicts: conflicts.length });
+    // 清掉已不再同步的表（资料库派生表）遗留的待合并行，避免永久卡住待合并计数
+    entry.db.prepare(`DELETE FROM sync_merge_conflict WHERE project_id = ? AND table_name NOT IN (${SYNC_TABLES.map(() => '?').join(',')})`)
+      .run(entry.project.id, ...SYNC_TABLES);
     // 有冲突：不自动覆盖，落 sync_merge_conflict 交手动合并，返回冲突清单
     if (conflicts.length) {
       entry.db.prepare('DELETE FROM sync_merge_conflict WHERE project_id = ?').run(entry.project.id);
