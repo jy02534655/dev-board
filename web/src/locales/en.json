@@ -13,7 +13,8 @@
     "requirements": "Requirements",
     "constraints": "Constraints",
     "progress": "Progress",
-    "menuManage": "Menu Management"
+    "menuManage": "Menu Management",
+    "relations": "Relation Graph"
   },
   "sort": {
     "label": "Sort",

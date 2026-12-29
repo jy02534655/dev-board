@@ -1,0 +1,18 @@
+{
+  "graph": {
+    "title": "Relation Graph",
+    "subtitle": "Requirement → Plan → Bug → Script links at a glance",
+    "scopeAll": "All",
+    "scopeOpen": "Open only",
+    "refresh": "Refresh",
+    "empty": "No relation data to show yet",
+    "edgesCount": "{n} links",
+    "openPage": "Open page",
+    "kind": {
+      "requirement": "Requirement",
+      "plan": "Plan",
+      "bug": "Bug",
+      "script": "Script"
+    }
+  }
+}

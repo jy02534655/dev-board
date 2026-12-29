@@ -13,6 +13,7 @@ const routes = [
   { path: '/test-groups', name: 'test-groups', component: () => import('@/views/test-group/index.vue'), meta: { title: '用例组' } },
   { path: '/sync', name: 'sync', component: () => import('@/views/sync/index.vue'), meta: { title: '云端同步' } },
   { path: '/progress', name: 'progress', component: () => import('@/views/progress/index.vue'), meta: { title: '进度报表' } },
+  { path: '/relations', name: 'relations', component: () => import('@/views/graph/index.vue'), meta: { title: '关系图' } },
   { path: '/constraints', name: 'constraints', component: () => import('@/views/constraints/index.vue'), meta: { title: '约束管理' } },
   { path: '/menu-manage', name: 'menu-manage', component: () => import('@/views/menumgr/index.vue'), meta: { title: '菜单管理' } },
 ];

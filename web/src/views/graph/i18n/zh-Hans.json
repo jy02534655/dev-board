@@ -1,0 +1,18 @@
+{
+  "graph": {
+    "title": "关系图",
+    "subtitle": "需求 → 计划 → Bug → 脚本 的关联一览",
+    "scopeAll": "全部",
+    "scopeOpen": "只看未完成",
+    "refresh": "刷新",
+    "empty": "暂无可展示的关联数据",
+    "edgesCount": "共 {n} 条关联",
+    "openPage": "打开对应页面",
+    "kind": {
+      "requirement": "需求",
+      "plan": "计划",
+      "bug": "Bug",
+      "script": "脚本"
+    }
+  }
+}
