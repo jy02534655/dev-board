@@ -12,7 +12,7 @@
         <el-input v-model="form.name" />
       </el-form-item>
       <el-form-item :label="$t('project.path')" prop="path" :rules="[{ required: true, message: $t('project.pathRequired'), trigger: 'blur' }]">
-        <el-input v-model="form.path" class="mono" />
+        <DirPicker v-model="form.path" :placeholder="$t('project.pathPlaceholder')" />
       </el-form-item>
     </el-form>
     <template #footer>
@@ -28,6 +28,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { ajaxPostBack, ajaxPutBack } from '@/utils/request';
 import { compositionDialogForm } from '@/composition/dialog/Form';
+import DirPicker from '@/components/file/DirPicker.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 

@@ -7,6 +7,7 @@
     "nameRequired": "Project name is required",
     "path": "Project Path",
     "pathRequired": "Project path is required",
+    "pathPlaceholder": "Click \"Browse\" on the right to pick the project folder",
     "created": "Created",
     "addTitle": "Add Project",
     "editTitle": "Edit Project",

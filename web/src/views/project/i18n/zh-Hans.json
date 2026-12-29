@@ -7,6 +7,7 @@
     "nameRequired": "请输入项目名称",
     "path": "项目路径",
     "pathRequired": "请输入项目路径",
+    "pathPlaceholder": "点击右侧「浏览」选择项目目录",
     "created": "创建时间",
     "addTitle": "新增项目",
     "editTitle": "编辑项目",

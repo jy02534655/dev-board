@@ -200,6 +200,16 @@ if CHECK_REAL:
 else:
     print('SKIP 真实项目只读校验（默认关闭；设置 DEVBOARD_CHECK_REAL=1 可开启）')
 
+# 9. 目录浏览（项目路径选择器）
+st, r = call('GET', '/files/drives')
+check('目录浏览-盘符列表', st == 200 and r.get('success') is True and isinstance(r.get('data'), list), r.get('data'))
+st, r = call('GET', '/files/browse', params={'path': TMP})
+check('目录浏览-列出子目录', st == 200 and r.get('success') is True and any(x.get('name') == '.dev-board' for x in (r.get('data') or [])), len(r.get('data') or []))
+st, r = call('GET', '/files/browse', params={'path': os.path.join(TMP, 'no-such-dir-xyz')})
+check('目录浏览-不存在目录返回 404', st == 404 and r.get('success') is False, r)
+st, r = call('GET', '/files/browse', params={'path': ''})
+check('目录浏览-缺 path 返回 400', st == 400 and r.get('success') is False, r)
+
 # 清理临时项目（避免注册库残留导致下次 path 冲突）
 call('DELETE', f'/projects/{pid}', {'project_id': pid})
 

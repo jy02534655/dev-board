@@ -145,7 +145,18 @@
     "targetPlaceholder": "目标 AI 客户端"
   },
   "file": {
-    "syntaxOk": "语法正确"
+    "syntaxOk": "语法正确",
+    "dirPicker": {
+      "placeholder": "点击右侧「浏览」选择目录",
+      "browse": "浏览",
+      "dialogTitle": "选择目录",
+      "drivePlaceholder": "盘符",
+      "jump": "跳转",
+      "empty": "此目录下无子文件夹",
+      "nameColumn": "名称",
+      "pathColumn": "路径",
+      "confirm": "选择当前目录"
+    }
   },
   "message": {
     "saveSuccess": "保存成功",

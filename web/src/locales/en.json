@@ -145,7 +145,18 @@
     "targetPlaceholder": "Target AI client"
   },
   "file": {
-    "syntaxOk": "Syntax OK"
+    "syntaxOk": "Syntax OK",
+    "dirPicker": {
+      "placeholder": "Click \"Browse\" on the right to pick a folder",
+      "browse": "Browse",
+      "dialogTitle": "Select Directory",
+      "drivePlaceholder": "Drive",
+      "jump": "Jump",
+      "empty": "No subfolders in this directory",
+      "nameColumn": "Name",
+      "pathColumn": "Path",
+      "confirm": "Select This Folder"
+    }
   },
   "message": {
     "saveSuccess": "Saved",
