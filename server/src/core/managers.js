@@ -21,6 +21,9 @@ import {
   requirementClosure, REQ_DERIVED_LABELS,
 } from './closure.js';
 import { initProjectConstraints } from './constraints.js';
+import {
+  loadPlanCases, replacePlanCases, deletePlanCases, countPlanCases, attachPlanCases, hydratePlanConfigs, stripConfigCases,
+} from './planCases.js';
 import { recordChangeLog } from './libraryWrite.js';
 
 // ─── 通用辅助 ───
@@ -135,7 +138,10 @@ function resolveSort({ sortBy, sortOrder } = {}, spec, defaultField, defaultOrde
 // JSON 文本列的安全表达式：坏 JSON / 非数组按 [] 处理，避免 json_each/json_type 抛错
 const jsonArrayExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN ${col} ELSE '[]' END ELSE '[]' END`;
 const jsonArrayLenExpr = (col) => `CASE WHEN json_valid(${col}) THEN CASE WHEN json_type(${col}) = 'array' THEN json_array_length(${col}) ELSE 0 END ELSE 0 END`;
-const configTestCaseCountExpr = (alias) => `CASE WHEN json_valid(${alias}.config) THEN CASE WHEN json_type(${alias}.config, '$.test_cases') = 'array' THEN json_array_length(${alias}.config, '$.test_cases') ELSE 0 END ELSE 0 END`;
+// 计划验收用例计数：独立表 plan_test_case（不再从 plan.config JSON 列里数）
+const configTestCaseCountExpr = (alias) => `(SELECT COUNT(*) FROM plan_test_case ptc WHERE ptc.plan_id = ${alias}.id)`;
+// 配置对象取值：已 hydrate 的 plan.config 是对象，老数据/外部调用可能是 JSON 文本
+const cfgObj = (c) => (c && typeof c === 'object' ? c : parseJson(c, {}));
 
 // 多个项目库（不传 project_id）时的统一 SQL 分页：
 // 单库直接 LIMIT/OFFSET；多库各取前 offset+limit 行按同一排序合并后切片（有界读取，不全表加载）
@@ -219,12 +225,13 @@ const normalizePlan = (r) => (r ? { ...r, config: parseJson(r.config, {}) } : r)
 
 // 列表用的精简计划：config 只保留卡片展示需要的字段 + 各类计数（完整内容用 GET /plans/:id 取）
 // requirementIds / testStat 用于在计划侧展示需求来源与闭环缺口（需求台账为唯一权威，反向查询得到）
-function slimPlan(row, transferredBugCount = 0, requirementIds = [], testStat = {}) {
+function slimPlan(row, transferredBugCount = 0, requirementIds = [], testStat = {}, caseCount = null) {
   const p = normalizePlan(row);
   const c = (p.config && typeof p.config === 'object') ? p.config : {};
   const testRunTotal = testStat.total || 0;
   const testPassedTotal = testStat.passed || 0;
-  const testCaseCount = Array.isArray(c.test_cases) ? c.test_cases.length : 0;
+  const testCaseCount = caseCount === null || caseCount === undefined
+    ? (Array.isArray(c.test_cases) ? c.test_cases.length : 0) : caseCount;
   const gaps = [];
   if (!requirementIds.length) gaps.push('no_requirement');
   if (!testCaseCount) gaps.push('no_test_case');
@@ -510,12 +517,14 @@ export function listPlans({ projectId, q, category, status, priority, gap, summa
     }
     const reqMap = planRequirementMap(entry, ids);
     const testStats = planTestStats(entry, ids);
+    const caseCounts = countPlanCases(entry, ids);
     for (const row of rows) {
       enriched.set(`${pid}:${row.id}`, slimPlan(
         row,
         transferredCounts[row.id] || 0,
         reqMap[row.id] || [],
         testStats[row.id] || {},
+        caseCounts[row.id] || 0,
       ));
     }
   }
@@ -554,12 +563,14 @@ export function getPlan(id, projectId) {
   if (loc.errors) return locError(loc);
   const { entry, row } = loc;
   const data = normalizePlan(row);
+  attachPlanCases(data, loadPlanCases(entry, [id])[id] || []);
   const reqMap = planRequirementMap(entry);
   const testStats = planTestStats(entry);
   const planMap = {};
   for (const p of pAll(entry, 'SELECT id, title, status, priority, config FROM plan')) {
     planMap[p.id] = p;
   }
+  hydratePlanConfigs(entry, planMap);
   const requirements = (reqMap[id] || []).map((rid) => {
     const r = pGet(entry, "SELECT * FROM requirement WHERE id = ? AND kind = 'requirement' ORDER BY rowid LIMIT 1", [rid]);
     if (!r) {
@@ -619,13 +630,25 @@ export function createPlan(body) {
   const dup = findByIdempotencyKey(entry, 'plan', body.client_request_id);
   if (dup) return { data: normalizePlan(dup) };
   const id = genId('plan');
-  pRun(entry,
-    `INSERT INTO plan (id, project_id, title, category, priority, status, stage_id, config, created_at, updated_at, client_request_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, entry.project.id, body.title, body.category || '', body.priority || '', body.status || 'planning',
-      body.stage_id || null,
-      JSON.stringify(body.config || {}), now(), now(), body.client_request_id || null]);
-  return { data: { ...normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id])), requirement_ids: requirementIds } };
+  // 验收用例落独立表 plan_test_case；config JSON 不再冗余存 test_cases
+  const planConfig = stripConfigCases(parseJson(JSON.stringify(body.config || {}), {}));
+  entry.db.exec('BEGIN');
+  try {
+    pRun(entry,
+      `INSERT INTO plan (id, project_id, title, category, priority, status, stage_id, config, created_at, updated_at, client_request_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, entry.project.id, body.title, body.category || '', body.priority || '', body.status || 'planning',
+        body.stage_id || null,
+        JSON.stringify(planConfig), now(), now(), body.client_request_id || null]);
+    replacePlanCases(entry, id, entry.project.id, testCases);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  const created = normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id]));
+  attachPlanCases(created, testCases);
+  return { data: { ...created, requirement_ids: requirementIds } };
 }
 
 export function updatePlan(id, body) {
@@ -640,15 +663,20 @@ export function updatePlan(id, body) {
   if (body.category !== undefined) next.category = body.category;
   if (body.priority !== undefined) next.priority = body.priority;
   if (body.stage_id !== undefined) next.stage_id = body.stage_id || null;
+  // 验收用例独立表：body.config.test_cases 提供时整组替换（不写进 config JSON）
+  const casesProvided = body.config !== undefined && body.config !== null && Object.prototype.hasOwnProperty.call(body.config, 'test_cases');
   if (body.config !== undefined) {
-    // 浅合并，避免编辑弹窗只提交部分字段时丢掉 summary / checklist / test_cases / linked_bugs
-    next.config = JSON.stringify({ ...parseJson(existing.config, {}), ...body.config });
+    // 浅合并，避免编辑弹窗只提交部分字段时丢掉 summary / checklist / linked_bugs
+    const merged = { ...parseJson(existing.config, {}), ...body.config };
+    next.config = JSON.stringify(stripConfigCases(merged));
   }
   // 计划完成门槛（硬约束）：需求已关联 + 测试用例非空 + 至少 1 条通过的测试记录
   if (body.status === 'done' && existing.status !== 'done') {
-    const mergedConfig = parseJson(next.config, {});
     const gate = [];
-    if (!Array.isArray(mergedConfig.test_cases) || !mergedConfig.test_cases.length) {
+    const caseTotal = casesProvided
+      ? (Array.isArray(body.config.test_cases) ? body.config.test_cases.length : 0)
+      : (countPlanCases(entry, [id])[id] || 0);
+    if (!caseTotal) {
       gate.push({ field: 'config.test_cases', message: '完成计划前必须补充至少 1 条测试用例（config.test_cases）' });
     }
     const reqMap = planRequirementMap(entry);
@@ -662,10 +690,20 @@ export function updatePlan(id, body) {
     if (gate.length) return { errors: gate };
   }
   next.updated_at = now();
-  pRun(entry,
-    'UPDATE plan SET title = ?, status = ?, category = ?, priority = ?, stage_id = ?, config = ?, updated_at = ? WHERE id = ?',
-    [next.title, next.status, next.category, next.priority, next.stage_id, next.config, next.updated_at, id]);
-  return { data: normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id])) };
+  entry.db.exec('BEGIN');
+  try {
+    pRun(entry,
+      'UPDATE plan SET title = ?, status = ?, category = ?, priority = ?, stage_id = ?, config = ?, updated_at = ? WHERE id = ?',
+      [next.title, next.status, next.category, next.priority, next.stage_id, next.config, next.updated_at, id]);
+    if (casesProvided) replacePlanCases(entry, id, entry.project.id, body.config.test_cases);
+    entry.db.exec('COMMIT');
+  } catch (err) {
+    entry.db.exec('ROLLBACK');
+    throw err;
+  }
+  const updated = normalizePlan(pGet(entry, 'SELECT * FROM plan WHERE id = ?', [id]));
+  attachPlanCases(updated, loadPlanCases(entry, [id])[id] || []);
+  return { data: updated };
 }
 
 export function deletePlan(id, projectId) {
@@ -687,6 +725,7 @@ export function deletePlan(id, projectId) {
     pRun(entry, 'UPDATE bug SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, 'UPDATE test_run SET plan_id = NULL WHERE plan_id = ?', [id]);
     pRun(entry, "DELETE FROM link WHERE source_type = 'plan' AND source_id = ?", [id]);
+    deletePlanCases(entry, id);
     pRun(entry, 'DELETE FROM plan WHERE id = ?', [id]);
     entry.db.exec('COMMIT');
   } catch (err) {
@@ -709,21 +748,18 @@ function normalizeTestCase(r) {
   return r ? { ...r } : r;
 }
 
-// 从所有计划的 config.test_cases 里移除指定用例 id（删除用例/组时清理悬挂引用）
+// 从所有计划的验收用例（plan_test_case）里移除指定用例编号（删除用例库条目时清理悬挂引用）
 function removeTestCaseFromPlans(entry, caseId) {
   if (!caseId) return 0;
-  let removed = 0;
-  for (const p of pAll(entry, 'SELECT id, config FROM plan')) {
-    const cfg = parseJson(p.config, {});
-    if (!Array.isArray(cfg.test_cases) || !cfg.test_cases.length) continue;
-    const next = cfg.test_cases.filter((x) => String(x) !== String(caseId));
-    if (next.length !== cfg.test_cases.length) {
-      cfg.test_cases = next;
-      pRun(entry, 'UPDATE plan SET config = ? WHERE id = ?', [JSON.stringify(cfg), p.id]);
-      removed += cfg.test_cases.length - next.length;
-    }
+  const rows = pAll(entry, 'SELECT id, plan_id FROM plan_test_case WHERE case_id = ?', [String(caseId)]);
+  if (!rows.length) return 0;
+  pRun(entry, 'DELETE FROM plan_test_case WHERE case_id = ?', [String(caseId)]);
+  for (const planId of new Set(rows.map((r) => r.plan_id))) {
+    // 删除后按 seq 重新编号，保持 id = `${planId}#${seq+1}` 的约定
+    const rest = pAll(entry, 'SELECT raw FROM plan_test_case WHERE plan_id = ? ORDER BY seq ASC, id ASC', [planId]);
+    replacePlanCases(entry, planId, entry.project.id, rest.map((r) => parseJson(r.raw, null)));
   }
-  return removed;
+  return rows.length;
 }
 
 export function listTestGroups({ projectId, q, page, limit } = {}) {
@@ -3479,6 +3515,7 @@ function enrichRequirementRows(rawList) {
         [pid, ...planIds]);
       for (const p of rowsPlan) planMap[p.id] = p;
     }
+    hydratePlanConfigs(entry, planMap, planIds);
     const testStats = planTestStats(entry, planIds);
     for (const r of normalized) {
       enriched.set(`${pid}:${r.key}`, { ...r, ...requirementClosure(r, planMap, testStats) });
@@ -3573,6 +3610,7 @@ export function getRequirement(key, projectId) {
   const entry = loc.entry;
   const planMap = {};
   for (const p of pAll(entry, 'SELECT id, title, status, priority, config FROM plan')) planMap[p.id] = p;
+  hydratePlanConfigs(entry, planMap);
   const testStats = planTestStats(entry);
   const closure = requirementClosure(req, planMap, testStats);
   const plans = (req.plan_ids || []).map((pid) => {
@@ -3604,7 +3642,7 @@ export function getRequirement(key, projectId) {
   const testCaseNotes = [];
   for (const pid of reqPlanIds) {
     const p = planMap[pid];
-    const cfg = parseJson(p.config, {});
+    const cfg = cfgObj(p.config);
     const list = Array.isArray(cfg.test_cases) ? cfg.test_cases : [];
     list.forEach((tc, i) => testCases.push({ plan_id: pid, plan_title: p.title || '', index: i, case: tc }));
     if (cfg.test_cases_note) testCaseNotes.push(String(cfg.test_cases_note));

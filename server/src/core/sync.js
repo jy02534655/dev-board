@@ -3,6 +3,7 @@
 // 冲突策略：最后写入胜出（updated_at 比较，缺省回退 created_at）；同步状态持久化在 sync_state
 // Provider 首批：http（通用 HTTP 网关，D1 Worker / Fly.io / 自建 VPS 共用协议）、turso（libSQL 嵌入式副本）
 import { pAll, pGet, pRun, now, listProjectDbs } from './db.js';
+import { loadPlanCases, replacePlanCases, stripConfigCases } from './planCases.js';
 
 // 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
 // 资料库派生表（requirement / acceptance / doc）不参与同步：它们的权威源是项目里的 Markdown
@@ -85,9 +86,41 @@ function saveState(entry, patch) {
 }
 
 // 导出参与同步的表（直接从项目库读，不依赖注册库，便于单测）
+// 计划验收用例（plan_test_case 表）在同步线格式里仍拼回 plan.config.test_cases：
+// 云端快照与旧版完全兼容，计划作为「一行」整体 LWW/冲突，不会出现按行合并把删掉的用例又合回来。
+function hydratePlanRows(entry, planRows) {
+  const cases = loadPlanCases(entry);
+  return planRows.map((row) => {
+    const cfg = parseJson(row.config, {});
+    if (!cfg || typeof cfg !== 'object') return row;
+    cfg.test_cases = cases[row.id] || [];
+    return { ...row, config: JSON.stringify(cfg) };
+  });
+}
+
+// 写入一条同步行：plan 行的 config.test_cases 拆回 plan_test_case 表（表是唯一权威，config 不冗余存）
+function writeSyncedRow(entry, table, row) {
+  let toWrite = row;
+  if (table === 'plan') {
+    const cfg = parseJson(row.config, {});
+    if (cfg && typeof cfg === 'object' && 'test_cases' in cfg) {
+      const cases = Array.isArray(cfg.test_cases) ? cfg.test_cases : [];
+      replacePlanCases(entry, row.id, row.project_id, cases);
+      toWrite = { ...row, config: JSON.stringify(stripConfigCases(cfg)) };
+    }
+  }
+  const cols = Object.keys(toWrite);
+  if (!cols.length) return;
+  entry.db.prepare(`INSERT OR REPLACE INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
+    .run(...cols.map((c) => toWrite[c]));
+}
+
 export function exportForSync(entry) {
   const tables = {};
-  for (const t of SYNC_TABLES) tables[t] = pAll(entry, `SELECT * FROM ${t}`);
+  for (const t of SYNC_TABLES) {
+    const rows = pAll(entry, `SELECT * FROM ${t}`);
+    tables[t] = t === 'plan' ? hydratePlanRows(entry, rows) : rows;
+  }
   return { data: { meta: { project_id: entry.project.id, exported_at: now() }, tables } };
 }
 
@@ -136,10 +169,8 @@ function applyMerged(entry, merged) {
       if (!rows || !rows.length) continue;
       db.exec(`DELETE FROM ${t}`);
       for (const row of rows) {
-        const cols = Object.keys(row);
-        if (!cols.length) continue;
-        db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
-          .run(...cols.map((c) => row[c]));
+        if (!row || !Object.keys(row).length) continue;
+        writeSyncedRow(entry, t, row);
       }
       written[t] = rows.length;
     }
@@ -298,10 +329,15 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
         const rows = remoteTables[t] || [];
         db.exec(`DELETE FROM ${t}`);
         for (const row of rows) {
-          const cols = Object.keys(row);
-          if (!cols.length) continue;
-          db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
-            .run(...cols.map((c) => row[c]));
+          if (!row || !Object.keys(row).length) continue;
+          writeSyncedRow(entry, t, row);
+        }
+        if (t === 'plan') {
+          // 全量恢复：远端快照里没有的计划验收用例一并清掉，避免残留
+          const keep = new Set(rows.map((r) => r.id));
+          for (const r of entry.db.prepare('SELECT DISTINCT plan_id FROM plan_test_case').all()) {
+            if (!keep.has(r.plan_id)) pRun(entry, 'DELETE FROM plan_test_case WHERE plan_id = ?', [r.plan_id]);
+          }
         }
         written[t] = rows.length;
       }
@@ -439,9 +475,7 @@ export function resolveMergeConflicts(entry, { resolutions = [], strategy = '' }
       if (!row || typeof row !== 'object' || !row[kc]) continue;
       // 合并即一次本地修改：刷新 updated_at，避免下一次 LWW 被更旧的远端版本覆盖
       if (Object.prototype.hasOwnProperty.call(row, 'updated_at')) row.updated_at = resolvedAt;
-      const cols = Object.keys(row);
-      db.prepare(`INSERT OR REPLACE INTO ${c.table_name} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
-        .run(...cols.map((k) => row[k]));
+      writeSyncedRow(entry, c.table_name, row);
       db.prepare('UPDATE sync_merge_conflict SET resolution = ?, resolved_at = ? WHERE id = ?')
         .run(choice, resolvedAt, c.id);
     }

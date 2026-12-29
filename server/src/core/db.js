@@ -61,6 +61,21 @@ CREATE TABLE IF NOT EXISTS plan (
   updated_at TEXT,
   client_request_id TEXT
 );
+CREATE TABLE IF NOT EXISTS plan_test_case (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL,
+  plan_id     TEXT NOT NULL,
+  seq         INTEGER NOT NULL DEFAULT 0,
+  case_id     TEXT NOT NULL DEFAULT '',
+  title       TEXT NOT NULL DEFAULT '',
+  detail      TEXT NOT NULL DEFAULT '',
+  raw         TEXT NOT NULL DEFAULT '{}',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT,
+  client_request_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ptc_plan ON plan_test_case(plan_id);
+CREATE INDEX IF NOT EXISTS idx_ptc_project ON plan_test_case(project_id);
 CREATE TABLE IF NOT EXISTS stage (
   id          TEXT PRIMARY KEY,
   project_id  TEXT NOT NULL,
@@ -357,6 +372,7 @@ function ensureSchema(db) {
   ensureScriptScheduleTable(db);
   ensureTriggerTokenTable(db);
   ensureApprovalTable(db);
+  migratePlanTestCases(db);
   ensureSyncStateTable(db);
   ensureSyncMergeConflictTable(db);
 }
@@ -461,6 +477,51 @@ CREATE TABLE IF NOT EXISTS approval (
 CREATE INDEX IF NOT EXISTS idx_approval_project ON approval(project_id);
 CREATE INDEX IF NOT EXISTS idx_approval_status ON approval(status);
   `);
+}
+
+// 计划验收用例字段提取：条目可以是字符串（用例编号）或对象 { id|case_id, title|name, detail|desc }
+export function planCaseFields(item) {
+  if (item === null || item === undefined) return { case_id: '', title: '', detail: '' };
+  if (typeof item === 'string' || typeof item === 'number') return { case_id: String(item), title: '', detail: '' };
+  if (typeof item !== 'object') return { case_id: String(item), title: '', detail: '' };
+  return {
+    case_id: String(item.id ?? item.case_id ?? ''),
+    title: String(item.title ?? item.name ?? ''),
+    detail: String(item.detail ?? item.desc ?? item.description ?? ''),
+  };
+}
+
+// 迁移：plan.config.test_cases（JSON 列）→ plan_test_case 独立表（一行一条验收用例）。
+// 老库一次性搬运：把 config.test_cases 拆成表行并从 config JSON 移除该键，之后以表为唯一权威；
+// 搬完 config 里不再有 test_cases 数组，所以重复启动不会再触发（幂等）。
+function migratePlanTestCases(db) {
+  let rows = [];
+  try {
+    rows = db.prepare("SELECT id, project_id, config FROM plan WHERE json_valid(config) AND json_type(config, '$.test_cases') = 'array'").all();
+  } catch { return; }
+  if (!rows.length) return;
+  const ins = db.prepare(`INSERT OR REPLACE INTO plan_test_case
+    (id, project_id, plan_id, seq, case_id, title, detail, raw, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  db.exec('BEGIN');
+  try {
+    for (const p of rows) {
+      let cfg;
+      try { cfg = JSON.parse(p.config); } catch { continue; }
+      const cases = Array.isArray(cfg && cfg.test_cases) ? cfg.test_cases : [];
+      const ts = now();
+      cases.forEach((item, i) => {
+        const f = planCaseFields(item);
+        ins.run(`${p.id}#${i + 1}`, p.project_id, p.id, i, f.case_id, f.title, f.detail, JSON.stringify(item ?? null), ts, ts);
+      });
+      delete cfg.test_cases;
+      db.prepare('UPDATE plan SET config = ? WHERE id = ?').run(JSON.stringify(cfg), p.id);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 // 迁移 script：老库补 description（功能详细说明）列
