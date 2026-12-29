@@ -73,6 +73,26 @@ const srv = http.createServer((req, res) => {
 await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
 const notifyUrl = `http://127.0.0.1:${srv.address().port}/hook`;
 const notifyBase = { enabled: true, url: notifyUrl, on: 'failure' };
+// SSRF 防护：默认拒绝内网 / 回环 webhook（保存时校验层同步拒绝）；本机回环测试服务器走主机白名单显式放行
+const savedAllowHosts = process.env.DEVBOARD_NOTIFY_ALLOW_HOSTS;
+const savedAllowPrivate = process.env.DEVBOARD_NOTIFY_ALLOW_PRIVATE;
+delete process.env.DEVBOARD_NOTIFY_ALLOW_HOSTS;
+delete process.env.DEVBOARD_NOTIFY_ALLOW_PRIVATE;
+const blockedNotify = m.createScript({
+  project_id: pid, name: '通知-内网被拒', type: 'other', command: 'node -e "process.exit(0)"',
+  timeout: 30, notify: notifyBase,
+});
+ok('通知：默认拒绝内网 / 回环 webhook 地址（SSRF 防护）',
+  !!blockedNotify.errors && blockedNotify.errors[0]?.field === 'notify.url' && !blockedNotify.data,
+  JSON.stringify(blockedNotify.errors || blockedNotify.data || {}).slice(0, 200));
+const blockedMeta = m.createScript({
+  project_id: pid, name: '通知-元数据被拒', type: 'other', command: 'node -e "process.exit(0)"',
+  timeout: 30, notify: { enabled: true, url: 'http://169.254.169.254/latest/meta-data/', on: 'failure' },
+});
+ok('通知：拒绝云元数据地址（169.254.169.254）',
+  !!blockedMeta.errors && blockedMeta.errors[0]?.field === 'notify.url',
+  JSON.stringify(blockedMeta.errors || blockedMeta.data || {}).slice(0, 200));
+process.env.DEVBOARD_NOTIFY_ALLOW_HOSTS = '127.0.0.1';
 const passScript = m.createScript({
   project_id: pid, name: '通知-成功', type: 'other', command: 'node -e "process.exit(0)"',
   timeout: 30, notify: notifyBase,
@@ -90,6 +110,26 @@ await new Promise((r) => setTimeout(r, 500));
 const last = received[received.length - 1];
 ok('通知：失败任务触发 failure 通知', received.length === 1 && last?.run?.id === failRun.id, JSON.stringify(received));
 ok('通知：payload 为最终状态', last?.run?.status === 'failed' && last?.run?.exit_code === 2, JSON.stringify(last?.run || {}));
+
+// 通知：302 重定向不跟随（防公网地址 302 跳到内网目标）
+const redirectSrv = http.createServer((req, res) => { res.writeHead(302, { location: notifyUrl }); res.end(); });
+await new Promise((resolve) => redirectSrv.listen(0, '127.0.0.1', resolve));
+const redirectScript = m.createScript({
+  project_id: pid, name: '通知-重定向', type: 'other', command: 'node -e "process.exit(2)"', timeout: 30,
+  notify: { enabled: true, url: `http://127.0.0.1:${redirectSrv.address().port}/r`, on: 'failure' },
+});
+if (redirectScript.errors) { console.error('重定向通知脚本注册失败', redirectScript.errors); process.exit(1); }
+const beforeRedirect = received.length;
+await waitFinal(m.runScript(redirectScript.data.id).data.id);
+await new Promise((r) => setTimeout(r, 1200));
+ok('通知：302 重定向不跟随（目标地址收不到请求）', received.length === beforeRedirect, `${beforeRedirect} -> ${received.length}`);
+await new Promise((resolve) => redirectSrv.close(resolve));
+
+// 恢复放行配置，避免影响后续用例
+if (savedAllowHosts === undefined) delete process.env.DEVBOARD_NOTIFY_ALLOW_HOSTS;
+else process.env.DEVBOARD_NOTIFY_ALLOW_HOSTS = savedAllowHosts;
+if (savedAllowPrivate === undefined) delete process.env.DEVBOARD_NOTIFY_ALLOW_PRIVATE;
+else process.env.DEVBOARD_NOTIFY_ALLOW_PRIVATE = savedAllowPrivate;
 await new Promise((resolve) => srv.close(resolve));
 
 // ── 3. 重试占位：retrying 期间同脚本跳过、其它脚本排队 ──

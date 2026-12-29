@@ -2,6 +2,8 @@
 // 所有写操作必须经过这里，不允许绕过。
 // 枚举与 docs/规范/DATA_SPEC.md、core/schemas.js、前端下拉保持一致。
 
+import { checkNotifyUrlSync } from './netGuard.js';
+
 export const PLAN_STATUSES = ['planning', 'in_progress', 'done', 'archived'];
 export const PLAN_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const BUG_SEVERITIES = ['critical', 'high', 'normal', 'low'];
@@ -352,7 +354,15 @@ export function validateScript(body, { partial = false } = {}) {
       const n = body.notify;
       for (const k of Object.keys(n)) if (!['enabled', 'url', 'on', 'headers'].includes(k)) errors.push({ field: `notify.${k}`, message: 'notify 只支持 enabled / url / on / headers' });
       if (n.enabled !== undefined && typeof n.enabled !== 'boolean') errors.push({ field: 'notify.enabled', message: 'enabled 必须为布尔值' });
-      if (n.enabled === true && !/^https?:\/\/[^\s]+$/i.test(String(n.url || ''))) errors.push({ field: 'notify.url', message: 'notify.url 只允许合法的 http/https 地址' });
+      if (n.enabled === true) {
+        if (!/^https?:\/\/[^\s]+$/i.test(String(n.url || ''))) {
+          errors.push({ field: 'notify.url', message: 'notify.url 只允许合法的 http/https 地址' });
+        } else {
+          // SSRF 防护：内网 / 回环 / 保留地址默认拒绝（主机白名单见 DEVBOARD_NOTIFY_ALLOW_HOSTS）
+          const guard = checkNotifyUrlSync(n.url);
+          if (!guard.ok) errors.push({ field: 'notify.url', message: guard.reason });
+        }
+      }
       if (n.on !== undefined && !['failure', 'always', 'change'].includes(n.on)) errors.push({ field: 'notify.on', message: 'notify.on 只支持 failure / always / change' });
       if (n.headers !== undefined) {
         if (!isObject(n.headers)) errors.push({ field: 'notify.headers', message: 'notify.headers 必须为对象' });

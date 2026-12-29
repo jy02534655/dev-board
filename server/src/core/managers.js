@@ -28,6 +28,7 @@ import {
   requirementClosure, REQ_DERIVED_LABELS,
 } from './closure.js';
 import { initProjectConstraints } from './constraints.js';
+import { checkNotifyUrl } from './netGuard.js';
 import {
   loadPlanCases, replacePlanCases, deletePlanCases, countPlanCases, attachPlanCases, hydratePlanConfigs, stripConfigCases,
 } from './planCases.js';
@@ -1580,26 +1581,66 @@ function redactParams(params, secretKeys) {
 }
 
 // ─── 执行闭环增强：env 指纹 / 摘要 / 日志文件 / 版本 hash ───
-// 环境指纹：node/npm/python/git_head/git_dirty/lock_hash/os，git 不可用时不阻塞
-function collectEnvFingerprint(entry) {
+// 探测结果缓存（评审观察 2026-12-29：每次执行 spawn 3~5 个子命令，开销偏大）：
+// - npm / python 版本几乎不变 → 进程内缓存，默认 5 分钟；
+// - git_head / git_dirty 变化相对快 → 短缓存，默认 5 秒（连续执行间足够省掉重复探测，又能及时反映脏工作区）；
+// 环境变量 DEVBOARD_ENV_PROBE_TTL_MS / DEVBOARD_ENV_GIT_TTL_MS 可覆盖，设 0 关闭缓存（每次都重新探测）。
+const ENV_PROBE_TTL_DEFAULT = 5 * 60 * 1000;
+const ENV_GIT_TTL_DEFAULT = 5 * 1000;
+const envProbeCache = new Map(); // key -> { at, value }
+const envProbeStats = { tool: 0, git: 0, hits: 0 };
+
+function probeTtlMs(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+function cachedProbe(key, ttlMs, kind, fn) {
+  const hit = envProbeCache.get(key);
+  if (hit && ttlMs > 0 && Date.now() - hit.at < ttlMs) { envProbeStats.hits += 1; return hit.value; }
+  envProbeStats[kind] += 1;
+  const value = fn();
+  envProbeCache.set(key, { at: Date.now(), value });
+  return value;
+}
+// 单测用：清空探测缓存 / 查看探测次数（tool = npm|python，git = rev-parse + status 一次算一次）
+export function clearEnvProbeCache() { envProbeCache.clear(); }
+export function getEnvProbeStats() { return { ...envProbeStats }; }
+export function resetEnvProbeStats() { envProbeStats.tool = 0; envProbeStats.git = 0; envProbeStats.hits = 0; }
+
+// 环境指纹：node/npm/python/git_head/git_dirty/os，git 不可用时不阻塞
+export function collectEnvFingerprint(entry) {
+  const toolTtl = probeTtlMs('DEVBOARD_ENV_PROBE_TTL_MS', ENV_PROBE_TTL_DEFAULT);
+  const gitTtl = probeTtlMs('DEVBOARD_ENV_GIT_TTL_MS', ENV_GIT_TTL_DEFAULT);
   const fp = { os: `${process.platform}-${process.arch}` };
   try { fp.node = process.version; } catch { /* ignore */ }
-  try {
-    const npm = spawnSync('npm', ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    if (npm.status === 0) fp.npm = String(npm.stdout || '').trim();
-  } catch { /* ignore */ }
-  try {
-    const py = spawnSync('python', ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    if (py.status === 0) fp.python = String(py.stdout || py.stderr || '').trim();
-  } catch { /* ignore */ }
-  try {
-    const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: entry.project.path, encoding: 'utf8', windowsHide: true, timeout: 5000 });
-    if (git.status === 0) {
-      fp.git_head = String(git.stdout || '').trim();
-      const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: entry.project.path, encoding: 'utf8', windowsHide: true, timeout: 5000 });
-      fp.git_dirty = dirty.status === 0 && String(dirty.stdout || '').trim().length > 0;
-    }
-  } catch { /* git 不可用时不阻塞 */ }
+  const npm = cachedProbe('tool:npm', toolTtl, 'tool', () => {
+    try {
+      const r = spawnSync('npm', ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      return r.status === 0 ? String(r.stdout || '').trim() : undefined;
+    } catch { return undefined; /* ignore */ }
+  });
+  if (npm) fp.npm = npm;
+  const py = cachedProbe('tool:python', toolTtl, 'tool', () => {
+    try {
+      const r = spawnSync('python', ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      return r.status === 0 ? String(r.stdout || r.stderr || '').trim() : undefined;
+    } catch { return undefined; /* ignore */ }
+  });
+  if (py) fp.python = py;
+  const repoPath = entry?.project?.path || '';
+  if (repoPath) {
+    const git = cachedProbe(`git:${repoPath}`, gitTtl, 'git', () => {
+      try {
+        const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repoPath, encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        if (head.status !== 0) return null;
+        const dirty = spawnSync('git', ['status', '--porcelain'], { cwd: repoPath, encoding: 'utf8', windowsHide: true, timeout: 5000 });
+        return { head: String(head.stdout || '').trim(), dirty: dirty.status === 0 && String(dirty.stdout || '').trim().length > 0 };
+      } catch { return null; /* git 不可用时不阻塞 */ }
+    });
+    if (git) { fp.git_head = git.head; fp.git_dirty = git.dirty; }
+  }
   return fp;
 }
 
@@ -1668,6 +1709,7 @@ function resolveProfile(script, profileRef) {
 }
 
 // 失败通知（P1）：通用 JSON Webhook，只允许 http/https，不发参数值与环境变量值；全程异步不阻塞终态
+// 出站地址防护（SSRF）：发送前异步校验（内网 / 回环 / 保留地址、域名解析到内网一律拦截），不跟 3xx 重定向
 const notifyFailureCount = { count: 0 };
 function sendRunNotify(entry, script, runRow, summary, output) {
   const cfg = parseJson(script.notify, {});
@@ -1703,17 +1745,33 @@ function sendRunNotify(entry, script, runRow, summary, output) {
       headers: { 'content-type': 'application/json', ...(cfg.headers || {}) },
       body: JSON.stringify(payload),
       signal: ctrl.signal,
+      redirect: 'manual', // 不跟重定向：防公网地址 302 到内网
     }).then((res) => {
       clearTimeout(timer);
+      if (res.status >= 300 && res.status < 400) {
+        const e = new Error(`通知地址返回重定向 HTTP ${res.status}，按 SSRF 防护不跟随`);
+        e.nonRetry = true;
+        throw e;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     }).catch((err) => {
       clearTimeout(timer);
-      if (attempt < 2) { setTimeout(() => send(attempt + 1), [1000, 3000][attempt]); return; }
+      if (!err.nonRetry && attempt < 2) { setTimeout(() => send(attempt + 1), [1000, 3000][attempt]); return; }
       notifyFailureCount.count += 1;
       appendNotifyLog(entry, `通知发送失败（${attempt + 1} 次）：${err.message}`);
     });
   };
-  send(0);
+  checkNotifyUrl(url).then((guard) => {
+    if (!guard.ok) {
+      notifyFailureCount.count += 1;
+      appendNotifyLog(entry, `通知已拦截：${guard.reason}`);
+      return;
+    }
+    send(0);
+  }).catch((err) => {
+    notifyFailureCount.count += 1;
+    appendNotifyLog(entry, `通知地址校验失败：${err.message}`);
+  });
 }
 function appendNotifyLog(entry, line) {
   try {

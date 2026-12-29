@@ -65,6 +65,10 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 | `DEVBOARD_SYNC_TICK_MS` | `60000` | 定时同步轮询间隔（`0` 关闭） |
 | `DEVBOARD_SCHED_TICK_MS` | `20000` | 脚本定时调度轮询间隔 |
 | `DEVBOARD_MCP_ALLOW_RUN` | 空 | MCP `run_script` 总开关（`1` 才允许 MCP 触发执行） |
+| `DEVBOARD_NOTIFY_ALLOW_HOSTS` | 空 | 出站 Webhook 主机白名单（逗号分隔，支持 `*.example.com` 通配）；默认拒绝内网 / 回环 / 保留地址（SSRF 防护），命中白名单才放行 |
+| `DEVBOARD_NOTIFY_ALLOW_PRIVATE` | 空 | 设 `1` 放行全部内网 / 回环 Webhook 目标（仅建议本机或纯内网部署） |
+| `DEVBOARD_ENV_PROBE_TTL_MS` | `300000` | 执行环境指纹里 npm / python 版本探测结果的缓存时长（毫秒，`0` 关闭缓存） |
+| `DEVBOARD_ENV_GIT_TTL_MS` | `5000` | 环境指纹里 git 状态（`git_head` / `git_dirty`）的缓存时长（毫秒，`0` 关闭缓存） |
 | `PYTHON_BIN` | `python` | 资料库同步脚本使用的 Python 解释器 |
 | `DEVBOARD_DATA_DIR` | `server/data` | 注册库（项目登记表）所在目录，测试隔离用 |
 

@@ -138,6 +138,9 @@ try {
   // 4.1.16 关系图视图逻辑单元（聚焦 / Bug 折叠 / 列排序）
   await runStep('关系图视图单元', process.execPath, ['tests/graph_view_unit.mjs']);
 
+  // 4.1.17 出站 Webhook SSRF 防护 + 环境指纹探测缓存单元
+  await runStep('出站地址防护单测', process.execPath, ['tests/net_guard_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 
