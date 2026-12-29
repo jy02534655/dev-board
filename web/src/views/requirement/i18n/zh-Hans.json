@@ -73,7 +73,7 @@
     "implNoteHint": "仅作说明；实现状态由关联计划与测试记录派生",
     "plans": "承接计划",
     "noPlans": "还没有承接计划：先按这条需求制定计划",
-    "testCaseCount": "用例",
+    "testCaseCount": "验收用例",
     "testRunCount": "测试",
     "acceptances": "验收条目",
     "noAcceptances": "还没有验收编号",

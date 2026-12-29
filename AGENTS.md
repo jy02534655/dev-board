@@ -12,6 +12,8 @@
 - **每个项目一个本地库**：`<项目路径>/.dev-board/dev-board.db`，附件在 `.dev-board/uploads/`；`server/data/registry.db` 只存项目登记表。
 - 资料的源文件是项目内 Markdown：`doc` 落盘 `.md`，`acceptance` 回写 `docs/验收清单.md`，`requirement` 回写 `docs/需求台账.md`。**不要直接改派生表**，走 REST / MCP 接口由 `core/libraryWrite.js` 回写源文件再同步。
 - 目标项目的数据不在本仓库 git 内；改真实库前先备份，回归一律用隔离临时项目。
+- **运行时依赖**：资料库三类写入（doc / acceptance / requirement）要通过 `spawn(PYTHON_BIN || 'python', ...)` 调 `tools/sync_legend_library.py` 重建派生表，目标机必须有 Python 3（不在 PATH 用 `PYTHON_BIN` 指定）；其余功能不依赖 Python。
+- **进程内状态**：脚本运行队列（同项目串行 FIFO）与定时调度都在 Web 服务进程里，只挂 MCP（stdio）时定时任务不触发；同一项目库不要同时开多个服务实例。
 
 ---
 

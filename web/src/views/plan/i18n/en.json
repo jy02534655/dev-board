@@ -60,7 +60,7 @@
       "summary": "Summary",
       "noSummary": "No summary",
       "checklistCount": "Checklist",
-      "testCasesCount": "Test Cases",
+      "testCasesCount": "Acceptance Cases",
       "linkedBugs": "Linked Bugs",
       "fromBug": "From Bug",
       "fromRequirement": "From requirement",
@@ -71,7 +71,7 @@
     },
     "gap": {
       "no_requirement": "No requirement",
-      "no_test_case": "No test case",
+      "no_test_case": "No acceptance case",
       "no_test_record": "No test record",
       "no_pass": "No pass",
       "last_run_failed": "Done but latest run failed"

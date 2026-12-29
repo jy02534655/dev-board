@@ -54,13 +54,13 @@
     "rawChecklist": "完整清单原文（checklists.md）",
     "rawTestcases": "测试用例原文（testcases.md）",
     "tcNoDetail": "该用例暂无详情（源文档仅列出编号）",
-    "tcDetailTitle": "测试用例详情",
+    "tcDetailTitle": "验收用例详情",
     "caseOfPlan": "所属计划",
     "card": {
       "summary": "概述",
       "noSummary": "暂无概述",
       "checklistCount": "进度记录",
-      "testCasesCount": "测试用例",
+      "testCasesCount": "验收用例",
       "linkedBugs": "关联 Bug",
       "fromBug": "由 Bug 转需求",
       "fromRequirement": "来源需求",
@@ -71,7 +71,7 @@
     },
     "gap": {
       "no_requirement": "未关联需求",
-      "no_test_case": "缺测试用例",
+      "no_test_case": "缺验收用例",
       "no_test_record": "缺测试记录",
       "no_pass": "测试未通过",
       "last_run_failed": "完成但最新测试未通过"

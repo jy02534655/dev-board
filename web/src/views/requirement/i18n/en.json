@@ -73,7 +73,7 @@
     "implNoteHint": "Note only; implementation status is derived from linked plans and test records",
     "plans": "Linked plans",
     "noPlans": "No linked plan yet: create a plan from this requirement first",
-    "testCaseCount": "Cases",
+    "testCaseCount": "Acceptance Cases",
     "testRunCount": "Tests",
     "acceptances": "Acceptance items",
     "noAcceptances": "No acceptance id yet",

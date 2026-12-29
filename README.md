@@ -44,9 +44,14 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 - **源 Markdown 是权威**：文档、验收清单、需求台账先回写项目内源文件，再由唯一解析器重建派生表，失败自动回滚。
 - **本地优先**：`<项目>/.dev-board/dev-board.db` 一项目一库，数据不进 git；Windows 双击 `start.bat`，一个窗口起前后端。
 
+## 运行时依赖与边界
+
+- **Python 3 是「资料库写入」的运行时依赖**（只影响需求 / 验收清单 / 文档这三类写入）：`core/libraryWrite.js` 先回写项目内源 Markdown，再 `spawn` 调 `tools/sync_legend_library.py` 由唯一解析器重建 `requirement / acceptance / doc` 三张派生表。没装 Python 或 `python` 不在 PATH 时，这三类写入会直接返回字段级错误（其余功能——计划 / Bug / 测试脚本 / 测试记录 / 同步 / 备份——不受影响，AI 侧照常可用）。解释器不在 PATH 时用环境变量 `PYTHON_BIN` 指定（如 `py` 或绝对路径）。
+- **运行队列与定时调度在服务进程内**：同项目脚本串行（FIFO 队列）、`runs.lock` 心跳、定时调度（`script.schedule`）都活在启动的 Node 服务进程里。只挂 MCP（`npx` stdio）不启动 Web 服务时，定时脚本不会触发；同一项目库同时开多个服务实例时，串行只在单进程内生效（跨进程只靠 `test_run` 状态与 `runs.lock` 保护启动结算）。
+
 ## 快速开始
 
-**环境要求**：Node.js ≥ 22.5（数据层 `node:sqlite` 需要）与 Python 3（资料库同步与迁移工具）。
+**环境要求**：Node.js ≥ 22.5（数据层 `node:sqlite` 需要）与 Python 3（资料库写入与迁移工具，详见下方「运行时依赖与边界」）。
 
 **Windows 一键启动**：双击根目录 `start.bat`——自动检查 `node` / `npm` / `python`、按需安装依赖，一个窗口内后台起后端、前台跑前端（已占用端口自动跳过）。启动后访问前端（默认 `http://localhost:5175`，后端 API `http://127.0.0.1:5180`）；关闭该窗口即同时停止前后端。
 
