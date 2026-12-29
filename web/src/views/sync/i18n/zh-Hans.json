@@ -123,6 +123,14 @@
     "manualInvalid": "手动编辑内容不是合法 JSON",
     "mergePartial": "已合并部分冲突，还剩 {left} 行",
     "mergeConflict": "合并冲突（{n}）",
-    "syncAfterMerge": "冲突已合并，正在把本地结果同步到云端"
+    "syncAfterMerge": "冲突已合并，正在把本地结果同步到云端",
+    "mergeByField": "按字段合并",
+    "fieldName": "字段",
+    "localValue": "本地值",
+    "remoteValue": "远端值",
+    "pickSide": "采用",
+    "fieldLocalShort": "本地",
+    "fieldRemoteShort": "远端",
+    "mergedPreview": "合并结果预览"
   }
 }

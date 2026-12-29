@@ -56,8 +56,33 @@
         <el-radio-group v-model="choice" class="conflict-choice">
           <el-radio value="local">{{ $t('sync.keepLocal') }}</el-radio>
           <el-radio value="remote">{{ $t('sync.keepRemote') }}</el-radio>
+          <el-radio value="field" :disabled="!fieldRows.length">{{ $t('sync.mergeByField') }}</el-radio>
           <el-radio value="manual">{{ $t('sync.manualEdit') }}</el-radio>
         </el-radio-group>
+
+        <!-- 按字段合并：逐字段选本地/远端，实时合成合并结果 -->
+        <div v-if="choice === 'field'" class="field-merge">
+          <el-table :data="fieldRows" size="small" border max-height="240">
+            <el-table-column :label="$t('sync.fieldName')" prop="key" width="170" show-overflow-tooltip />
+            <el-table-column :label="$t('sync.localValue')" min-width="190" show-overflow-tooltip>
+              <template #default="{ row }">{{ textOf(row.local) }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('sync.remoteValue')" min-width="190" show-overflow-tooltip>
+              <template #default="{ row }">{{ textOf(row.remote) }}</template>
+            </el-table-column>
+            <el-table-column :label="$t('sync.pickSide')" width="132" align="center">
+              <template #default="{ row }">
+                <el-radio-group v-model="fieldChoice[row.key]" size="small">
+                  <el-radio-button value="local">{{ $t('sync.fieldLocalShort') }}</el-radio-button>
+                  <el-radio-button value="remote">{{ $t('sync.fieldRemoteShort') }}</el-radio-button>
+                </el-radio-group>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="merged-preview-label">{{ $t('sync.mergedPreview') }}</div>
+          <pre class="conflict-json conflict-json--preview">{{ mergedPreview }}</pre>
+        </div>
+
         <el-input v-if="choice === 'manual'" v-model="manualText" type="textarea" :rows="8" class="conflict-manual" />
         <div v-if="manualError" class="manual-error">{{ manualError }}</div>
       </div>
@@ -79,6 +104,7 @@ import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { getConflicts, resolveConflicts } from '@/api/sync';
+import { buildFieldRows, mergeByField, textOf } from '@/utils/conflictMerge';
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['resolved']);
@@ -105,10 +131,21 @@ const diffFields = computed(() => {
   return [...new Set([...Object.keys(l), ...Object.keys(r)])].filter((k) => JSON.stringify(l[k]) !== JSON.stringify(r[k]));
 });
 
+// 字段级 diff 与按字段合并的纯逻辑在 utils/conflictMerge.js（有单测）
+const fieldRows = computed(() => buildFieldRows(current.value.local || {}, current.value.remote || {}));
+const fieldChoice = ref({});
+const buildMerged = () => mergeByField(current.value.local, current.value.remote, fieldChoice.value);
+
+const mergedPreview = computed(() => {
+  if (choice.value !== 'field') return '';
+  try { return JSON.stringify(buildMerged(), null, 2); } catch { return ''; }
+});
+
 const resetChoice = () => {
   choice.value = 'local';
   manualError.value = '';
   manualText.value = pretty(current.value.local);
+  fieldChoice.value = {};
 };
 
 const load = async () => {
@@ -142,7 +179,12 @@ const onApplyOne = async () => {
   const c = current.value;
   if (!c?.id) return;
   let manual;
-  if (choice.value === 'manual') {
+  let picked = choice.value;
+  if (picked === 'field') {
+    // 逐字段选完后合成整行，后端仍按 manual 整行写回
+    manual = buildMerged();
+    picked = 'manual';
+  } else if (picked === 'manual') {
     try {
       manual = JSON.parse(manualText.value);
       manualError.value = '';
@@ -153,7 +195,7 @@ const onApplyOne = async () => {
   }
   resolving.value = true;
   try {
-    const r = await resolveConflicts(projectId.value, { resolutions: [{ id: c.id, choice: choice.value, manual }] });
+    const r = await resolveConflicts(projectId.value, { resolutions: [{ id: c.id, choice: picked, manual }] });
     removeCurrent();
     if (!rows.value.length) finish(r?.remaining ?? 0);
   } catch { /* 错误已由 request 层提示 */ } finally { resolving.value = false; }
@@ -203,6 +245,9 @@ defineExpose({
 .conflict-diff { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .conflict-diff__label { font-size: 12px; color: var(--text-tertiary); }
 .conflict-choice { margin-top: 10px; }
+.field-merge { margin-top: 8px; }
+.merged-preview-label { margin: 8px 0 4px; font-size: 12px; color: var(--text-tertiary); }
+.conflict-json--preview { height: 140px; }
 .conflict-manual { margin-top: 8px; font-family: monospace; }
 .manual-error { margin-top: 6px; font-size: 12px; color: var(--el-color-danger); }
 .quick-panel { padding: 8px 4px 4px; }

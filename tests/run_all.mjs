@@ -115,6 +115,9 @@ try {
   // 4.1.10 进度报告 Markdown 导出单元
   await runStep('进度报告导出单元', process.execPath, ['tests/report_export_unit.mjs']);
 
+  // 4.1.11 同步冲突按字段合并单元（web/src/utils/conflictMerge.js）
+  await runStep('冲突按字段合并单元', process.execPath, ['tests/conflict_merge_unit.mjs']);
+
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });
 

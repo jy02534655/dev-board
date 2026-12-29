@@ -123,6 +123,14 @@
     "manualInvalid": "Manual edit is not valid JSON",
     "mergePartial": "Merged part of the conflicts, {left} rows left",
     "mergeConflict": "Merge conflicts ({n})",
-    "syncAfterMerge": "Conflicts merged, syncing the local result to the cloud"
+    "syncAfterMerge": "Conflicts merged, syncing the local result to the cloud",
+    "mergeByField": "Merge by field",
+    "fieldName": "Field",
+    "localValue": "Local value",
+    "remoteValue": "Remote value",
+    "pickSide": "Use",
+    "fieldLocalShort": "Local",
+    "fieldRemoteShort": "Remote",
+    "mergedPreview": "Merged preview"
   }
 }
