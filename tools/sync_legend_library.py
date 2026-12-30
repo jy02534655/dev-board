@@ -456,7 +456,7 @@ def main():
             prev_change_at.setdefault(ent, {})[ek] = ts
     except sqlite3.OperationalError:
         pass
-    # 这三列只存在库里、不来自 Markdown（人工归档 / 核验 / AI 意见），重建表时要原样带回来
+    # 这些列只存在库里、不来自 Markdown（人工归档 / 核验 / AI 意见 / 用例组绑定），重建表时要原样带回来
     prev_req_state: dict[str, dict] = {}
     for tbl, pk in (("doc", "id"), ("acceptance", "key"), ("requirement", "key")):
         tcols = [r[1] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
@@ -470,9 +470,14 @@ def main():
                 # 重建 doc 表时按 path 沿用旧行 id，保证自定义 id 及改 path 后 id 稳定
                 prev_doc_ids = {r[0]: r[1] for r in conn.execute("SELECT path, id FROM doc").fetchall()}
             if tbl == "requirement" and all(c in tcols for c in ("archived", "verified_at", "ai_opinion")):
+                has_tg = "test_group_ids" in tcols
+                req_state_sql = "SELECT key, archived, verified_at, ai_opinion" + (", test_group_ids" if has_tg else "") + " FROM requirement"
                 prev_req_state = {
-                    r[0]: {"archived": r[1], "verified_at": r[2], "ai_opinion": r[3]}
-                    for r in conn.execute("SELECT key, archived, verified_at, ai_opinion FROM requirement").fetchall()
+                    r[0]: {
+                        "archived": r[1], "verified_at": r[2], "ai_opinion": r[3],
+                        "test_group_ids": (r[4] if has_tg and r[4] else "[]"),
+                    }
+                    for r in conn.execute(req_state_sql).fetchall()
                 }
 
     # 确保非资料表存在后，在一个事务里原子重建三张派生表（读方在 WAL 下不会看到半重建状态）
@@ -591,18 +596,20 @@ def _populate(conn, root: Path, arg_project_id: str, now: str, prev_docs: dict[s
             "extra": json.dumps(r["extra"], ensure_ascii=False),
             "archived": kept.get("archived", 0), "verified_at": kept.get("verified_at"),
             "ai_opinion": kept.get("ai_opinion", ""),
+            "test_group_ids": kept.get("test_group_ids") or "[]",
         }
         req_updated = _latest_iso(
             _kept_updated_at(prev_rows["requirement"].get(r["key"]) or {}, req_new, req_mtime),
             prev_change_at.get("requirement", {}).get(r["key"]),
         )
         conn.execute(
-            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, archived, verified_at, ai_opinion, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO requirement (key, id, project_id, kind, category, title, status, basis, impl_status, acceptance_raw, acceptance_ids, related, plan_ids, bug_ids, extra, archived, verified_at, ai_opinion, test_group_ids, created_at, updated_at, client_request_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (r["key"], r["id"], project_id, r["kind"], r["category"], r["title"], r["status"], r["basis"], r["impl_status"],
              r["acceptance_raw"], req_new["acceptance_ids"], r["related"],
              req_new["plan_ids"], req_new["bug_ids"],
              req_new["extra"],
              kept.get("archived", 0), kept.get("verified_at"), kept.get("ai_opinion", ""),
+             req_new["test_group_ids"],
              req_created, req_updated,
              prev_crids["requirement"].get(r["key"])))
 

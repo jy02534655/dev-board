@@ -102,6 +102,9 @@ try {
   // 4.1.2 资料删除回归（文档回收站 + 验收清单回写删行 + 参数/跨项目保护）
   await runStep('资料删除回归', process.execPath, ['tests/library_delete_regress.mjs'], { DEVBOARD_BASE: BASE });
 
+  // 4.1.3 需求 ↔ 用例组绑定回归（独立临时端口/数据目录，自起服务）
+  await runStep('需求用例组绑定回归', process.execPath, ['tests/requirement_test_groups.test.mjs'], { DEVBOARD_TEST_PORT: '5238' });
+
   // 4.1.5 备份快照轮转单元（直连 core/backup.js）
   await runStep('备份单元', process.execPath, ['tests/backup_unit.mjs']);
 

@@ -36,8 +36,10 @@ const DOC_FIELDS = ['project_id', 'title', 'category', 'path', 'content', ...MET
 const ACCEPTANCE_FIELDS = ['project_id', 'id', 'section', 'must', 'forbid', 'method', 'status', 'allow_duplicate_key', ...META_FIELDS];
 const REQUIREMENT_FIELDS = [
   'project_id', 'id', 'kind', 'section', 'category', 'title', 'type', 'status', 'basis',
-  'impl_status', 'acceptance_raw', 'related', 'extra', 'allow_duplicate_key', ...META_FIELDS,
+  'impl_status', 'acceptance_raw', 'related', 'extra', 'test_group_ids', 'allow_duplicate_key', ...META_FIELDS,
 ];
+// 需求 ↔ 用例组绑定的专用写入点白名单（PUT /api/requirements/:key/test-groups）
+const REQUIREMENT_TEST_GROUP_FIELDS = ['project_id', 'test_group_ids'];
 const TEST_GROUP_FIELDS = ['project_id', 'name', 'description', ...META_FIELDS];
 const TEST_CASE_FIELDS = ['project_id', 'group_id', 'title', 'detail', 'module', ...META_FIELDS];
 const STAGE_FIELDS = ['project_id', 'name', 'description', 'sort', ...META_FIELDS];
@@ -560,9 +562,17 @@ export function validateRequirement(body, { partial = false } = {}) {
     acceptance_raw: { type: 'string', maxLength: 2000 },
     related: { type: 'string', maxLength: 5000 },
     extra: { type: 'object' },
+    test_group_ids: { type: 'array' },
   }, partial));
   if (!partial && !isNonEmptyString(body.project_id)) {
     errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  if (body.test_group_ids !== undefined && Array.isArray(body.test_group_ids)) {
+    body.test_group_ids.forEach((v, i) => {
+      if (typeof v !== 'string' || !v.trim()) {
+        errors.push({ field: `test_group_ids[${i}]`, message: '测试用例组 ID 必须为非空字符串' });
+      }
+    });
   }
   if (body.allow_duplicate_key !== undefined && typeof body.allow_duplicate_key !== 'boolean') {
     errors.push({ field: 'allow_duplicate_key', message: 'allow_duplicate_key 必须为布尔值' });
@@ -571,6 +581,25 @@ export function validateRequirement(body, { partial = false } = {}) {
     errors.push({ field: 'id', message: '编号 id 不能包含换行或竖线' });
   }
   checkEncodingDamage(body, ['title', 'basis', 'related', 'category'], errors);
+  return errors;
+}
+
+// 需求 ↔ 用例组绑定（PUT /api/requirements/:key/test-groups）：只允许 project_id + test_group_ids
+export function validateRequirementTestGroups(body) {
+  body = body || {};
+  const errors = [...checkUnknown(body, REQUIREMENT_TEST_GROUP_FIELDS)];
+  if (!isNonEmptyString(body.project_id)) {
+    errors.push({ field: 'project_id', message: 'project_id 为必填项' });
+  }
+  if (!Array.isArray(body.test_group_ids)) {
+    errors.push({ field: 'test_group_ids', message: 'test_group_ids 必须为字符串数组' });
+    return errors;
+  }
+  body.test_group_ids.forEach((v, i) => {
+    if (typeof v !== 'string' || !v.trim()) {
+      errors.push({ field: `test_group_ids[${i}]`, message: '测试用例组 ID 必须为非空字符串' });
+    }
+  });
   return errors;
 }
 

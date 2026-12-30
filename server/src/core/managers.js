@@ -21,6 +21,7 @@ import {
   validateProject, validatePlan, validateBug, validateScript, validateLink,
   validateScriptRunOptions, validateManualVerification,
   validateTestGroup, validateTestCase, validateStage,
+  validateRequirementTestGroups,
   ATTACHMENT_OWNER_TYPES, isValidCronExpr,
 } from './validation.js';
 import {
@@ -3247,6 +3248,60 @@ export function getChangeLogs({ projectId, entity, entityKey } = {}) {
      ORDER BY created_at DESC, rowid DESC LIMIT 100`,
     [projectId, entity, entityKey]);
   return { data: rows.map((r) => ({ ...r, changes: parseJson(r.changes, []) })) };
+}
+
+// 需求 ↔ 用例组绑定：组 ID 必须存在且属于同一项目；去重保序（仅库内派生字段，不回写 Markdown）
+function resolveRequirementTestGroupIds(entry, ids) {
+  const pid = entry.project.id;
+  const unique = [];
+  for (const raw of ids) {
+    const id = String(raw).trim();
+    if (id && !unique.includes(id)) unique.push(id);
+  }
+  if (!unique.length) return { data: [] };
+  const ph = unique.map(() => '?').join(',');
+  const found = new Set(pAll(entry,
+    `SELECT id FROM test_group WHERE project_id = ? AND id IN (${ph})`,
+    [pid, ...unique]).map((r) => r.id));
+  const invalid = unique.filter((id) => !found.has(id));
+  if (invalid.length) {
+    return { errors: [{ field: 'test_group_ids', message: `测试用例组不存在或不属于当前项目：${invalid.join('、')}` }] };
+  }
+  return { data: unique };
+}
+
+// 绑定前预校验（供组合写入在改动其它字段前先拦截非法组 ID）
+export function checkRequirementTestGroupIds(projectId, ids) {
+  const { entry, errors } = requireEntry(projectId);
+  if (errors) return { errors };
+  return resolveRequirementTestGroupIds(entry, Array.isArray(ids) ? ids : []);
+}
+
+// 合规写入点：PUT /api/requirements/:key/test-groups { project_id, test_group_ids }
+export function setRequirementTestGroups(key, body) {
+  body = body || {};
+  const errors = validateRequirementTestGroups(body);
+  if (errors.length) return { errors };
+  const loc = getByKey('requirement', key, body.project_id);
+  if (loc.errors) return locError(loc);
+  const { entry, row } = loc;
+  const resolved = resolveRequirementTestGroupIds(entry, body.test_group_ids);
+  if (resolved.errors) return resolved;
+  const newIds = resolved.data;
+  const oldParsed = parseJson(row.test_group_ids, []);
+  const oldRaw = JSON.stringify(Array.isArray(oldParsed) ? oldParsed : []);
+  const newRaw = JSON.stringify(newIds);
+  if (oldRaw !== newRaw) {
+    pRun(entry, 'UPDATE requirement SET test_group_ids = ?, updated_at = ? WHERE key = ?', [newRaw, now(), key]);
+    recordChangeLog(entry, {
+      entity: 'requirement',
+      entityKey: key,
+      entityId: row.id,
+      action: 'update',
+      changes: [{ field: 'test_group_ids', old: oldRaw, new: newRaw }],
+    });
+  }
+  return { data: normalizeRequirement(pGet(entry, 'SELECT * FROM requirement WHERE key = ?', [key])) };
 }
 
 // 需求归档 / 取消归档 / 人工核验 / 删除（常规运维操作）

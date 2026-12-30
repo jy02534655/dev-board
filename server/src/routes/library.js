@@ -138,8 +138,35 @@ requirementsRouter.get('/:key/changes', (req, res) => {
   if (r.errors) return res.status(400).json({ success: false, errors: r.errors });
   res.json({ success: true, data: r.data });
 });
-requirementsRouter.post('/', handle((req) => lw.createRequirement(req.body || {})));
-requirementsRouter.put('/:key', handle((req) => lw.updateRequirement(req.params.key, req.body || {})));
+requirementsRouter.post('/', handle(async (req) => {
+  const body = req.body || {};
+  if (!Object.prototype.hasOwnProperty.call(body, 'test_group_ids')) return lw.createRequirement(body);
+  const { test_group_ids, ...rest } = body;
+  if (rest.project_id) {
+    const pre = m.checkRequirementTestGroupIds(rest.project_id, test_group_ids || []);
+    if (pre.errors) return pre;
+  }
+  const created = await lw.createRequirement(rest);
+  if (created.errors) return created;
+  const key = created.data?.key || created.data?.id;
+  return m.setRequirementTestGroups(key, { project_id: rest.project_id, test_group_ids });
+}));
+// 需求 ↔ 用例组绑定（合规写入点）：PUT /api/requirements/:key/test-groups { project_id, test_group_ids: [] }
+requirementsRouter.put('/:key/test-groups', handle((req) => m.setRequirementTestGroups(req.params.key, req.body || {})));
+requirementsRouter.put('/:key', handle(async (req) => {
+  const body = req.body || {};
+  if (!Object.prototype.hasOwnProperty.call(body, 'test_group_ids')) return lw.updateRequirement(req.params.key, body);
+  const { test_group_ids, ...rest } = body;
+  if (!rest.project_id) return lw.updateRequirement(req.params.key, body);
+  const pre = m.checkRequirementTestGroupIds(rest.project_id, test_group_ids || []);
+  if (pre.errors) return pre;
+  const businessKeys = Object.keys(rest).filter((k) => !['project_id', 'client_request_id'].includes(k));
+  if (businessKeys.length) {
+    const upd = await lw.updateRequirement(req.params.key, rest);
+    if (upd.errors) return upd;
+  }
+  return m.setRequirementTestGroups(req.params.key, { project_id: rest.project_id, test_group_ids });
+}));
 // 归档 / 取消归档：POST /api/requirements/:key/archive { archived: true|false }
 requirementsRouter.post('/:key/archive', handle((req) => m.setRequirementArchived(req.params.key, req.body?.archived !== false, req.query.project_id)));
 // 人工核验：POST /api/requirements/:key/check
