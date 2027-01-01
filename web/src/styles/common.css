@@ -183,3 +183,16 @@
 /* 所有弹窗底部操作按钮统一居中（detail-dialog 的 detail-actions 已自带居中） */
 .el-dialog__footer { text-align: center; }
 .el-dialog__footer .el-button { margin-left: 0; }
+
+/* 移动端：筛选栏固定宽度控件改为单行横向滚动，避免撑破窄视口（各列表页 .filter-bar 为 scoped 样式，
+   优先级高于此全局规则，故 flex-wrap 需 !important 覆盖） */
+@media (max-width: 640px) {
+  .filter-bar {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .filter-bar > * {
+    flex-shrink: 0;
+  }
+}
