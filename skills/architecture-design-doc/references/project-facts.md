@@ -39,7 +39,7 @@
 | `web/src/styles/`、`utils/` | CSS 变量主题、`request.js`、`escapeHtml.js`、`conflictMerge.js` 等纯逻辑 |
 | `tests/`（30 个顶层文件 + `longterm/`） | 回归脚本；`run_all.mjs` 统一入口（单测 / REST 全链路 / 门禁互斥 / 执行闭环 / 修复回归 / 令牌 / MCP / 可选 UI 冒烟） |
 | `tools/` | `sync_legend_library.py`（资料库派生表重建，唯一解析器）、`legend_md_sync.py`、`migrate_legend_docs.py`、`acceptance_gap_report.py`、`record_test_run.py`、`script_descriptions.py`、`check_docs_links.mjs`、`test_restore.mjs` |
-| `docs/` | 权威文档：`数据模型.md`、`项目硬约束.md`、`需求台账.md`、`验收清单.md`、`快速上手.md`、`dev-board-更新版.md`、`项目通篇检测报告-2027-01-01.md`、`规范/`、`imges/` |
+| `docs/` | 权威文档：`系统架构设计.md`、`数据模型.md`、`项目硬约束.md`、`需求台账.md`、`验收清单.md`、`快速上手.md`、`规范/`、`imges/`（过程文档 `项目通篇检测报告-2027-01-01.md`、`交接-用例组写入点-2026-12-30.md`、`dev-board-更新版.md` 已于 2027-01-01 删除，见 git 历史） |
 | `skills/` | 本项目文档技能（本目录）；历史评审技能已删除，不保留上游副本 |
 | `.dev-board/` | 本仓库作为被管理项目时的库/附件/日志/备份/锁（不入 git） |
 | `server/data/` | `registry.db`（登记库）、`skill-install.log` 等运行数据（不入 git） |
@@ -96,13 +96,12 @@
 | 文档 | 作用 | 引用方式 |
 |---|---|---|
 | `AGENTS.md` | 项目约定 + 通用硬约束托管块（版本 hash） | 约束入口，引用托管块版本 |
+| `docs/系统架构设计.md` | 系统架构权威稿（定位/运行形态/分层/数据/模块/链路/接口/前端/安全/门禁/风险） | 架构级事实以它为准 |
 | `docs/项目硬约束.md` | 通用硬约束唯一权威源 | 引用章节，不复制全文 |
 | `docs/数据模型.md` | 存储布局、表结构、同步范围、闭环口径、AI 接入 | 字段与表结构的权威，引用不复制 |
 | `docs/需求台账.md` | 需求条目（编号/状态/依据/验收/关联） | 需求编号与状态 |
 | `docs/验收清单.md` | 验收条目与验收方式 | 验收编号（A*） |
 | `docs/快速上手.md`、`README.md` | 启动、使用、环境变量、特性 | 运行形态与使用说明 |
-| `docs/dev-board-更新版.md` | 功能更新说明 | 历史功能线索 |
-| `docs/项目通篇检测报告-2027-01-01.md` | 通篇检测结论（历史快照） | 仅作历史线索，须现场复核 |
 | `docs/规范/数据治理规范模板.md` | 数据治理模板 | 治理类方案引用 |
 | `.dev-board/dev-board.db` | 本项目自身的计划/Bug/脚本/测试记录/资料库派生数据 | 只读查询/经 REST/MCP |
 
@@ -123,7 +122,7 @@
 
 ## 10. 已知热点（历史线索，写「演进与风险」前须现场复核）
 
-来源：`docs/项目通篇检测报告-2027-01-01.md`（2027-01-01 快照）：
+来源：原 `docs/项目通篇检测报告-2027-01-01.md`（2027-01-01 快照；该报告已作为过程文档于 2027-01-01 删除，历史版本见 git）：
 
 - 首屏产物偏大（历史实测主 chunk 约 1.4MB / gzip 457KB；当前 `web/vite.config.js` 已配置 `manualChunks` 拆分 vendor/element-plus/markdown/lodash，实际体积须重新构建统计）；Element Plus 图标引入范围以 `web/src/main.js` 当前实现为准。
 - `web/src/main.js` 已补 `app.config.errorHandler` 全局兜底（报告「无全局错误边界」为旧描述，以当前源码为准）。

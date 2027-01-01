@@ -100,8 +100,9 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 
 | 文档 | 内容 |
 |---|---|
+| [`docs/系统架构设计.md`](https://github.com/jy02534655/dev-board/blob/main/docs/系统架构设计.md) | 架构权威稿：定位与边界、运行形态、分层、数据与权威源、核心模块、写链路、接口契约、前端、安全、工程与门禁、演进与风险 |
 | [`docs/快速上手.md`](https://github.com/jy02534655/dev-board/blob/main/docs/快速上手.md) | 环境要求、启动、MCP/REST 接入、第一次使用 |
-| [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 60 工具清单、闭环口径、迁移工具 |
+| [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) | 表结构、枚举全集、REST 端点、MCP 62 工具清单、闭环口径、迁移工具 |
 | [`docs/项目硬约束.md`](https://github.com/jy02534655/dev-board/blob/main/docs/项目硬约束.md) | 门禁互斥 / 调试排队 / 需求闭环 / Bug 台账 / 提交纪律 |
 | [`docs/需求台账.md`](https://github.com/jy02534655/dev-board/blob/main/docs/需求台账.md) · [`docs/验收清单.md`](https://github.com/jy02534655/dev-board/blob/main/docs/验收清单.md) | 需求与验收权威源（计划↔需求互链写回此处） |
 
