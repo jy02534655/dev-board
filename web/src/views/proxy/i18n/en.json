@@ -5,7 +5,7 @@
     "addTitle": "Add Proxy",
     "editTitle": "Edit Proxy",
     "empty": "No proxy configured, click to add",
-    "emptyHint": "Add an HTTP / SOCKS5 proxy for skill downloads and other outbound requests",
+    "emptyHint": "Add an HTTP / SOCKS5 proxy for outbound requests",
     "alias": "Alias",
     "aliasPlaceholder": "e.g. office proxy",
     "type": "Type",

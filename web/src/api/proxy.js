@@ -1,4 +1,4 @@
-// 代理管理 API（全局配置，供 Skill 下载使用）
+// 代理管理 API（全局配置，供出站请求使用）
 import { ajaxBack, ajaxPostBack, ajaxPutBack, ajaxDeleteBack } from '@/utils/request';
 
 export function listProxies() {

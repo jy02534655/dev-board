@@ -144,11 +144,11 @@ try {
   // 4.1.17 出站 Webhook SSRF 防护 + 环境指纹探测缓存单元
   await runStep('出站地址防护单测', process.execPath, ['tests/net_guard_unit.mjs']);
 
-  // 4.1.18 Skill 管理（仅项目级）+ 代理管理 单元
-  await runStep('Skill/代理管理单元', process.execPath, ['tests/skill_proxy_unit.mjs']);
+  // 4.1.18 代理管理 单元
+  await runStep('代理管理单元', process.execPath, ['tests/proxy_unit.mjs']);
 
-  // 4.1.19 Skill 管理 + 代理管理 REST/SSE 冒烟（自起隔离临时服务）
-  await runStep('Skill/代理管理冒烟', process.execPath, ['tests/skill_proxy_smoke.mjs']);
+  // 4.1.19 代理管理 REST 冒烟（自起隔离临时服务）
+  await runStep('代理管理冒烟', process.execPath, ['tests/proxy_smoke.mjs']);
 
   // 4.2 令牌模式鉴权冒烟（独立临时端口）
   await runStep('令牌鉴权冒烟', process.execPath, ['tests/auth_smoke.mjs'], { DEVBOARD_AUTH_TEST_PORT: String(PORT + 1) });

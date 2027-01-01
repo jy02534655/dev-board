@@ -1,6 +1,6 @@
 // proxies.js — 代理配置管理（全局，存注册库 proxy 表）
 // 移植自 codewhale-tool 的 ProxyManager：HTTP / SOCKS5 代理的增删改查 + 默认代理 + 列表密码掩码。
-// 供 Skill 下载等出站场景使用（skills.js 通过 getProxyRaw 取明文配置）。
+// 供出站请求等场景使用（getProxyRaw 返回未掩码的明文配置，仅供服务端内部调用）。
 import { genId } from './shared.js';
 import { regAll, regGet, regRun, now } from './db.js';
 
