@@ -16,6 +16,8 @@ const routes = [
   { path: '/relations', name: 'relations', component: () => import('@/views/graph/index.vue'), meta: { title: '关系图' } },
   { path: '/constraints', name: 'constraints', component: () => import('@/views/constraints/index.vue'), meta: { title: '约束管理' } },
   { path: '/menu-manage', name: 'menu-manage', component: () => import('@/views/menumgr/index.vue'), meta: { title: '菜单管理' } },
+  { path: '/skills', name: 'skills', component: () => import('@/views/skill/index.vue'), meta: { title: 'Skill 管理' } },
+  { path: '/proxies', name: 'proxies', component: () => import('@/views/proxy/index.vue'), meta: { title: '代理管理' } },
 ];
 
 const router = createRouter({

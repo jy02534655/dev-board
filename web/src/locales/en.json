@@ -14,7 +14,9 @@
     "constraints": "Constraints",
     "progress": "Progress",
     "menuManage": "Menu Management",
-    "relations": "Relation Graph"
+    "relations": "Relation Graph",
+    "skills": "Skills",
+    "proxies": "Proxies"
   },
   "sort": {
     "label": "Sort",

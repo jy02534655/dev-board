@@ -1,0 +1,29 @@
+{
+  "proxy": {
+    "title": "Proxy Manager",
+    "add": "Add Proxy",
+    "addTitle": "Add Proxy",
+    "editTitle": "Edit Proxy",
+    "empty": "No proxy configured, click to add",
+    "emptyHint": "Add an HTTP / SOCKS5 proxy for skill downloads and other outbound requests",
+    "alias": "Alias",
+    "aliasPlaceholder": "e.g. office proxy",
+    "type": "Type",
+    "host": "Host",
+    "hostPlaceholder": "e.g. 127.0.0.1",
+    "port": "Port",
+    "portPlaceholder": "e.g. 1080",
+    "authUsername": "Username (optional)",
+    "authUsernamePlaceholder": "Auth username",
+    "authPassword": "Password (optional)",
+    "authPasswordPlaceholder": "Auth password",
+    "default": "Default",
+    "setDefault": "Set default",
+    "confirmDelete": "Delete proxy \"{name}\"?",
+    "addSuccess": "Proxy added",
+    "saveSuccess": "Proxy updated",
+    "invalidHost": "Invalid host (must be IPv4 / IPv6 / hostname)",
+    "invalidPort": "Port must be an integer between 1 and 65535",
+    "required": "Required"
+  }
+}

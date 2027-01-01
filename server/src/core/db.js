@@ -16,6 +16,7 @@ const DATA_DIR = process.env.DEVBOARD_DATA_DIR
   ? path.resolve(process.env.DEVBOARD_DATA_DIR)
   : path.resolve(__dirname, '../../data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
+export { DATA_DIR };
 
 // ─── 注册库 ───
 const REGISTRY_PATH = path.join(DATA_DIR, 'registry.db');
@@ -31,6 +32,39 @@ CREATE TABLE IF NOT EXISTS project (
 CREATE TABLE IF NOT EXISTS nav_config (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+-- 代理配置（全局，供 Skill 下载等场景使用）
+CREATE TABLE IF NOT EXISTS proxy (
+  id            TEXT PRIMARY KEY,
+  alias         TEXT NOT NULL,
+  type          TEXT NOT NULL DEFAULT 'http',
+  host          TEXT NOT NULL,
+  port          INTEGER NOT NULL,
+  auth_username TEXT NOT NULL DEFAULT '',
+  auth_password TEXT NOT NULL DEFAULT '',
+  is_default    INTEGER NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+-- Skill 注册表（仅项目级：project_id=<项目id>，文件落在 <项目>/skills/<slug>）
+CREATE TABLE IF NOT EXISTS skill (
+  id             TEXT PRIMARY KEY,
+  project_id     TEXT NOT NULL DEFAULT '',
+  slug           TEXT NOT NULL,
+  name           TEXT NOT NULL DEFAULT '',
+  description    TEXT NOT NULL DEFAULT '',
+  alias          TEXT NOT NULL DEFAULT '',
+  remark         TEXT NOT NULL DEFAULT '',
+  tags           TEXT NOT NULL DEFAULT '[]',
+  path           TEXT NOT NULL DEFAULT '',
+  enabled        INTEGER NOT NULL DEFAULT 1,
+  source         TEXT NOT NULL DEFAULT 'community',
+  version        TEXT NOT NULL DEFAULT 'latest',
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  install_params TEXT NOT NULL DEFAULT '{}',
+  installed_at   TEXT NOT NULL,
+  updated_at     TEXT NOT NULL,
+  UNIQUE(project_id, slug)
 );
 `);
 

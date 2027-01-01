@@ -3,7 +3,8 @@
 // 用法：node tests/category_regress.mjs [--project-id <pid>]
 // 退出码：0=通过 / 1=有失败
 import { createClient } from './longterm/lib/http.mjs';
-import { pickPort, startServer, stopServer } from './longterm/lib/server.mjs';
+import { startServer } from './longterm/lib/server.mjs';
+import { pickPort } from './longterm/lib/util.mjs';
 import { seedAll, cleanupAll } from './longterm/lib/seed.mjs';
 
 const args = process.argv.slice(2);
@@ -21,10 +22,15 @@ let apiBase = null;
 let cleanup = null;
 if (!projectFilter) {
   const apiPort = await pickPort(5280);
-  const server = await startServer({ port: apiPort });
+  const runDir = (await import('node:path')).join((await import('node:os')).tmpdir(), `category-regress-${Date.now()}`);
+  const server = await startServer({
+    port: apiPort,
+    dataDir: (await import('node:path')).join(runDir, 'data'),
+    configDir: (await import('node:path')).join(runDir, 'config'),
+    logFile: (await import('node:path')).join(runDir, 'server.log'),
+  });
   apiBase = server.apiBase;
   const api = createClient(apiBase);
-  const runDir = (await import('node:path')).join((await import('node:os')).tmpdir(), `category-regress-${Date.now()}`);
   const projectPath = (await import('node:path')).join(runDir, 'project');
   try {
     const ctx = await seedAll(api, { projectPath, projectName: '分类管理回归', stamp: 'catregress' });
@@ -51,7 +57,7 @@ if (!projectFilter) {
     // 删除分类
     const planR = await catApi.post('/plans', {
       project_id: ctx.pid, title: '分类删除回归计划', category: '长测待删分类',
-      priority: 'P3', status: 'planning', requirement_ids: ['REQ-CAT-REG-001'],
+      priority: 'P3', status: 'planning', requirement_ids: [ctx.reqUI],
       config: { summary: '回归', test_cases: [{ id: 'TC-CR-1', title: '分类' }] },
     });
     const planId = planR.body?.data?.id;
@@ -87,7 +93,7 @@ if (!projectFilter) {
       const reg = await import('./longterm/lib/seed.mjs').then((m2) => m2.verifyRegistryClean(api, ctx.pid)).catch(() => ({ ok: false }));
       cleanup.registry_ok = reg.ok || cleanup.registry_ok;
     }
-    await stopServer(server);
+    server.stop();
     try {
       const { rmrf } = await import('./longterm/lib/util.mjs');
       rmrf((await import('node:path')).join((await import('node:os')).tmpdir(), `category-regress-*`));

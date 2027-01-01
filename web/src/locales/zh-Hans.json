@@ -14,7 +14,9 @@
     "constraints": "约束管理",
     "progress": "进度报表",
     "menuManage": "菜单管理",
-    "relations": "关系图"
+    "relations": "关系图",
+    "skills": "Skill 管理",
+    "proxies": "代理管理"
   },
   "sort": {
     "label": "排序",

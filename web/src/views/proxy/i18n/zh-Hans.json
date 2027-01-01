@@ -1,0 +1,29 @@
+{
+  "proxy": {
+    "title": "代理管理",
+    "add": "添加代理",
+    "addTitle": "添加代理",
+    "editTitle": "编辑代理",
+    "empty": "暂无代理配置，点击添加",
+    "emptyHint": "添加 HTTP / SOCKS5 代理，供 Skill 下载等场景使用",
+    "alias": "别名",
+    "aliasPlaceholder": "如 公司代理、家用代理",
+    "type": "代理类型",
+    "host": "主机地址",
+    "hostPlaceholder": "如 127.0.0.1",
+    "port": "端口",
+    "portPlaceholder": "如 1080",
+    "authUsername": "用户名（可选）",
+    "authUsernamePlaceholder": "认证用户名",
+    "authPassword": "密码（可选）",
+    "authPasswordPlaceholder": "认证密码",
+    "default": "默认",
+    "setDefault": "设为默认",
+    "confirmDelete": "确认删除代理「{name}」？",
+    "addSuccess": "代理已添加",
+    "saveSuccess": "代理已更新",
+    "invalidHost": "主机地址格式不合法（需为 IPv4 / IPv6 / 主机名）",
+    "invalidPort": "端口需为 1-65535 的整数",
+    "required": "必填"
+  }
+}
