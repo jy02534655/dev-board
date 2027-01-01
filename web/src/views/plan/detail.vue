@@ -134,11 +134,14 @@
             <FilePreview v-if="configs.raw" path="configs.md" :content="configs.raw" show-header />
             <template v-else>
               <div v-if="configs.note" class="hint-block">{{ configs.note }}</div>
-              <div v-for="(t, ti) in configs.tables" :key="ti" class="config-table-wrap">
+              <div v-for="(tbl, ti) in configs.tables" :key="ti" class="config-table-wrap">
                 <table class="config-table">
-                  <thead><tr><th v-for="(h, hi) in t.headers" :key="hi" v-html="inlineMd(h)"></th></tr></thead>
+                  <!-- inlineMd 内部先 escapeHtml 再拼接固定标签 -->
+                  <!-- eslint-disable-next-line vue/no-v-html -->
+                  <thead><tr><th v-for="(h, hi) in tbl.headers" :key="hi" v-html="inlineMd(h)"></th></tr></thead>
                   <tbody>
-                    <tr v-for="(row, ri) in t.rows" :key="ri">
+                    <tr v-for="(row, ri) in tbl.rows" :key="ri">
+                      <!-- eslint-disable-next-line vue/no-v-html -->
                       <td v-for="(c, ci) in row" :key="ci" v-html="inlineMd(c)"></td>
                     </tr>
                   </tbody>
@@ -228,8 +231,8 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { CircleCheck } from '@element-plus/icons-vue';
 import { compositionDialogBase } from '@/composition/dialog/Base';
-import { ajaxBack, ajaxBackAll } from '@/utils/request';
-import { getPlan, editPlan, removePlan, verifyPlan, addPlan } from '@/api/plan';
+import { ajaxBackAll } from '@/utils/request';
+import { getPlan, editPlan, removePlan, verifyPlan } from '@/api/plan';
 import FilePreview from '@/components/file/preview.vue';import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import CopyId from '@/components/CopyId.vue';
@@ -259,6 +262,7 @@ const priorityType = (p) => ({
   P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info'
 }[p] || 'info');
 
+/** @type {import('vue').ComputedRef<import('../../api/types.js').PlanConfig>} */
 const config = computed(() => {
   const c = plan.value?.config;
   if (!c) return {};

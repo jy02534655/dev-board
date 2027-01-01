@@ -1,19 +1,24 @@
 <template>
   <div class="brand-empty">
     <el-icon class="brand-empty__icon"><FolderOpened /></el-icon>
-    <p class="brand-empty__text">{{ text }}</p>
+    <p class="brand-empty__text">{{ displayText }}</p>
     <p v-if="hint" class="brand-empty__hint">{{ hint }}</p>
   </div>
 </template>
 
 <script setup>
+import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { FolderOpened } from '@element-plus/icons-vue';
 
 defineOptions({ name: 'BrandEmpty' });
-defineProps({
-  text: { type: String, default: '暂无数据' },
+const props = defineProps({
+  text: { type: String, default: '' },
   hint: { type: String, default: '' },
 });
+const { t } = useI18n({ useScope: 'global' });
+// 未传 text 时取语言包的「暂无数据」，避免组件内硬编码中文
+const displayText = computed(() => props.text || t('common.empty'));
 </script>
 
 <style scoped>

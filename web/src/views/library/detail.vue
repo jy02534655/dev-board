@@ -52,7 +52,7 @@
         <div class="acc-text">{{ acc.method }}</div>
       </div>
       <div v-if="acc.status" class="acc-block">
-        <div class="acc-label">{{ $t('common.status') || '状态' }}</div>
+        <div class="acc-label">{{ $t('common.status') }}</div>
         <div class="acc-text">{{ acc.status }}</div>
       </div>
 
@@ -136,22 +136,17 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
 import { compositionDialogBase } from '@/composition/dialog/Base';
-import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';import { updateRequirement, getRequirement, createRequirement } from '@/api/library';
+import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
-const emit = defineEmits(['goPlan', 'goBug', 'goRequirement', 'openAcceptance', 'editReq', 'refresh']);
+defineEmits(['goPlan', 'goBug', 'goRequirement', 'openAcceptance', 'editReq']);
 
 const type = ref('doc');
 const doc = ref(null);
 const acc = ref(null);
 const req = ref(null);
-const { isShow, showDialogByData, hideDialog } = compositionDialogBase();// 意见保存后重新拉取需求（ai_opinion 字段在详情展示）
-const refreshReq = async () => {
-  if (!req.value) return;
-  try { req.value = await getRequirement(req.value.key, req.value.project_id); } catch { /* request 层已提示 */ }
-};
+const { isShow, showDialogByData, hideDialog } = compositionDialogBase();
 
 const dialogTitle = computed(() => {
   if (type.value === 'doc') return t('lib.docDetail');

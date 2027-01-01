@@ -1,5 +1,6 @@
 import { cloneDeep, isPlainObject, isFunction, defaults, get, set, forEach, assign, unset } from 'lodash';
 import { clearObject, isEmpty } from '../utils';
+import { t } from '@/i18n';
 
 /**
  * 基础代理类
@@ -195,9 +196,9 @@ export class BaseProxy {
    */
   async readData({ requestFun, params, disposeItem, reader, readerTransform } = {}) {
     if (!requestFun) {
-      console.error('requestFun未配置');
+      console.error(t('common.requestFunMissing'));
       return Promise.reject({
-        message: 'requestFun未配置'
+        message: t('common.requestFunMissing')
       });
     }
 
@@ -257,7 +258,7 @@ export class BaseProxy {
         }
         // 请求异常（网络错误、代码错误）保留原始错误对象并兜底通用提示
         return Promise.reject({
-          message: '您的网络不佳,请检查您的网络',
+          message: t('common.networkError'),
           error
         });
       });

@@ -35,6 +35,7 @@
     "helpHttp": "部署实现了 push/pull 协议的同步网关（Cloudflare D1 Worker / Fly.io / 自建 VPS 均可），填入其地址；token 可选。此模式尚未经过实测验证，请谨慎使用。",
     "openTutorial": "使用教程",
     "tutorialTitle": "接入教程",
+    "streamError": "同步流请求失败：{status}",
     "tutorialEmpty": "该接入模式暂无图文教程",
     "imgD1AccountId": "Account ID：地址栏 dash.cloudflare.com/ 之后的 32 位十六进制串",
     "imgD1TokenPerm": "权限组：展开「开发人员平台」→ D1 → Edit",

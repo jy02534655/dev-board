@@ -101,7 +101,7 @@ const loadOrder = async () => {
       const custom = names[key] || null;
       return { ...ALL_NAV_ITEMS[key], _key: key, _customName: custom };
     });
-  } catch (e) {
+  } catch {
     ElMessage.error(t('menuManage.loadFailed'));
   } finally {
     loading.value = false;
@@ -113,7 +113,7 @@ const saveOrder = async () => {
     const order = menuList.value.map(item => item._key);
     await saveNavOrderApi(order);
     ElMessage.success(t('menuManage.saved'));
-  } catch (e) {
+  } catch {
     ElMessage.error(t('menuManage.saveFailed'));
   }
 };
@@ -210,7 +210,7 @@ const confirmEditName = async () => {
     item._customName = trimmed;
     editDialogVisible.value = false;
     ElMessage.success(t('menuManage.nameSaved'));
-  } catch (e) {
+  } catch {
     ElMessage.error(t('menuManage.saveFailed'));
   }
 };
@@ -224,7 +224,7 @@ const resetEditName = async () => {
     editName.value = t(item.i18nKey);
     editOriginalName.value = t(item.i18nKey);
     ElMessage.success(t('menuManage.nameReset'));
-  } catch (e) {
+  } catch {
     ElMessage.error(t('menuManage.saveFailed'));
   }
 };
@@ -237,7 +237,7 @@ const resetOrder = async () => {
     await resetNavConfigApi();
     await loadOrder();
     ElMessage.success(t('menuManage.resetDone'));
-  } catch (e) {
+  } catch {
     ElMessage.error(t('menuManage.saveFailed'));
   }
 };

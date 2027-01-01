@@ -179,7 +179,7 @@ import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import {
   getDocList, getDoc, getDocCategories,
   getAcceptanceList, getAcceptance, getAcceptanceSeries,
-  getRequirementList, syncLibrary, createRequirement, checkRequirement, removeRequirement,
+  getRequirementList, syncLibrary,
   removeDoc, removeAcceptance,
 } from '@/api/library';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -195,7 +195,6 @@ const { currentProjectId } = useProjectStore();
 
 const tabs = ['docs', 'acceptance'];
 const tab = ref(tabs.includes(route.query.tab) ? route.query.tab : 'docs');
-const kinds = ['requirement', 'pending', 'decision', 'anomaly'];
 
 const categories = ref([]);
 const series = ref([]);
@@ -328,9 +327,6 @@ const loadReq = async () => {
     reqState.total = res?.total ?? 0;
   } finally { reqState.loading = false; }
 };
-const searchReq = () => { reqState.page = 1; loadReq(); };
-const resetReq = () => { reqState.q = ''; reqState.kind = ''; searchReq(); };
-const onReqSize = (size) => { reqState.limit = size; reqState.page = 1; loadReq(); };
 
 const loaders = { docs: loadDocs, acceptance: loadAcc };
 
@@ -340,11 +336,6 @@ registerPageRefresher(async () => {
 });
 
 const onTabChange = (name) => { syncQuery(); loaders[name]?.(); };
-
-const statusTagType = (r) => {
-  if (r.kind === 'pending') return r.title.includes('已定') || (r.impl_status || '').includes('已定') ? 'success' : 'warning';
-  return r.status.startsWith('有效') ? 'success' : 'info';
-};
 
 const openDoc = async (row) => {
   const full = await getDoc(row.id, currentProjectId.value);
@@ -364,19 +355,6 @@ const onDetailEditReq = (req) => {
   editRef.value?.show('requirement', req);
 };
 
-const onReqCheck = async (r) => {
-  await checkRequirement(r.key, currentProjectId.value);
-  ElMessage.success(t('lib.reqVerifiedDone'));
-  loadReq();
-};
-const onReqRemove = (r) => {
-  ElMessageBox.confirm(t('common.confirm_delete') + ' "' + r.title + '"?', t('common.confirm'), { type: 'warning' })
-    .then(async () => {
-      await removeRequirement(r.key, currentProjectId.value);
-      ElMessage.success(t('message.deleteSuccess'));
-      loadReq();
-    }).catch(() => {});
-};
 
 const onEditSuccess = () => {
   loaders[tab.value]?.();

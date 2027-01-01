@@ -4,32 +4,50 @@
  */
 import { ajaxBackRaw, ajaxBackAll, ajaxPostBack, ajaxPutBack, ajaxDeleteBack, getAuthToken } from '@/utils/request';
 
-/** 获取项目列表（分页） */
+/**
+ * 获取项目列表（分页）
+ * @returns {Promise<import('./types.js').PageResult<import('./types.js').Project>>}
+ */
 export function getProjectList(params = {}) {
   return ajaxBackRaw('/projects', params);
 }
 
-/** 获取全部项目（逐页拉取，供项目选择器使用） */
+/**
+ * 获取全部项目（逐页拉取，供项目选择器使用）
+ * @returns {Promise<import('./types.js').Project[]>}
+ */
 export function getAllProjects() {
   return ajaxBackAll('/projects', {}, { pageSize: 200 });
 }
 
-/** 新增项目 */
+/**
+ * 新增项目
+ * @returns {Promise<import('./types.js').Project>}
+ */
 export function addProject(data) {
   return ajaxPostBack('/projects', data);
 }
 
-/** 更新项目 */
+/**
+ * 更新项目
+ * @returns {Promise<import('./types.js').Project>}
+ */
 export function editProject(data) {
   return ajaxPutBack(`/projects/${data.id}`, data);
 }
 
-/** 删除项目 */
+/**
+ * 删除项目
+ * @returns {Promise<unknown>}
+ */
 export function removeProject(id) {
   return ajaxDeleteBack(`/projects/${id}`);
 }
 
-/** 导出项目数据包（zip：数据表 + 附件），返回 { blob, filename } */
+/**
+ * 导出项目数据包（zip：数据表 + 附件），返回 { blob, filename }
+ * @returns {Promise<{blob: Blob, filename: string}>}
+ */
 export async function exportProjectZip(projectId) {
   const headers = {};
   const token = getAuthToken();
@@ -47,7 +65,10 @@ export async function exportProjectZip(projectId) {
   return { blob, filename };
 }
 
-/** 导入项目数据包（zip 二进制；全量替换目标项目数据） */
+/**
+ * 导入项目数据包（zip 二进制；全量替换目标项目数据）
+ * @returns {Promise<unknown>}
+ */
 export async function importProjectZip(projectId, file) {
   const headers = { 'Content-Type': 'application/zip' };
   const token = getAuthToken();

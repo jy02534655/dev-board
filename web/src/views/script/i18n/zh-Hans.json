@@ -93,6 +93,14 @@
       "other": "其他模板",
       "tags": "标签模板"
     },
+    "templateName": {
+      "unit": "单元测试-",
+      "e2e": "端到端-",
+      "humanSim": "仿真人-",
+      "audit": "审计-",
+      "resident": "常驻-",
+      "other": "其他-"
+    },
     "approvalTitle": "待确认操作（MCP 发起）",
     "approvalUpdate": "更新脚本",
     "approvalDelete": "删除脚本",

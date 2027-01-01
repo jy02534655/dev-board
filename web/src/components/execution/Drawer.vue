@@ -8,12 +8,12 @@
           <el-tag size="small" :type="statusType" effect="dark">{{ statusLabel }}</el-tag>
           <span v-if="summary.exit_code !== null && summary.exit_code !== undefined" class="mono">exit {{ summary.exit_code }}</span>
           <span v-if="summary.duration_ms" class="mono">{{ (summary.duration_ms / 1000).toFixed(1) }}s</span>
-          <span v-if="summary.attempt > 1" class="mono">第 {{ summary.attempt }}/{{ summary.max_attempts }} 次</span>
+          <span v-if="summary.attempt > 1" class="mono">{{ $t('testrun.execAttempt', { n: summary.attempt, max: summary.max_attempts }) }}</span>
         </div>
         <div class="exec-summary__liner">{{ summary.one_liner || '-' }}</div>
         <div class="exec-summary__meta mono">
           <span v-if="summary.trigger_source">{{ $t('testrun.trigger.' + summary.trigger_source) }}</span>
-          <span v-if="summary.stdout_lines !== undefined">stdout {{ summary.stdout_lines }} 行</span>
+          <span v-if="summary.stdout_lines !== undefined">{{ $t('testrun.execStdoutLines', { n: summary.stdout_lines }) }}</span>
           <span v-if="summary.output_bytes !== undefined">{{ (summary.output_bytes / 1024).toFixed(1) }} KB</span>
           <span v-if="summary.truncated" class="warn">{{ $t('testrun.truncated') }}</span>
         </div>
@@ -29,6 +29,8 @@
       </div>
 
       <!-- 日志区 -->
+      <!-- 日志文本经 escapeHtml 转义后拼接固定 span -->
+      <!-- eslint-disable-next-line vue/no-v-html -->
       <div ref="logBox" class="exec-log" v-html="logHtml"></div>
 
       <!-- 对比结果 -->
@@ -150,7 +152,7 @@ async function doCompare() {
       rows.push(t('testrun.compare.envDiff') + ': ' + Object.entries(d.env_diff).map(([k, v]) => `${k}: ${v[0]} → ${v[1]}`).join('；'));
     }
     if (d.output_diff?.first_divergence) {
-      rows.push(`${t('testrun.compare.firstDivergence')}: 第 ${d.output_diff.first_divergence.line} 行`);
+      rows.push(`${t('testrun.compare.firstDivergence')}: ${t('testrun.compare.lineNo', { line: d.output_diff.first_divergence.line })}`);
     }
     compareText.value = rows.join('\n');
     compareVisible.value = true;
@@ -161,7 +163,7 @@ async function doReplay() {
   try {
     await ajaxPostBack(`/test-runs/${encodeURIComponent(props.runId)}/replay`, { confirm: true, project_id: props.projectId || undefined });
     ElMessage.success(t('testrun.replayStarted'));
-    lines.value.push({ stream: 'stdout', text: `[重放] 已按快照参数重新排队执行` });
+    lines.value.push({ stream: 'stdout', text: t('testrun.replayQueued') });
   } catch { /* 错误已由 request 提示 */ }
 }
 

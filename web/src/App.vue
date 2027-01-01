@@ -28,7 +28,7 @@
             <el-option v-for="l in locales" :key="l.value" :label="l.label" :value="l.value" />
           </el-select>
           <el-select v-model="theme" size="small" style="width:110px" @change="applyTheme">
-            <el-option v-for="t in themeOptions" :key="t.value" :label="t.label" :value="t.value" />
+            <el-option v-for="opt in themeOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
           </el-select>
           <el-button size="small" :icon="Key" text :title="$t('common.tokenTitle')" @click="configToken">{{ $t('common.token') }}</el-button>
           <a
@@ -64,6 +64,15 @@
         </aside>
 
         <main class="content">
+          <!-- 后端不可用引导态：空列表 + 错误 toast 容易被误判为数据丢失，这里给出明确提示与重试入口 -->
+          <div v-if="loadError" class="service-offline" role="alert">
+            <el-icon class="service-offline__icon"><Warning /></el-icon>
+            <div class="service-offline__body">
+              <div class="service-offline__title">{{ $t('common.serviceOfflineTitle') }}</div>
+              <div class="service-offline__desc">{{ $t('common.serviceOfflineDesc') }}</div>
+            </div>
+            <el-button type="primary" :loading="projectsLoading" @click="retryLoadProjects">{{ $t('common.retry') }}</el-button>
+          </div>
           <router-view v-slot="{ Component }">
             <transition name="fade-page" mode="out-in">
               <keep-alive :max="4">
@@ -106,50 +115,38 @@ import { useProjectStore } from '@/composition/projectStore';
 import { getAuthToken, setAuthToken } from '@/utils/request';
 
 const route = useRoute();
-const { locale } = useI18n({ useScope: 'global' });
+const { t, locale } = useI18n({ useScope: 'global' });
 
-const { projects, currentProjectId, loadProjects, selectProject } = useProjectStore();
+const { projects, currentProjectId, loadProjects, selectProject, loading: projectsLoading, loadError } = useProjectStore();
+const retryLoadProjects = () => loadProjects(true);
 
-const locales = [
-  { value: 'zh-Hans', label: '简体中文' },
-  { value: 'en', label: 'English' },
-];
+const locales = computed(() => [
+  { value: 'zh-Hans', label: t('common.langZh') },
+  { value: 'en', label: t('common.langEn') },
+]);
 
 const elLocale = computed(() => ({ 'zh-Hans': zhCn, en: enLoc }[locale.value] || zhCn));
 
-const themeOptions = [
-  { value: 'light', label: '暖白' },
-  { value: 'sage', label: '森林' },
-  { value: 'ocean', label: '海洋' },
-  { value: 'dark', label: '暗黑' },
-];
+const themeOptions = computed(() => [
+  { value: 'light', label: t('common.themeLight') },
+  { value: 'sage', label: t('common.themeSage') },
+  { value: 'ocean', label: t('common.themeOcean') },
+  { value: 'dark', label: t('common.themeDark') },
+]);
 
 const theme = ref('light');
 // 访问令牌配置：仅当服务端设置了 DEVBOARD_TOKEN 时需要填写（保存在本机 localStorage）
 const configToken = async () => {
   try {
     const { value } = await ElMessageBox.prompt(
-      tGlobal('common.tokenPrompt'),
-      tGlobal('common.tokenTitle'),
-      { inputValue: getAuthToken(), inputPlaceholder: 'DEVBOARD_TOKEN', confirmButtonText: tGlobal('common.confirm'), cancelButtonText: tGlobal('common.cancel') },
+      t('common.tokenPrompt'),
+      t('common.tokenTitle'),
+      { inputValue: getAuthToken(), inputPlaceholder: 'DEVBOARD_TOKEN', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') },
     );
     setAuthToken(String(value || '').trim());
     location.reload();
   } catch { /* 取消 */ }
 };
-const tGlobal = (key) => locale.value === 'en' ? ({
-  'common.token': 'Access token',
-  'common.tokenTitle': 'Access token',
-  'common.tokenPrompt': 'Enter DEVBOARD_TOKEN (leave empty to clear). The token is stored only in this browser.',
-  'common.confirm': 'OK',
-  'common.cancel': 'Cancel',
-}[key] || key) : ({
-  'common.token': '访问令牌',
-  'common.tokenTitle': '访问令牌',
-  'common.tokenPrompt': '请输入服务端 DEVBOARD_TOKEN（留空表示清除）。令牌只保存在本机浏览器。',
-  'common.confirm': '确定',
-  'common.cancel': '取消',
-}[key] || key);
 
 const applyTheme = (val) => {
   const html = document.documentElement;
@@ -238,4 +235,18 @@ onMounted(async () => {
   border-radius: 50%;
   font-size: 20px;
 }
+.service-offline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--warning, #e6a23c);
+  border-radius: var(--radius, 8px);
+  background: var(--bg-secondary, #fafafa);
+}
+.service-offline__icon { flex: none; font-size: 22px; color: var(--warning, #e6a23c); }
+.service-offline__body { flex: 1; min-width: 0; }
+.service-offline__title { font-size: 14px; font-weight: 600; color: var(--text-primary, #1f2937); margin-bottom: 2px; }
+.service-offline__desc { font-size: 12px; color: var(--text-secondary, #6b7280); line-height: 1.5; }
 </style>

@@ -210,11 +210,10 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Search, Document, VideoPlay, CircleCheck, Warning } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
-import { registerPageRefresher } from '@/composition/table/pageRefresh';
+import { useEntityList } from '@/composition/table/useEntityList';
 import {
   getRequirementList, getRequirementSummary, batchArchiveRequirements,
-  cleanupRequirementLinks, addRequirement, editRequirement, removeRequirement, archiveRequirement,
+  cleanupRequirementLinks, removeRequirement, archiveRequirement,
 } from '@/api/requirement';
 import { getPlan } from '@/api/plan';
 import { useProjectStore } from '@/composition/projectStore';
@@ -242,69 +241,10 @@ const gapChips = ['no_test_case', 'no_test_record', 'no_acceptance', 'done_witho
 
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
 const queryDefaults = { q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: 'false', sortBy: 'updated_at', sortOrder: 'desc' };
-const qf = filtersFromQuery(route, queryDefaults);
-const filters = reactive({
-  q: qf.q,
-  kind: qf.kind,
-  derived: qf.derived,
-  gap: qf.gap,
-  sortClosure: qf.sortClosure === 'true',
-  sortBy: qf.sortBy || 'updated_at',
-  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
-});
 const sortFields = ['updated_at', 'created_at', 'id', 'title', 'status', 'category', 'derived_status'];
 
-// 把当前筛选写回地址栏（router.replace，不产生历史记录）
-const filterQuery = computed(() => ({
-  q: filters.q,
-  kind: filters.kind,
-  derived: filters.derived,
-  gap: filters.gap,
-  sortClosure: filters.sortClosure,
-  sortBy: filters.sortBy,
-  sortOrder: filters.sortOrder,
-}));
-const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
-
-// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
-const applyView = (q) => {
-  filters.q = String(q.q || '');
-  filters.kind = kinds.includes(q.kind) ? String(q.kind) : 'requirement';
-  filters.derived = String(q.derived || 'all');
-  filters.gap = String(q.gap || '');
-  filters.sortClosure = q.sortClosure === true || q.sortClosure === 'true';
-  filters.sortBy = String(q.sortBy || 'updated_at');
-  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
-  search();
-};
-const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
-const selected = ref([]);
-const batchBusy = ref(false);
-const promptBusy = ref(false);
-const cleaning = ref(false);
-
-const dataStore = compositionTableData({
-  requestFun: getRequirementList,
-  defaultParams: {},
-  transformParams: (p) => ({
-    ...(p || {}),
-    project_id: currentProjectId.value || undefined,
-    kind: filters.kind || undefined,
-    derived: filters.kind === 'requirement' && filters.derived !== 'all' ? filters.derived : undefined,
-    gap: filters.gap || undefined,
-    sort: filters.sortClosure ? 'closure' : undefined,
-    sort_by: filters.sortClosure ? undefined : filters.sortBy,
-    sort_order: filters.sortClosure ? undefined : filters.sortOrder,
-  }),
-  pageSize: 24,
-  pageSizes: [12, 24, 36, 48, 60, 96],
-  pageSizeKey: 'requirements',
-});
-
 // 统计走后端聚合，不再为了计数把全量需求拉一遍
-const summaryCounts = computed(() => summary.value.derived || {});
-const gapCounts = computed(() => summary.value.gaps || {});
-
+const summary = ref({ total: 0, derived: {}, gaps: {}, stale_link_count: 0 });
 const loadSummary = async () => {
   if (!currentProjectId.value) {
     summary.value = { total: 0, derived: {}, gaps: {}, stale_link_count: 0 };
@@ -318,11 +258,73 @@ const loadSummary = async () => {
   }
 };
 
-const search = () => {
-  if (!currentProjectId.value) return;
-  syncQuery();
-  return Promise.all([dataStore.loadByParams({ q: filters.q.trim() || undefined }), loadSummary()]);
-};
+// 筛选条件 ↔ URL query 同步、SavedViews、查询/重置/统计统一走 useEntityList
+const { filters, filterQuery, applyView, search, resetFilters, dataStore } = useEntityList({
+  queryDefaults,
+  createFilters: (qf) => reactive({
+    q: qf.q,
+    kind: qf.kind,
+    derived: qf.derived,
+    gap: qf.gap,
+    sortClosure: qf.sortClosure === 'true',
+    sortBy: qf.sortBy || 'updated_at',
+    sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+  }),
+  filterQuery: (f) => ({
+    q: f.q,
+    kind: f.kind,
+    derived: f.derived,
+    gap: f.gap,
+    sortClosure: f.sortClosure,
+    sortBy: f.sortBy,
+    sortOrder: f.sortOrder,
+  }),
+  applyViewValues: (q, f) => {
+    f.q = String(q.q || '');
+    f.kind = kinds.includes(q.kind) ? String(q.kind) : 'requirement';
+    f.derived = String(q.derived || 'all');
+    f.gap = String(q.gap || '');
+    f.sortClosure = q.sortClosure === true || q.sortClosure === 'true';
+    f.sortBy = String(q.sortBy || 'updated_at');
+    f.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+  },
+  buildParams: (f) => ({ q: f.q.trim() || undefined }),
+  createDataStore: (f) => compositionTableData({
+    requestFun: getRequirementList,
+    defaultParams: {},
+    transformParams: (p) => ({
+      ...(p || {}),
+      project_id: currentProjectId.value || undefined,
+      kind: f.kind || undefined,
+      derived: f.kind === 'requirement' && f.derived !== 'all' ? f.derived : undefined,
+      gap: f.gap || undefined,
+      sort: f.sortClosure ? 'closure' : undefined,
+      sort_by: f.sortClosure ? undefined : f.sortBy,
+      sort_order: f.sortClosure ? undefined : f.sortOrder,
+    }),
+    pageSize: 24,
+    pageSizes: [12, 24, 36, 48, 60, 96],
+    pageSizeKey: 'requirements',
+  }),
+  fetchCounts: () => loadSummary(),
+  resetValues: (f) => {
+    f.q = '';
+    f.kind = 'requirement';
+    f.derived = 'all';
+    f.gap = '';
+    f.sortClosure = false;
+    f.sortBy = 'updated_at';
+    f.sortOrder = 'desc';
+  },
+  projectId: currentProjectId,
+});
+const selected = ref([]);
+const batchBusy = ref(false);
+const promptBusy = ref(false);
+const cleaning = ref(false);
+
+const summaryCounts = computed(() => summary.value.derived || {});
+const gapCounts = computed(() => summary.value.gaps || {});
 
 const onKindChange = () => {
   filters.derived = 'all';
@@ -344,9 +346,9 @@ const generatePrompt = async (type) => {
   const items = dataStore.data.filter((r) => selected.value.includes(r.key));
   let text = '';
   if (type === 'mergePlan') {
-    text = `请为以下 ${items.length} 条需求合并建立一个开发计划：\n${items.map((r) => `- [${r.id}] ${r.title}${r.category ? '（' + r.category + '）' : ''}`).join('\n')}`;
+    text = `${t('requirement.promptMergeTitle', { count: items.length })}\n${items.map((r) => `- [${r.id}] ${r.title}${r.category ? t('requirement.promptCategory', { category: r.category }) : ''}`).join('\n')}`;
   } else if (type === 'archiveMeta') {
-    text = `请将以下 ${items.length} 条元需求/决策/异常归档处理：\n${items.map((r) => `- [${r.id}] ${r.title}`).join('\n')}`;
+    text = `${t('requirement.promptArchiveTitle', { count: items.length })}\n${items.map((r) => `- [${r.id}] ${r.title}`).join('\n')}`;
   }
   try { await navigator.clipboard.writeText(text); ElMessage.success(t('requirement.promptCopied')); }
   catch { ElMessage.error(t('requirement.promptCopyFailed')); }
@@ -387,16 +389,6 @@ const setDerived = (s) => {
 };
 const setGap = (g) => {
   filters.gap = filters.gap === g ? '' : g;
-  search();
-};
-const resetFilters = () => {
-  filters.q = '';
-  filters.kind = 'requirement';
-  filters.derived = 'all';
-  filters.gap = '';
-  filters.sortClosure = false;
-  filters.sortBy = 'updated_at';
-  filters.sortOrder = 'desc';
   search();
 };
 
@@ -510,8 +502,6 @@ const applyQuery = () => {
 watch(() => route.query.q, applyQuery);
 onMounted(applyQuery);
 
-// 浮动刷新按钮（App.vue）：重查列表 + 闭环统计
-registerPageRefresher(search);
 </script>
 
 <style scoped>

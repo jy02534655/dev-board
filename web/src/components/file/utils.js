@@ -1,13 +1,42 @@
 // file utils — 统一文件预览辅助（迁移自 codewhale）
 import { computed } from 'vue';
 import { marked } from 'marked';
-import hljs from 'highlight.js';
+import hljs from 'highlight.js/lib/core';
+import javascript from 'highlight.js/lib/languages/javascript';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xml from 'highlight.js/lib/languages/xml';
+import css from 'highlight.js/lib/languages/css';
+import scss from 'highlight.js/lib/languages/scss';
+import less from 'highlight.js/lib/languages/less';
+import json from 'highlight.js/lib/languages/json';
+import yaml from 'highlight.js/lib/languages/yaml';
+import ini from 'highlight.js/lib/languages/ini';
+import bash from 'highlight.js/lib/languages/bash';
+import powershell from 'highlight.js/lib/languages/powershell';
+import python from 'highlight.js/lib/languages/python';
+import go from 'highlight.js/lib/languages/go';
+import rust from 'highlight.js/lib/languages/rust';
+import java from 'highlight.js/lib/languages/java';
+import kotlin from 'highlight.js/lib/languages/kotlin';
+import swift from 'highlight.js/lib/languages/swift';
+import php from 'highlight.js/lib/languages/php';
+import sql from 'highlight.js/lib/languages/sql';
+import markdown from 'highlight.js/lib/languages/markdown';
 import { safeUrl } from './safeUrl';
 export { safeUrl };
 
+// 按需注册常用语言（覆盖预览支持的代码扩展名），避免 highlight.js 全量语言包（约 1MB）进入首屏
+const LANGUAGES = {
+  javascript, typescript, xml, css, scss, less, json, yaml, ini, bash,
+  powershell, python, go, rust, java, kotlin, swift, php, sql, markdown,
+};
+for (const [name, lang] of Object.entries(LANGUAGES)) hljs.registerLanguage(name, lang);
+
+// 扩展名 -> hljs 语言名（个别扩展名不在 hljs 别名表内）
+const EXT_LANGUAGE = { vue: 'xml', env: 'bash', sass: 'scss' };
+
 const markdownExtensions = ['md', 'markdown'];
 const codeExtensions = ['js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'json', 'css', 'scss', 'sass', 'less', 'html', 'vue', 'yml', 'yaml', 'toml', 'ini', 'sh', 'ps1', 'py', 'go', 'rs', 'java', 'kt', 'swift', 'php', 'sql', 'xml', 'env'];
-const textExtensions = ['txt', 'gitignore', 'npmrc', 'editorconfig'];
 
 marked.setOptions({ gfm: true, breaks: true });
 
@@ -86,7 +115,8 @@ export function renderMarkdown(content) {
 
 export function renderCodeAsHtml(content, filePath) {
   const code = String(content || '');
-  const lang = getFileExtension(filePath);
+  const ext = getFileExtension(filePath);
+  const lang = EXT_LANGUAGE[ext] || ext;
   if (lang && hljs.getLanguage(lang)) return hljs.highlight(code, { language: lang }).value;
   return hljs.highlightAuto(code).value;
 }

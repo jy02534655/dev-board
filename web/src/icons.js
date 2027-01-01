@@ -1,0 +1,73 @@
+// icons.js — 全局图标按需注册（仅注册模板中实际用到的 @element-plus/icons-vue 图标）
+// 原实现用 `import * as ElementPlusIconsVue` 全量注册，会把整个图标包（约数百 KB）打进首屏 chunk。
+import {
+  ArrowDown,
+  Calendar,
+  Check,
+  CircleCheck,
+  Close,
+  Collection,
+  CopyDocument,
+  Delete,
+  Document,
+  Download,
+  Edit,
+  Files,
+  Folder,
+  FolderOpened,
+  List,
+  Lock,
+  Plus,
+  QuestionFilled,
+  Rank,
+  Refresh,
+  Search,
+  Setting,
+  Share,
+  SortDown,
+  SortUp,
+  Switch,
+  Top,
+  Upload,
+  VideoPlay,
+  Warning,
+} from '@element-plus/icons-vue';
+
+const ICONS = {
+  ArrowDown,
+  Calendar,
+  Check,
+  CircleCheck,
+  Close,
+  Collection,
+  CopyDocument,
+  Delete,
+  Document,
+  Download,
+  Edit,
+  Files,
+  Folder,
+  FolderOpened,
+  List,
+  Lock,
+  Plus,
+  QuestionFilled,
+  Rank,
+  Refresh,
+  Search,
+  Setting,
+  Share,
+  SortDown,
+  SortUp,
+  Switch,
+  Top,
+  Upload,
+  VideoPlay,
+  Warning,
+};
+
+export function registerIcons(app) {
+  for (const [name, component] of Object.entries(ICONS)) {
+    app.component(name, component);
+  }
+}

@@ -102,7 +102,7 @@
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
-import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxPutBack } from '@/utils/request';
+import { ajaxBackAll, ajaxPostBack, ajaxPutBack } from '@/utils/request';
 import { compositionDialogForm } from '@/composition/dialog/Form';
 import { useProjectStore } from '@/composition/projectStore';
 

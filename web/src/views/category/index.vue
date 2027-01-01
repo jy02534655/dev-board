@@ -87,7 +87,6 @@ const loading = ref(false);
 const activeTab = ref('plan');
 const keyword = ref('');
 
-const groupMap = computed(() => Object.fromEntries(groups.value.map((g) => [g.entity, g])));
 const totalCount = computed(() => groups.value.reduce((s, g) => s + g.items.length, 0));
 
 const entityLabel = (entity) => ({ plan: t('category.entityPlan'), bug: t('category.entityBug'), doc: t('category.entityDoc') }[entity] || entity);

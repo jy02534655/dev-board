@@ -256,7 +256,6 @@ const milestoneType = (m) => ({ not_started: 'info', in_progress: 'warning', don
 const priorityType = (p) => ({ P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info' }[p] || 'info');
 
 // 状态分布环形图
-const STATUS_COLORS = { planning: '#909399', in_progress: '#e6a23c', done: '#67c23a' };
 const statusLegend = [
   { key: 'planning', color: '#909399' },
   { key: 'in_progress', color: '#e6a23c' },

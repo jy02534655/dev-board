@@ -4,6 +4,8 @@
     "selected": "Selected {n}",
     "promptSummarize": "Generate Summarize Prompt",
     "promptCopied": "Prompt copied to clipboard",
+    "promptSummaryTitle": "Please summarize the reproduction steps and root causes of the following {count} bugs:",
+    "promptSeverity": " ({severity})",
     "promptCopyFailed": "Copy failed, please copy manually",
     "titleLabel": "Title",
     "allProjects": "All Projects",

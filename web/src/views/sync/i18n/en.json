@@ -35,6 +35,7 @@
     "helpHttp": "Deploy a sync gateway speaking the push/pull protocol (Cloudflare D1 Worker / Fly.io / self-hosted VPS all work) and fill its URL; token optional. This mode has not been tested yet, use with caution.",
     "openTutorial": "Setup tutorial",
     "tutorialTitle": "Setup tutorial",
+    "streamError": "Sync stream request failed: {status}",
     "tutorialEmpty": "No illustrated tutorial for this provider yet",
     "imgD1AccountId": "Account ID: the 32-char hex string right after dash.cloudflare.com/ in the address bar",
     "imgD1TokenPerm": "Permission groups: expand Developer Platform → D1 → Edit",

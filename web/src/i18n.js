@@ -4,7 +4,8 @@ import { createI18n } from 'vue-i18n';
 const commonLocales = import.meta.glob('./locales/*.json', { eager: true });
 const moduleLocales = import.meta.glob('./views/*/i18n/*.json', { eager: true });
 
-const savedLocale = localStorage.getItem('devboard-locale') || 'zh-Hans';
+// localStorage 在非浏览器环境（如 vitest node 环境）不存在，读取时做兜底
+const savedLocale = (typeof localStorage !== 'undefined' && localStorage.getItem('devboard-locale')) || 'zh-Hans';
 
 const deepMerge = (target, source) => {
   if (!source || typeof source !== 'object') return target;
@@ -44,5 +45,5 @@ export function t(key) {
 
 export function setLocale(locale) {
   i18n.global.locale.value = locale;
-  localStorage.setItem('devboard-locale', locale);
+  if (typeof localStorage !== 'undefined') localStorage.setItem('devboard-locale', locale);
 }

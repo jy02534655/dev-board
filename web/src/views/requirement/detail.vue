@@ -177,7 +177,7 @@
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
-import { getRequirement, getRequirementChanges, archiveRequirement, addRequirement, editRequirement } from '@/api/requirement';
+import { getRequirement, getRequirementChanges, archiveRequirement } from '@/api/requirement';
 import CopyId from '@/components/CopyId.vue';
 // 详情展示 ai_opinion 字段（历史数据）
 
@@ -215,21 +215,6 @@ const canCreatePlan = computed(() => (
   req.value?.kind === 'requirement' && !['implemented', 'archived'].includes(req.value?.derived_status)
 ));
 
-const caseKey = (c) => {
-  const tc = c?.case;
-  if (typeof tc === 'string') return tc;
-  return tc?.id || tc?.name || `#${(c?.index || 0) + 1}`;
-};
-const caseTitle = (c) => {
-  const tc = c?.case;
-  return tc && typeof tc === 'object' ? (tc.title || '') : '';
-};
-const casePayload = (c) => ({
-  planId: c.plan_id,
-  planTitle: c.plan_title,
-  tc: c.case,
-  index: c.index,
-});
 const runType = (s) => ({
   running: 'warning', queued: 'info', retrying: 'warning', passed: 'success',
   failed: 'danger', skipped: 'info', error: 'danger',

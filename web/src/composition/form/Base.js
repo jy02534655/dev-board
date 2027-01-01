@@ -1,4 +1,5 @@
 import { getCurrentInstance } from 'vue';
+import { t } from '@/i18n';
 
 /**
  * compositionFormBase — 表单基础操作
@@ -10,7 +11,7 @@ export function compositionFormBase() {
   const validateForm = (formName = 'formRef') => {
     const form = vm.refs[formName];
     if (form) return form.validate();
-    return Promise.reject(new Error('表单实例未找到'));
+    return Promise.reject(new Error(t('common.formNotFound')));
   };
 
   const validateFieldForm = (fields, formName = 'formRef') => {

@@ -5,6 +5,8 @@ import { ajaxBackAll } from '@/utils/request';
 const projects = ref([]);
 const currentProjectId = ref(null);
 const loading = ref(false);
+// 后端不可用标记：页面据此展示「服务未连接 + 重试」引导态，避免被误判为数据丢失
+const loadError = ref(false);
 
 let _loaded = false;
 
@@ -24,8 +26,10 @@ export async function loadProjects(force = false) {
       currentProjectId.value = null;
     }
     _loaded = true; // 只有成功才标记，后端未启动时下次进入可重试
+    loadError.value = false;
   } catch {
-    /* 错误已由 request 层提示，保留 _loaded=false 允许重试 */
+    /* 错误已由 request 层提示，保留 _loaded=false 允许重试；置 loadError 让页面展示引导态 */
+    loadError.value = true;
   } finally {
     loading.value = false;
   }
@@ -52,6 +56,7 @@ export function useProjectStore() {
     currentProjectId,
     currentProject,
     loading,
+    loadError,
     loadProjects,
     selectProject,
     refreshProjects,

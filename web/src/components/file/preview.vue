@@ -11,7 +11,11 @@
       :closable="false"
       class="cw-file-preview__syntax"
     />
+    <!-- previewHtml 经 sanitizeHtml 消毒 -->
+    <!-- eslint-disable-next-line vue/no-v-html -->
     <div v-if="previewMode === 'markdown'" class="cw-file-preview__body skill-preview markdown-preview" v-html="previewHtml"></div>
+    <!-- previewCodeHtml 由 highlight.js 转义输出 -->
+    <!-- eslint-disable-next-line vue/no-v-html -->
     <pre v-else-if="previewMode === 'code'" class="cw-file-preview__body skill-preview code-preview"><code class="hljs" v-html="previewCodeHtml"></code></pre>
     <div v-else class="cw-file-preview__body skill-preview text-preview">{{ content }}</div>
   </div>

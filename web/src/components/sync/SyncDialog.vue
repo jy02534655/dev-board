@@ -139,12 +139,6 @@ const providerLabel = (name) => {
 };
 const onProviderChange = () => { lastResult.value = null; };
 const tokenPlaceholder = computed(() => (tokenConfigured.value ? t('sync.tokenConfigured') : t('sync.tokenPlaceholder')));
-const stateTagType = computed(() => ({ ok: 'success', error: 'danger', configured: 'info' }[state.value.last_status] || 'info'));
-const stateTagText = computed(() => ({ ok: t('sync.tagOk'), error: t('sync.tagError'), configured: t('sync.tagConfigured') }[state.value.last_status] || state.value.last_status));
-
-const formatTime = (iso) => {
-  try { return new Date(iso).toLocaleString('zh-CN', { hour12: false }); } catch { return iso; }
-};
 
 const loadProviders = async () => {
   try { providers.value = await getSyncProviders() || []; } catch { providers.value = []; }

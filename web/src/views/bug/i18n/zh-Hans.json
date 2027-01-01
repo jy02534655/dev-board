@@ -4,6 +4,8 @@
     "selected": "已选 {n} 条",
     "promptSummarize": "生成汇总 Prompt",
     "promptCopied": "Prompt 已复制到剪贴板",
+    "promptSummaryTitle": "请汇总以下 {count} 条 Bug 的复现步骤与根因：",
+    "promptSeverity": "（{severity}）",
     "promptCopyFailed": "复制失败，请手动选择",
     "titleLabel": "标题",
     "allProjects": "全部项目",

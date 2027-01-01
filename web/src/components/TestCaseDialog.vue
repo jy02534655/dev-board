@@ -18,9 +18,13 @@
         <span class="mono">{{ data.planId }}</span>
         <span v-if="data.planTitle" class="tc-from__title">{{ data.planTitle }}</span>
       </div>
+      <!-- 内容经 renderMarkdown -> sanitizeHtml 消毒 -->
+      <!-- eslint-disable-next-line vue/no-v-html -->
       <div v-if="detail" class="tc-body" v-html="renderMarkdown(detail)"></div>
       <el-descriptions v-else-if="fields.length" :column="1" border size="small">
         <el-descriptions-item v-for="f in fields" :key="f.label" :label="f.label">
+          <!-- inlineMd 内部先 escapeHtml 再拼接固定标签 -->
+          <!-- eslint-disable-next-line vue/no-v-html -->
           <span class="tc-field" v-html="inlineMd(f.value)"></span>
         </el-descriptions-item>
       </el-descriptions>

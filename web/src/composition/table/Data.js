@@ -24,7 +24,6 @@ import { assignIn, map } from 'lodash';
 
 export function compositionTableData({
   requestFun,
-  idKey = 'id',
   formRefName = 'formRef',
   addRefresh = false,
   transformParams,
@@ -32,7 +31,6 @@ export function compositionTableData({
   pageSize = 10,
   pageSizes = [10, 20, 40, 60, 80, 100],
   pageSizeKey = '',
-  gridOptions,
   ...config
 } = {}) {
   // 每页条数：优先读取本地记住的用户选择，其次用传入的默认值

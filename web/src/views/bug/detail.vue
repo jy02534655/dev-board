@@ -214,19 +214,16 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Document, Upload } from '@element-plus/icons-vue';
-import { ajaxBack, ajaxBackAll, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
-import { verifyBug, removeBug, setBugArchived, editBug, getBug, addBug } from '@/api/bug';
-import { addPlan } from '@/api/plan';import { compositionDialogBase } from '@/composition/dialog/Base';
+import { ajaxBackAll, ajaxPostBack, ajaxDeleteBack } from '@/utils/request';
+import { verifyBug, removeBug, setBugArchived } from '@/api/bug';
+import { compositionDialogBase } from '@/composition/dialog/Base';
 import FilePreview from '@/components/file/preview.vue';import CopyId from '@/components/CopyId.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const router = useRouter();
-const emit = defineEmits(['updated', 'edit']);
+const emit = defineEmits(['updated', 'edit', 'deleted']);
 
 const bug = ref(null);// AI 生成计划草稿const planSaving = ref(false);
-const planDraft = reactive({ title: '', category: '', priority: '', summary: '', acceptance: '' });const resetPlanDraft = () => {
-  Object.assign(planDraft, { title: '', category: '', priority: '', summary: '', acceptance: '' });
-};
 const attachments = ref([]);
 const attLoading = ref(false);
 const previewing = ref(null);

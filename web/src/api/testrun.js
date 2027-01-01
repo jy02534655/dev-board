@@ -3,17 +3,26 @@
  */
 import { ajaxBack, ajaxBackRaw, ajaxPostBack, getAuthToken, withAuthToken } from '@/utils/request';
 
-/** 获取测试记录列表（分页） */
+/**
+ * 获取测试记录列表（分页）
+ * @returns {Promise<import('./types.js').PageResult<import('./types.js').TestRun>>}
+ */
 export function getTestRunList(params = {}) {
   return ajaxBackRaw('/test-runs', params);
 }
 
-/** 获取单条测试记录 */
+/**
+ * 获取单条测试记录
+ * @returns {Promise<import('./types.js').TestRun>}
+ */
 export function getTestRun(id, projectId) {
   return ajaxBack(`/test-runs/${encodeURIComponent(id)}`, { project_id: projectId });
 }
 
-/** 一键清空测试记录（project 维度全删；有运行中记录时后端拒绝） */
+/**
+ * 一键清空测试记录（project 维度全删；有运行中记录时后端拒绝）
+ * @returns {Promise<unknown>}
+ */
 export function clearTestRuns(projectId) {
   return ajaxPostBack('/test-runs/clear', { project_id: projectId });
 }
@@ -22,6 +31,7 @@ export function clearTestRuns(projectId) {
  * SSE 订阅执行日志：GET /api/test-runs/:id/stream
  * onEvent(event, data) 回调；不可用时自动降级为轮询（每 800ms 拉状态，终态停）。
  * 返回 cancel() 函数。
+ * @returns {Promise<() => void>}
  */
 export function streamRun(id, { onEvent } = {}) {
   let es = null;

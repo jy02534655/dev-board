@@ -45,6 +45,8 @@
     "snapshotTimeout": "超时",
     "duration": "耗时",
     "attempt": "尝试",
+    "execAttempt": "第 {n}/{max} 次",
+    "execStdoutLines": "stdout {n} 行",
     "truncated": "已截断",
     "copySummary": "复制摘要",
     "copied": "摘要已复制",
@@ -57,10 +59,12 @@
       "durationDelta": "耗时差",
       "exitChanged": "退出码变化",
       "envDiff": "环境差异",
-      "firstDivergence": "首处分歧"
+      "firstDivergence": "首处分歧",
+      "lineNo": "第 {line} 行"
     },
     "replay": "重放",
     "replayStarted": "重放已排队",
+    "replayQueued": "[重放] 已按快照参数重新排队执行",
     "fullLog": "完整日志"
   }
 }

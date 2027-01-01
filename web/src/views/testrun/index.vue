@@ -117,8 +117,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
-import { registerPageRefresher } from '@/composition/table/pageRefresh';
+import { useEntityList } from '@/composition/table/useEntityList';
 import { getTestRunList, clearTestRuns } from '@/api/testrun';
 import { useProjectStore } from '@/composition/projectStore';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
@@ -130,40 +129,32 @@ const route = useRoute();
 const router = useRouter();
 
 const statuses = ['running', 'queued', 'retrying', 'passed', 'failed', 'skipped', 'error'];
-// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+// 筛选条件与 URL query 双向同步、查询与重置统一走 useEntityList
 const queryDefaults = { status: '', kind: '', sortBy: 'started_at', sortOrder: 'desc' };
-const qf = filtersFromQuery(route, queryDefaults);
 const sortFields = ['started_at', 'finished_at', 'duration_ms', 'status', 'kind', 'id'];
-const filters = reactive({
-  status: qf.status,
-  kind: qf.kind,
-  sortBy: qf.sortBy || 'started_at',
-  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+const { filters, dataStore, search, resetFilters } = useEntityList({
+  queryDefaults,
+  createFilters: (qf) => reactive({
+    status: qf.status,
+    kind: qf.kind,
+    sortBy: qf.sortBy || 'started_at',
+    sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+  }),
+  filterQuery: (f) => f,
+  buildParams: (f) => ({
+    status: f.status || undefined,
+    kind: f.kind || undefined,
+    sort_by: f.sortBy || undefined,
+    sort_order: f.sortOrder || undefined,
+  }),
+  createDataStore: () => compositionTableData({
+    requestFun: getTestRunList,
+    defaultParams: {},
+    transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+  }),
+  resetValues: (f) => { f.status = ''; f.kind = ''; f.sortBy = 'started_at'; f.sortOrder = 'desc'; },
+  projectId: currentProjectId,
 });
-
-// 把当前筛选写回地址栏（router.replace，不产生历史记录；run 等跳转参数原样保留）
-const syncQuery = () => syncFiltersToQuery(router, route, filters, queryDefaults);
-
-const dataStore = compositionTableData({
-  requestFun: getTestRunList,
-  defaultParams: {},
-  transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
-});
-
-const search = () => {
-  if (!currentProjectId.value) return;
-  syncQuery();
-  return dataStore.loadByParams({
-    status: filters.status || undefined,
-    kind: filters.kind || undefined,
-    sort_by: filters.sortBy || undefined,
-    sort_order: filters.sortOrder || undefined,
-  });
-};
-const resetFilters = () => { filters.status = ''; filters.kind = ''; filters.sortBy = 'started_at'; filters.sortOrder = 'desc'; search(); };
-
-// 浮动刷新按钮（App.vue）：重查当前记录列表
-registerPageRefresher(search);
 
 watch(currentProjectId, (id) => {
   if (!id) return;

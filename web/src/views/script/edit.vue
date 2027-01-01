@@ -76,12 +76,12 @@ const types = ['unit', 'e2e', 'human-sim', 'audit', 'resident', 'integration', '
 const gates = ['none', 'confirm'];
 // 新建脚本模板：选类型后自动填充名称/命令/类型，降低录入成本
 const templates = [
-  { type: 'unit', label: t('script.template.unit'), name: '单元测试-', command: 'check_all.cmd --gut --test=xxx.gd' },
-  { type: 'e2e', label: t('script.template.e2e'), name: '端到端-', command: 'run_e2e.cmd' },
-  { type: 'human-sim', label: t('script.template.humanSim'), name: '仿真人-', command: 'human_sim.cmd' },
-  { type: 'audit', label: t('script.template.audit'), name: '审计-', command: 'audit.cmd' },
-  { type: 'resident', label: t('script.template.resident'), name: '常驻-', command: '' },
-  { type: 'other', label: t('script.template.other'), name: '其他-', command: '' },
+  { type: 'unit', label: t('script.template.unit'), name: t('script.templateName.unit'), command: 'check_all.cmd --gut --test=xxx.gd' },
+  { type: 'e2e', label: t('script.template.e2e'), name: t('script.templateName.e2e'), command: 'run_e2e.cmd' },
+  { type: 'human-sim', label: t('script.template.humanSim'), name: t('script.templateName.humanSim'), command: 'human_sim.cmd' },
+  { type: 'audit', label: t('script.template.audit'), name: t('script.templateName.audit'), command: 'audit.cmd' },
+  { type: 'resident', label: t('script.template.resident'), name: t('script.templateName.resident'), command: '' },
+  { type: 'other', label: t('script.template.other'), name: t('script.templateName.other'), command: '' },
 ];
 const applyTemplate = (type) => {
   const tp = templates.find((x) => x.type === type);

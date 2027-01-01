@@ -169,6 +169,7 @@
                   size="small"
                   link
                   :type="row.archived ? 'warning' : 'info'"
+                  :loading="archivingIds.has(row.id)"
                   @click="onArchive(row)"
                 >
 {{ row.archived ? $t('bug.unarchive') : $t('bug.archive') }}
@@ -207,13 +208,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch } from 'vue';
+import { ref, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
-import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
-import { registerPageRefresher } from '@/composition/table/pageRefresh';
 import { compositionTableData } from '@/composition/table/Data';
+import { useEntityList } from '@/composition/table/useEntityList';
 import { getBugList, removeBug, getBugCategories, getBugStatusCounts, setBugArchived, checkBug } from '@/api/bug';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
@@ -233,63 +233,108 @@ const severities = ['critical', 'high', 'normal', 'low'];
 const statuses = ['open', 'in_progress', 'fixed', 'verified', 'closed', 'transferred', 'wont_fix', 'duplicate'];
 const tabNames = ['all', ...statuses, 'archived'];
 
-// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+// 筛选条件与 URL query 双向同步、tab 计数、SavedViews、查询/重置统一走 useEntityList
 const queryDefaults = { q: '', category: '', severity: '', focusOnly: 'false', showArchived: 'false', status: 'all', sortBy: 'created_at', sortOrder: 'desc' };
-const qf = filtersFromQuery(route, queryDefaults);
 const sortFields = ['created_at', 'updated_at', 'title', 'type', 'status', 'severity', 'focus', 'id'];
 
 const categories = ref([]);
-const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
-const statusCounts = reactive({ total: 0, counts: {}, archived: 0 });
-const filters = reactive({
-  q: qf.q,
-  category: qf.category,
-  status: activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value,
-  archived: activeTab.value === 'archived',
-  showArchived: qf.showArchived === 'true',
-  severity: qf.severity,
-  focusOnly: qf.focusOnly === 'true',
-  sortBy: qf.sortBy || 'created_at',
-  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
-});
-
-// 把当前筛选写回地址栏（router.replace，不产生历史记录；goToPlan 等跳转参数原样保留）
-const filterQuery = computed(() => ({
-  q: filters.q,
-  category: filters.category,
-  severity: filters.severity,
-  focusOnly: filters.focusOnly,
-  showArchived: filters.showArchived,
-  status: activeTab.value,
-  sortBy: filters.sortBy,
-  sortOrder: filters.sortOrder,
-}));
-const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
-
-// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
-const applyView = (q) => {
-  filters.q = String(q.q || '');
-  filters.category = String(q.category || '');
-  filters.severity = String(q.severity || '');
-  filters.focusOnly = q.focusOnly === true || q.focusOnly === 'true';
-  filters.showArchived = q.showArchived === true || q.showArchived === 'true';
-  filters.sortBy = String(q.sortBy || 'created_at');
-  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
-  activeTab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
-  filters.archived = activeTab.value === 'archived';
-  filters.status = activeTab.value === 'all' || activeTab.value === 'archived' ? '' : activeTab.value;
-  search();
-};
-
-// 每次加载都自动带上当前项目 id（刷新/分页/重新查询都不会丢项目过滤）
-const dataStore = compositionTableData({
-  requestFun: getBugList,
-  defaultParams: {},
-  transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
-  // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
-  pageSize: 24,
-  pageSizes: [12, 24, 36, 48, 60, 96],
-  pageSizeKey: 'bugs',
+const {
+  filters, activeTab, filterQuery, applyView, search, resetFilters, onTabChange, tabLabel, dataStore,
+  loadCounts: loadStatusCounts,
+} = useEntityList({
+  queryDefaults,
+  tabNames,
+  createFilters: (qf, tab) => reactive({
+    q: qf.q,
+    category: qf.category,
+    status: tab === 'all' || tab === 'archived' ? '' : tab,
+    archived: tab === 'archived',
+    showArchived: qf.showArchived === 'true',
+    severity: qf.severity,
+    focusOnly: qf.focusOnly === 'true',
+    sortBy: qf.sortBy || 'created_at',
+    sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+  }),
+  filterQuery: (f, tab) => ({
+    q: f.q,
+    category: f.category,
+    severity: f.severity,
+    focusOnly: f.focusOnly,
+    showArchived: f.showArchived,
+    status: tab,
+    sortBy: f.sortBy,
+    sortOrder: f.sortOrder,
+  }),
+  applyViewValues: (q, f, tab) => {
+    f.q = String(q.q || '');
+    f.category = String(q.category || '');
+    f.severity = String(q.severity || '');
+    f.focusOnly = q.focusOnly === true || q.focusOnly === 'true';
+    f.showArchived = q.showArchived === true || q.showArchived === 'true';
+    f.sortBy = String(q.sortBy || 'created_at');
+    f.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+    tab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
+    f.archived = tab.value === 'archived';
+    f.status = tab.value === 'all' || tab.value === 'archived' ? '' : tab.value;
+  },
+  buildParams: (f) => ({
+    q: f.q ? f.q.trim() : undefined,
+    category: f.category || undefined,
+    status: f.status || undefined,
+    severity: f.severity || undefined,
+    focus: f.focusOnly ? true : undefined,
+    // 默认只看未归档；「显示已归档」开关开启（archived=all）时展示全部；已归档 tab 只看向归档
+    archived: f.archived ? true : (f.showArchived ? 'all' : false),
+    sort_by: f.sortBy || undefined,
+    sort_order: f.sortOrder || undefined,
+  }),
+  createDataStore: () => compositionTableData({
+    requestFun: getBugList,
+    defaultParams: {},
+    transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+    // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
+    pageSize: 24,
+    pageSizes: [12, 24, 36, 48, 60, 96],
+    pageSizeKey: 'bugs',
+  }),
+  statusCountsInit: { total: 0, counts: {}, archived: 0 },
+  fetchCounts: async (f, tab, counts) => {
+    if (!currentProjectId.value) return;
+    try {
+      const res = await getBugStatusCounts({
+        project_id: currentProjectId.value,
+        q: f.q.trim() || undefined,
+        category: f.category || undefined,
+        severity: f.severity || undefined,
+        focus: f.focusOnly ? true : undefined,
+      });
+      counts.total = res?.total ?? 0;
+      counts.counts = res?.counts || {};
+      counts.archived = res?.archived ?? 0;
+    } catch { counts.total = 0; counts.counts = {}; counts.archived = 0; }
+  },
+  tabLabel: (name, counts) => {
+    const base = name === 'all' ? t('bug.filter.allStatuses')
+      : name === 'archived' ? t('bug.filter.archivedTab')
+        : t('bug.status.' + name);
+    const count = name === 'all' ? counts.total
+      : name === 'archived' ? counts.archived
+        : (counts.counts[name] || 0);
+    return `${base}（${count}）`;
+  },
+  tabChange: (name, f) => {
+    f.archived = name === 'archived';
+    f.status = name === 'all' || name === 'archived' ? '' : name;
+  },
+  resetValues: (f, tab) => {
+    f.q = ''; f.category = ''; f.severity = ''; f.focusOnly = false;
+    f.sortBy = 'created_at'; f.sortOrder = 'desc';
+    tab.value = 'all';
+    f.status = '';
+    f.archived = false;
+    f.showArchived = false;
+  },
+  projectId: currentProjectId,
 });
 
 const selected = ref([]);
@@ -302,23 +347,11 @@ const generatePrompt = async () => {
   if (!selected.value.length) return;
   promptBusy.value = true;
   const items = dataStore.data.filter((r) => selected.value.includes(r.id));
-  const text = `请汇总以下 ${items.length} 条 Bug 的复现步骤与根因：\n${items.map((r) => `- [${r.id}] ${r.title}${r.severity ? '（' + r.severity + '）' : ''}`).join('\n')}`;
+  const text = `${t('bug.promptSummaryTitle', { count: items.length })}\n${items.map((r) => `- [${r.id}] ${r.title}${r.severity ? t('bug.promptSeverity', { severity: r.severity }) : ''}`).join('\n')}`;
   try { await navigator.clipboard.writeText(text); ElMessage.success(t('bug.promptCopied')); }
   catch { ElMessage.error(t('bug.promptCopyFailed')); }
   finally { promptBusy.value = false; }
 };
-
-const buildParams = () => ({
-  q: filters.q ? filters.q.trim() : undefined,
-  category: filters.category || undefined,
-  status: filters.status || undefined,
-  severity: filters.severity || undefined,
-  focus: filters.focusOnly ? true : undefined,
-  // 默认只看未归档；「显示已归档」开关开启（archived=all）时展示全部；已归档 tab 只看向归档
-  archived: filters.archived ? true : (filters.showArchived ? 'all' : false),
-  sort_by: filters.sortBy || undefined,
-  sort_order: filters.sortOrder || undefined,
-});
 
 const onShowArchivedChange = () => {
   if (filters.showArchived && filters.archived) {
@@ -328,56 +361,6 @@ const onShowArchivedChange = () => {
   }
   search();
 };
-
-const loadStatusCounts = async () => {
-  if (!currentProjectId.value) return;
-  try {
-    const res = await getBugStatusCounts({
-      project_id: currentProjectId.value,
-      q: filters.q.trim() || undefined,
-      category: filters.category || undefined,
-      severity: filters.severity || undefined,
-      focus: filters.focusOnly ? true : undefined,
-    });
-    statusCounts.total = res?.total ?? 0;
-    statusCounts.counts = res?.counts || {};
-    statusCounts.archived = res?.archived ?? 0;
-  } catch { statusCounts.total = 0; statusCounts.counts = {}; statusCounts.archived = 0; }
-};
-
-const tabLabel = (name) => {
-  const base = name === 'all' ? t('bug.filter.allStatuses')
-    : name === 'archived' ? t('bug.filter.archivedTab')
-      : t('bug.status.' + name);
-  const count = name === 'all' ? statusCounts.total
-    : name === 'archived' ? statusCounts.archived
-      : (statusCounts.counts[name] || 0);
-  return `${base}（${count}）`;
-};
-
-const onTabChange = (name) => {
-  filters.archived = name === 'archived';
-  filters.status = name === 'all' || name === 'archived' ? '' : name;
-  search();
-};
-
-const search = () => {
-  if (!currentProjectId.value) return;
-  syncQuery();
-  return Promise.all([dataStore.loadByParams(buildParams()), loadStatusCounts()]);
-};
-const resetFilters = () => {
-  filters.q = ''; filters.category = ''; filters.severity = ''; filters.focusOnly = false;
-  filters.sortBy = 'created_at'; filters.sortOrder = 'desc';
-  activeTab.value = 'all';
-  filters.status = '';
-  filters.archived = false;
-  filters.showArchived = false;
-  search();
-};
-
-// 浮动刷新按钮（App.vue）：重查列表 + 状态计数
-registerPageRefresher(search);
 
 const loadCategories = async (pid) => {
   if (!pid) { categories.value = []; return; }
@@ -418,10 +401,22 @@ const onCheck = async (row) => {
   loadStatusCounts();
 };
 
+// 乐观更新：点击后立即翻转本地状态，失败回滚；成功后再刷新列表与计数
+const archivingIds = reactive(new Set());
 const onArchive = async (row) => {
-  await setBugArchived(row.id, !row.archived, row.project_id);
-  ElMessage.success(t('message.saveSuccess'));
-  search();
+  if (archivingIds.has(row.id)) return;
+  archivingIds.add(row.id);
+  const prev = row.archived;
+  row.archived = !prev;
+  try {
+    await setBugArchived(row.id, !prev, row.project_id);
+    ElMessage.success(t('message.saveSuccess'));
+    search();
+  } catch {
+    row.archived = prev; // 失败回滚，错误提示由 request 层统一处理
+  } finally {
+    archivingIds.delete(row.id);
+  }
 };
 
 const onDataChanged = () => {

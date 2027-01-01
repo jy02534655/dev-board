@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n({ useScope: 'global' });
@@ -50,7 +50,7 @@ const HELP_KEY = {
 };
 
 const title = computed(() => {
-  const label = { turso: 'Turso', cloudflare: 'Cloudflare D1', supabase: 'Supabase', http: 'HTTP 网关' }[props.provider];
+  const label = props.provider ? t(`sync.${props.provider}`) : '';
   return `${t('sync.tutorialTitle')}${label ? ' · ' + label : ''}`;
 });
 

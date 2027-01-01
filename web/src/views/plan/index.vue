@@ -134,10 +134,11 @@
                 <el-button size="small" link type="primary" @click="openDetail(row)">{{ $t('plan.detail') }}</el-button>
                 <el-button size="small" link type="primary" @click="dialogCtrl.showEditDialog(row)">{{ $t('common.edit') }}</el-button>
                 <el-button
-                  v-if="row.status !== 'done' && row.status !== 'archived'"
+                  v-if="markingIds.has(row.id) || (row.status !== 'done' && row.status !== 'archived')"
                   size="small"
                   link
                   type="success"
+                  :loading="markingIds.has(row.id)"
                   @click="onMarkDone(row)"
                 >
 {{ $t('plan.markDone') }}
@@ -172,15 +173,14 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onDeactivated, nextTick } from 'vue';
+import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import { Plus, Search, Document, List, Warning, Setting, Files, VideoPlay } from '@element-plus/icons-vue';
 import { compositionTableData } from '@/composition/table/Data';
-import { filtersFromQuery, syncFiltersToQuery } from '@/composition/table/querySync';
-import { registerPageRefresher } from '@/composition/table/pageRefresh';
-import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, addPlan, editPlan, verifyPlan } from '@/api/plan';
+import { useEntityList } from '@/composition/table/useEntityList';
+import { getPlanList, getPlan, getPlanCategories, getPlanStatusCounts, removePlan, editPlan, verifyPlan } from '@/api/plan';
 import { compositionDialogContainer } from '@/composition/dialog/Container';
 import { useProjectStore } from '@/composition/projectStore';
 import PlanEdit from './edit.vue';
@@ -201,110 +201,90 @@ const tabNames = ['all', ...statuses];
 const priorities = ['P0', 'P1', 'P2', 'P3'];
 const gapOptions = ['no_requirement', 'no_test_case', 'no_test_record', 'no_pass'];
 
-// 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
+// 筛选条件与 URL query 双向同步、tab 计数、SavedViews、查询/重置统一走 useEntityList
 const queryDefaults = { q: '', category: '', priority: '', gap: '', status: 'all', sortBy: 'created_at', sortOrder: 'desc' };
-const qf = filtersFromQuery(route, queryDefaults);
 const sortFields = ['created_at', 'updated_at', 'title', 'category', 'priority', 'status', 'id'];
 
 const categories = ref([]);
-const activeTab = ref(tabNames.includes(qf.status) ? qf.status : 'all');
-const statusCounts = reactive({ total: 0, counts: {} });
-const filters = reactive({
-  q: qf.q,
-  category: qf.category,
-  status: activeTab.value === 'all' ? '' : activeTab.value,
-  priority: qf.priority,
-  gap: qf.gap,
-  sortBy: qf.sortBy || 'created_at',
-  sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+const {
+  filters, activeTab, filterQuery, applyView, search, resetFilters, onTabChange, tabLabel, dataStore,
+  loadCounts: loadStatusCounts,
+} = useEntityList({
+  queryDefaults,
+  tabNames,
+  createFilters: (qf, tab) => reactive({
+    q: qf.q,
+    category: qf.category,
+    status: tab === 'all' ? '' : tab,
+    priority: qf.priority,
+    gap: qf.gap,
+    sortBy: qf.sortBy || 'created_at',
+    sortOrder: qf.sortOrder === 'asc' ? 'asc' : 'desc',
+  }),
+  filterQuery: (f, tab) => ({
+    q: f.q,
+    category: f.category,
+    priority: f.priority,
+    gap: f.gap,
+    status: tab,
+    sortBy: f.sortBy,
+    sortOrder: f.sortOrder,
+  }),
+  applyViewValues: (q, f, tab) => {
+    f.q = String(q.q || '');
+    f.category = String(q.category || '');
+    f.priority = String(q.priority || '');
+    f.gap = String(q.gap || '');
+    f.sortBy = String(q.sortBy || 'created_at');
+    f.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
+    tab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
+    f.status = tab.value === 'all' ? '' : tab.value;
+  },
+  buildParams: (f) => ({
+    q: f.q ? f.q.trim() : undefined,
+    category: f.category || undefined,
+    status: f.status || undefined,
+    priority: f.priority || undefined,
+    gap: f.gap || undefined,
+    sort_by: f.sortBy || undefined,
+    sort_order: f.sortOrder || undefined,
+  }),
+  createDataStore: () => compositionTableData({
+    requestFun: getPlanList,
+    defaultParams: {},
+    transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
+    // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
+    pageSize: 24,
+    pageSizes: [12, 24, 36, 48, 60, 96],
+    pageSizeKey: 'plans',
+  }),
+  statusCountsInit: { total: 0, counts: {} },
+  fetchCounts: async (f, tab, counts) => {
+    if (!currentProjectId.value) return;
+    try {
+      const res = await getPlanStatusCounts({
+        project_id: currentProjectId.value,
+        q: f.q.trim() || undefined,
+        category: f.category || undefined,
+        priority: f.priority || undefined,
+      });
+      counts.total = res?.total ?? 0;
+      counts.counts = res?.counts || {};
+    } catch { counts.total = 0; counts.counts = {}; }
+  },
+  tabLabel: (name, counts) => {
+    const base = name === 'all' ? t('plan.filter.allStatuses') : t('plan.status.' + name);
+    const count = name === 'all' ? counts.total : (counts.counts[name] || 0);
+    return `${base}（${count}）`;
+  },
+  resetValues: (f, tab) => {
+    f.q = ''; f.category = ''; f.priority = ''; f.gap = '';
+    f.sortBy = 'created_at'; f.sortOrder = 'desc';
+    tab.value = 'all';
+    f.status = '';
+  },
+  projectId: currentProjectId,
 });
-
-// 把当前筛选写回地址栏（router.replace，不产生历史记录；focusPlan 等跳转参数原样保留）
-const filterQuery = computed(() => ({
-  q: filters.q,
-  category: filters.category,
-  priority: filters.priority,
-  gap: filters.gap,
-  status: activeTab.value,
-  sortBy: filters.sortBy,
-  sortOrder: filters.sortOrder,
-}));
-const syncQuery = () => { syncFiltersToQuery(router, route, filterQuery.value, queryDefaults); };
-
-// 应用「保存的筛选视图」：把视图里的筛选条件写回 filters 后重查
-const applyView = (q) => {
-  filters.q = String(q.q || '');
-  filters.category = String(q.category || '');
-  filters.priority = String(q.priority || '');
-  filters.gap = String(q.gap || '');
-  filters.sortBy = String(q.sortBy || 'created_at');
-  filters.sortOrder = q.sortOrder === 'asc' ? 'asc' : 'desc';
-  activeTab.value = tabNames.includes(q.status) ? String(q.status) : 'all';
-  filters.status = activeTab.value === 'all' ? '' : activeTab.value;
-  search();
-};
-
-// 每次加载自动带上当前项目 id（分页/刷新/查询都不会丢项目过滤）
-const dataStore = compositionTableData({
-  requestFun: getPlanList,
-  defaultParams: {},
-  transformParams: (p) => ({ ...(p || {}), project_id: currentProjectId.value || undefined }),
-  // 卡片网格每行 2~4 张，每页条数取 12 的倍数避免最后一行空位
-  pageSize: 24,
-  pageSizes: [12, 24, 36, 48, 60, 96],
-  pageSizeKey: 'plans',
-});
-
-const buildParams = () => ({
-  q: filters.q ? filters.q.trim() : undefined,
-  category: filters.category || undefined,
-  status: filters.status || undefined,
-  priority: filters.priority || undefined,
-  gap: filters.gap || undefined,
-  sort_by: filters.sortBy || undefined,
-  sort_order: filters.sortOrder || undefined,
-});
-
-const loadStatusCounts = async () => {
-  if (!currentProjectId.value) return;
-  try {
-    const res = await getPlanStatusCounts({
-      project_id: currentProjectId.value,
-      q: filters.q.trim() || undefined,
-      category: filters.category || undefined,
-      priority: filters.priority || undefined,
-    });
-    statusCounts.total = res?.total ?? 0;
-    statusCounts.counts = res?.counts || {};
-  } catch { statusCounts.total = 0; statusCounts.counts = {}; }
-};
-
-const tabLabel = (name) => {
-  const base = name === 'all' ? t('plan.filter.allStatuses') : t('plan.status.' + name);
-  const count = name === 'all' ? statusCounts.total : (statusCounts.counts[name] || 0);
-  return `${base}（${count}）`;
-};
-
-const onTabChange = (name) => {
-  filters.status = name === 'all' ? '' : name;
-  search();
-};
-
-const search = () => {
-  if (!currentProjectId.value) return;
-  syncQuery();
-  return Promise.all([dataStore.loadByParams(buildParams()), loadStatusCounts()]);
-};
-const resetFilters = () => {
-  filters.q = ''; filters.category = ''; filters.priority = ''; filters.gap = '';
-  filters.sortBy = 'created_at'; filters.sortOrder = 'desc';
-  activeTab.value = 'all';
-  filters.status = '';
-  search();
-};
-
-// 浮动刷新按钮（App.vue）：重查列表 + 状态计数
-registerPageRefresher(search);
 
 const loadCategories = async (pid) => {
   if (!pid) { categories.value = []; return; }
@@ -363,31 +343,43 @@ const onArchivePlan = async (row) => {
   } catch { /* 错误已由 request 层提示 */ }
 };
 
-// 标记完成：先写人工验证记录，再置 status=done（服务端完成门槛校验）；缺口多条时弹窗全列出
+// 标记完成：乐观更新（先置 done 给即时反馈），先写人工验证记录再置 status=done（服务端完成门槛校验）；
+// 任一步失败回滚原状态；缺口多条时弹窗全列出
+const markingIds = reactive(new Set());
 const onMarkDone = async (row) => {
+  if (markingIds.has(row.id)) return;
+  markingIds.add(row.id);
+  const prevStatus = row.status;
+  row.status = 'done';
   try {
-    await verifyPlan(row.id, {
-      project_id: row.project_id,
-      result: 'passed',
-      note: t('plan.markDoneNote'),
-    });
-  } catch (err) {
-    const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
-    if (gaps.length) {
-      ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+    try {
+      await verifyPlan(row.id, {
+        project_id: row.project_id,
+        result: 'passed',
+        note: t('plan.markDoneNote'),
+      });
+    } catch (err) {
+      const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
+      if (gaps.length) {
+        ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+      }
+      row.status = prevStatus; // 验证未通过：回滚
+      return;
     }
-    return;
-  }
-  try {
-    await editPlan({ id: row.id, project_id: row.project_id, status: 'done' });
-    ElMessage.success(t('plan.markDonePassed'));
-    onDataChanged();
-  } catch (err) {
-    const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
-    if (gaps.length > 1) {
-      ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+    try {
+      await editPlan({ id: row.id, project_id: row.project_id, status: 'done' });
+      ElMessage.success(t('plan.markDonePassed'));
+      onDataChanged();
+    } catch (err) {
+      const gaps = (err?.errors || []).map((e) => e.message).filter(Boolean);
+      if (gaps.length > 1) {
+        ElMessageBox.alert(gaps.join('；'), t('plan.markDoneGaps'), { type: 'warning', confirmButtonText: t('common.confirm') });
+      }
+      row.status = prevStatus; // 置 done 失败：回滚
+      /* 单条缺口已由 request 层提示 */
     }
-    /* 单条缺口已由 request 层提示 */
+  } finally {
+    markingIds.delete(row.id);
   }
 };
 
@@ -413,13 +405,6 @@ onMounted(() => {
   dialogRef.value?.showAddWithRequirement(String(reqId));
   router.replace({ name: 'plans', query: {} });
 });
-
-// 关闭详情后清掉 focusPlan，便于再次从 Bug 跳到同一计划时仍能触发打开
-const clearFocusQuery = () => {
-  if (route.query.focusPlan) {
-    router.replace({ name: 'plans', query: {} });
-  }
-};
 
 const onDetailClosed = () => { highlightId.value = ''; };
 
@@ -466,6 +451,11 @@ const priorityType = (p) => ({
   P0: 'danger', P1: 'warning', P2: 'primary', P3: 'info'
 }[p] || 'info');
 
+/**
+ * 解析列表行里的计划 config（后端可能返回 JSON 字符串或对象；坏数据兜底为空对象）
+ * @param {{config?: import('../../api/types.js').PlanConfig|string}} row
+ * @returns {import('../../api/types.js').PlanConfig}
+ */
 const configOf = (row) => {
   const c = row?.config;
   if (!c) return {};

@@ -65,9 +65,9 @@
       <div v-for="(f, idx) in form.fields" :key="idx" class="field-row" style="margin-bottom:10px">
         <el-input v-model="f.name" size="small" style="width:160px" :placeholder="$t('plan.fieldName')" />
         <el-select v-model="f.type" size="small" style="width:110px">
-          <el-option label="文本" value="text" />
-          <el-option label="数字" value="number" />
-          <el-option label="开关" value="boolean" />
+          <el-option :label="$t('plan.fieldTypeText')" value="text" />
+          <el-option :label="$t('plan.fieldTypeNumber')" value="number" />
+          <el-option :label="$t('plan.fieldTypeBoolean')" value="boolean" />
         </el-select>
         <el-input v-if="f.type === 'text'" v-model="f.value" size="small" style="width:180px" />
         <el-input-number v-else-if="f.type === 'number'" v-model="f.value" size="small" style="width:150px" />
@@ -100,6 +100,11 @@ const { projects, currentProjectId } = useProjectStore();
 const statuses = ['planning', 'in_progress', 'done', 'archived'];
 const priorities = ['P0', 'P1', 'P2', 'P3'];
 
+/**
+ * 解析计划 config（后端可能返回 JSON 字符串或对象；坏数据兜底为空对象）
+ * @param {import('../../api/types.js').PlanConfig|string|null|undefined} c
+ * @returns {import('../../api/types.js').PlanConfig}
+ */
 const parseConfig = (c) => {
   if (!c) return {};
   if (typeof c === 'object') return c;

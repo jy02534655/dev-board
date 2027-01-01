@@ -43,6 +43,8 @@
     "snapshotTimeout": "Timeout",
     "duration": "Duration",
     "attempt": "Attempt",
+    "execAttempt": "Attempt {n}/{max}",
+    "execStdoutLines": "{n} stdout lines",
     "truncated": "truncated",
     "copySummary": "Copy summary",
     "copied": "Summary copied",
@@ -55,10 +57,12 @@
       "durationDelta": "Duration delta",
       "exitChanged": "Exit changed",
       "envDiff": "Env diff",
-      "firstDivergence": "First divergence"
+      "firstDivergence": "First divergence",
+      "lineNo": "line {line}"
     },
     "replay": "Replay",
     "replayStarted": "Replay queued",
+    "replayQueued": "[Replay] Re-queued with snapshot parameters",
     "fullLog": "Full log"
   }
 }

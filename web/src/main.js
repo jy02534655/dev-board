@@ -4,31 +4,23 @@
  */
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import ElementPlus from 'element-plus';
 import 'element-plus/dist/index.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
-import zhCn from 'element-plus/dist/locale/zh-cn.mjs';
-import enLoc from 'element-plus/dist/locale/en.mjs';
-import * as ElementPlusIconsVue from '@element-plus/icons-vue';
 import App from './App.vue';
 import router from './router';
 import { i18n } from './i18n';
+import { registerIcons } from './icons';
 import './styles/common.css';
-
-const elLocales = { 'zh-Hans': zhCn, en: enLoc };
 
 const app = createApp(App);
 app.use(createPinia());
 app.use(router);
 app.use(i18n);
-app.use(ElementPlus, { locale: elLocales[i18n.global.locale.value] || zhCn });
 
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component);
-}
+registerIcons(app);
 
 // 全局错误兜底：组件渲染/生命周期/事件处理中未捕获的异常不再整页白屏，而是显示可重试的提示
-const showFatalOverlay = (err) => {
+const showFatalOverlay = () => {
   if (typeof document === 'undefined') return;
   if (document.getElementById('devboard-fatal-overlay')) return;
   const t = (key, fallback) => {

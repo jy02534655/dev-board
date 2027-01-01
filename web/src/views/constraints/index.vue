@@ -210,6 +210,8 @@
 
     <!-- 权威约束原文弹窗 -->
     <el-dialog v-model="sourceDialog.visible" :title="sourceDialog.title" width="760px" top="6vh" destroy-on-close>
+      <!-- sourceDialog.html 经 renderMarkdown -> sanitizeHtml 消毒 -->
+      <!-- eslint-disable-next-line vue/no-v-html -->
       <div class="cons-md" v-html="sourceDialog.html"></div>
       <template #footer>
         <div class="detail-actions">

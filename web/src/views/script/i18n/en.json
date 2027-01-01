@@ -92,6 +92,14 @@
       "other": "Other template",
       "tags": "Tags template"
     },
+    "templateName": {
+      "unit": "Unit Test-",
+      "e2e": "E2E-",
+      "humanSim": "Human Sim-",
+      "audit": "Audit-",
+      "resident": "Resident-",
+      "other": "Other-"
+    },
     "approvalTitle": "Pending approvals (from MCP)",
     "approvalUpdate": "Update script",
     "approvalDelete": "Delete script",
