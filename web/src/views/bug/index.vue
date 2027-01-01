@@ -81,7 +81,9 @@
                   size="small"
                   type="success"
                   effect="dark"
-                >{{ $t('bug.checkVerified') }}</el-tag>
+                >
+{{ $t('bug.checkVerified') }}
+</el-tag>
               </div>
             </div>
 
@@ -108,7 +110,9 @@
                 type="button"
                 class="bug-card__thumb bug-card__thumb--more"
                 @click="previewMedia(row, 3)"
-              >+{{ mediaOf(row).length - 3 }}</button>
+              >
++{{ mediaOf(row).length - 3 }}
+</button>
             </div>
 
             <div class="bug-card__tags">
@@ -118,7 +122,9 @@
                 type="warning"
                 effect="dark"
                 class="bug-card__transferred"
-              >{{ $t('bug.card.transferred') }}</el-tag>
+              >
+{{ $t('bug.card.transferred') }}
+</el-tag>
               <el-tag
                 v-if="row.status === 'transferred' && row.linked_plan"
                 size="small"
@@ -126,7 +132,9 @@
                 effect="plain"
                 class="clickable"
                 @click.stop="goToPlan(row.linked_plan.id)"
-              >{{ $t('bug.card.planStatus') }}：{{ $t('plan.status.' + row.linked_plan.status) }}</el-tag>
+              >
+{{ $t('bug.card.planStatus') }}：{{ $t('plan.status.' + row.linked_plan.status) }}
+</el-tag>
               <el-tag
                 v-if="row.plan_id"
                 size="small"
@@ -135,7 +143,9 @@
                 class="clickable"
                 :title="row.plan_id"
                 @click.stop="goToPlan(row.plan_id)"
-              >{{ $t('bug.card.plan') }} · {{ planLabel(row) }}</el-tag>
+              >
+{{ $t('bug.card.plan') }} · {{ planLabel(row) }}
+</el-tag>
             </div>
 
             <div class="bug-card__footer">
@@ -152,13 +162,17 @@
                   link
                   type="success"
                   @click="onCheck(row)"
-                >{{ $t('bug.checkAction') }}</el-button>
+                >
+{{ $t('bug.checkAction') }}
+</el-button>
                 <el-button
                   size="small"
                   link
                   :type="row.archived ? 'warning' : 'info'"
                   @click="onArchive(row)"
-                >{{ row.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
+                >
+{{ row.archived ? $t('bug.unarchive') : $t('bug.archive') }}
+</el-button>
                 <el-button size="small" link type="danger" @click="onRemove(row)">{{ $t('common.delete') }}</el-button>
               </div>
             </div>
@@ -180,7 +194,7 @@
       </div>
     </div>
 
-    <BugEdit ref="dialogRef" @submitSuccess="onDataChanged" />
+    <BugEdit ref="dialogRef" @submit-success="onDataChanged" />
     <BugDetail ref="detailRef" @updated="onDataChanged" @edit="onEditFromDetail" @deleted="onDeleted" />
     <el-image-viewer
       v-if="viewer.visible"

@@ -48,7 +48,9 @@
             effect="plain"
             class="cons-section-tag cons-section-tag--clickable"
             @click="openSectionDialog(i)"
-          >{{ shortTitle(s.title) }}</el-tag>
+          >
+{{ shortTitle(s.title) }}
+</el-tag>
         </div>
 
         <!-- 项目托管块状态列表：点击行选中，右侧显示该项目详情 -->
@@ -73,7 +75,9 @@
                 v-if="row.kind !== 'self' && row.status !== 'latest' && row.status !== 'no_dir'"
                 size="small" link type="primary" :disabled="syncing !== false"
                 @click.stop="prepareSync([row.project_id])"
-              >{{ $t('constraints.previewChange') }}</el-button>
+              >
+{{ $t('constraints.previewChange') }}
+</el-button>
               <span v-else class="cons-dash">—</span>
             </template>
           </el-table-column>
@@ -123,7 +127,9 @@
                 :loading="syncing === selectedRow.project_id"
                 :disabled="!canSyncSelected || syncing !== false"
                 @click="prepareSync([selectedRow.project_id])"
-              >{{ $t('constraints.previewChange') }}</el-button>
+              >
+{{ $t('constraints.previewChange') }}
+</el-button>
             </div>
           </div>
 
@@ -196,7 +202,9 @@
           :loading="syncDialog.applying"
           :disabled="syncDialog.loading || !!syncDialog.error || !hasPendingChange || syncDialog.applying"
           @click="applySyncDialog"
-        >{{ $t('constraints.confirmWrite') }}</el-button>
+        >
+{{ $t('constraints.confirmWrite') }}
+</el-button>
       </template>
     </el-dialog>
 

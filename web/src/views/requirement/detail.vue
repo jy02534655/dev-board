@@ -73,7 +73,9 @@
             effect="plain"
             class="chip"
             :title="g.name"
-          >{{ g.id }} · {{ g.name }}（{{ g.case_count }}）</el-tag>
+          >
+{{ g.id }} · {{ g.name }}（{{ g.case_count }}）
+</el-tag>
         </div>
         <div v-else class="req-hint">{{ $t('requirement.noTestGroups') }}</div>
       </div>
@@ -103,7 +105,9 @@
             effect="plain"
             class="chip"
             @click="$emit('openAcceptance', a.key)"
-          >{{ a.id }}</el-tag>
+          >
+{{ a.id }}
+</el-tag>
         </div>
         <div v-else class="req-hint">{{ $t('requirement.noAcceptances') }}</div>
       </div>
@@ -119,7 +123,9 @@
             effect="plain"
             class="chip"
             @click="$emit('goBug', b.id)"
-          >{{ b.id }}</el-tag>
+          >
+{{ b.id }}
+</el-tag>
         </div>
         <div v-else class="req-hint">{{ $t('requirement.noBugs') }}</div>
       </div>

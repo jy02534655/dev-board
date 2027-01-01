@@ -686,7 +686,12 @@ function tursoFriendlyError(err, config) {
     return 'Turso 鉴权失败（401）：token 无效或已过期，请到 Turso 控制台重新生成 token 后在同步设置里更新';
   }
   if (!String(config.tursoUrl || '').trim()) return 'Turso 未配置 Database URL（libsql:// 开头）';
-  return `Turso 同步失败：${msg.slice(0, 200)}`;
+  if (/no such table/i.test(msg)) {
+    return 'Turso 远端未找到 sync_blob 表：首次同步会自动建表，若仍报此错请检查 Database URL 是否指向正确的数据库';
+  }
+  // fetch failed 是 undici 的笼统网络错误，附上底层 cause 码（ECONNRESET/ETIMEDOUT/ENOTFOUND…）便于定位
+  const cause = err?.cause ? (err.cause.code || err.cause.message || String(err.cause)) : '';
+  return `Turso 同步失败：${msg.slice(0, 200)}${cause ? `（${cause}）` : ''}`;
 }
 function tursoAdapter(client) {
   return {
@@ -727,6 +732,9 @@ registerProvider('turso', {
     const { createClient } = await import('@libsql/client');
     const client = createClient({ url: String(config.tursoUrl || ''), authToken: String(config.token || '') });
     try {
+      // 同步是「先拉后推」：全新库首次 pull 时表还不存在，先建表（与 push 一致），
+      // 否则 SELECT sync_blob 直接报 no such table，首次同步永远进不了 push
+      await client.execute(`CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)`);
       const { tables, pulled } = await pullSnapshotBlob(tursoAdapter(client), projectId);
       return { tables, cursor: '', pulled };
     } catch (err) {
@@ -795,6 +803,8 @@ registerProvider('cloudflare', {
     }
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
     const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${apiToken}` };
+    // 与 turso 同理：全新 D1 库首次 pull 前先建表，避免 no such table: sync_blob
+    await d1Query(endpoint, headers, 'CREATE TABLE IF NOT EXISTS sync_blob (project_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at TEXT NOT NULL)');
     const { tables, pulled } = await pullSnapshotBlob(d1Adapter(endpoint, headers), projectId);
     return { tables, cursor: '', pulled };
   },

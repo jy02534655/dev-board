@@ -160,12 +160,11 @@
             />
           </div>
         </el-tab-pane>
-
-      </el-tabs>
+</el-tabs>
     </div>
 
-    <LibraryDetail ref="detailRef" @goPlan="goPlan" @goBug="goBug" @goRequirement="goRequirement" @openAcceptance="openAcceptanceKey" @editReq="onDetailEditReq" @refresh="loadReq" />
-    <LibraryEdit ref="editRef" @submitSuccess="onEditSuccess" />
+    <LibraryDetail ref="detailRef" @go-plan="goPlan" @go-bug="goBug" @go-requirement="goRequirement" @open-acceptance="openAcceptanceKey" @edit-req="onDetailEditReq" @refresh="loadReq" />
+    <LibraryEdit ref="editRef" @submit-success="onEditSuccess" />
   </div>
 </template>
 

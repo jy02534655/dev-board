@@ -117,7 +117,9 @@
                   size="small"
                   :type="derivedType(r.derived_status)"
                   effect="dark"
-                >{{ $t('requirement.derived.' + r.derived_status) }}</el-tag>
+                >
+{{ $t('requirement.derived.' + r.derived_status) }}
+</el-tag>
               </div>
             </div>
 
@@ -153,7 +155,9 @@
                   type="warning"
                   :title="$t('requirement.deleteBlocked')"
                   @click="onArchive(r)"
-                >{{ r.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}</el-button>
+                >
+{{ r.archived ? $t('requirement.unarchive') : $t('requirement.archive') }}
+</el-button>
               </div>
             </div>
           </el-card>
@@ -176,26 +180,26 @@
 
     <RequirementDetail
       ref="detailRef"
-      @openPlan="openPlanDialog"
-      @openCase="openCaseDialog"
-      @openRun="openRunDrawer"
-      @goBug="goBug"
-      @openAcceptance="openAcceptance"
+      @open-plan="openPlanDialog"
+      @open-case="openCaseDialog"
+      @open-run="openRunDrawer"
+      @go-bug="goBug"
+      @open-acceptance="openAcceptance"
       @edit="openEdit"
-      @createPlan="createPlan"
+      @create-plan="createPlan"
       @refresh="refreshAfterAction"
     />
-    <ClosureDialog ref="closureRef" @openPlan="openPlanDialog" @openCase="openCaseDialog" @openRun="openRunDrawer" />
+    <ClosureDialog ref="closureRef" @open-plan="openPlanDialog" @open-case="openCaseDialog" @open-run="openRunDrawer" />
     <PlanDetail
       ref="planDetailRef"
       @updated="refreshAfterAction"
       @deleted="refreshAfterAction"
       @edit="onPlanEditFromDetail"
     />
-    <PlanEdit ref="planEditRef" @submitSuccess="refreshAfterAction" />
+    <PlanEdit ref="planEditRef" @submit-success="refreshAfterAction" />
     <TestCaseDialog ref="caseRef" />
     <ExecutionDrawer :run-id="activeRunId" :project-id="currentProjectId" @closed="activeRunId = ''" />
-    <LibraryEdit ref="editRef" @submitSuccess="onEdited" />
+    <LibraryEdit ref="editRef" @submit-success="onEdited" />
   </div>
 </template>
 

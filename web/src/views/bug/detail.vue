@@ -7,7 +7,9 @@
         <el-button
           :type="bug?.archived ? 'warning' : 'info'"
           @click="onArchive"
-        >{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}</el-button>
+        >
+{{ bug?.archived ? $t('bug.unarchive') : $t('bug.archive') }}
+</el-button>
         <el-button type="danger" @click="onDelete">{{ $t('common.delete') }}</el-button>
         <el-button @click="hideDialog">{{ $t('common.close') }}</el-button>
       </div>
@@ -61,7 +63,9 @@
             effect="plain"
             class="clickable-tag"
             @click="searchRelated(r)"
-          >{{ r }}</el-tag>
+          >
+{{ r }}
+</el-tag>
         </el-descriptions-item>
       </el-descriptions>
 

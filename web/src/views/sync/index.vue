@@ -198,13 +198,13 @@ onMounted(load);
 .sync-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .sync-card__name { font-size: 14px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .sync-card__id { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; }
-.sync-card__rows { display: flex; flex-direction: column; gap: 8px; }
+.sync-card__rows { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .sync-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-secondary); }
 .sync-row__label { color: var(--text-tertiary); flex: none; }
 .sync-row__value { text-align: right; }
 .sync-card__error {
   font-size: 12px; color: var(--el-color-danger); line-height: 1.5;
-  margin-top: 10px; padding: 6px 8px; border-radius: 4px;
+  margin-top: 10px; margin-bottom: 12px; padding: 6px 8px; border-radius: 4px;
   background: color-mix(in srgb, var(--el-color-danger) 7%, transparent);
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   word-break: break-all;

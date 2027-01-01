@@ -44,7 +44,7 @@
 - 任何安全评估、代码评审、用户反馈、验收或回归发现的问题，只要形成可验证的问题项，必须录入本项目的 dev-board Bug 台账：未修复记 `open`，已修复并验证通过后更新为 `fixed`。
 - 每条 Bug 必须写清 `title / type / severity / status / description`（现象、根因、影响）；`source` 写来源（报告路径 + 章节、commit 哈希或会话任务）；已修复项在 `fix_info` 写修复日期、涉及文件、验证命令与真实结果。
 - 没有对应 Bug 记录、或状态/修复证据未更新的评审修复，不得宣称完成；交付说明必须列出关联 Bug 编号。
-- 不得绕过接口直接改库或伪造证据；AI 通过 dev-board REST / MCP（`create_bug` / `update_bug`）维护。
+- AI 通过 dev-board REST / MCP（`create_bug` / `update_bug`）维护 Bug 台账；服务运行期间不得绕过接口直接改库，**dev-board 服务未启动时允许直接改项目库**（`.dev-board/dev-board.db`）补录/更新。任何情况下不得伪造证据或记录。
 
 ### 2.4 代码提交（dev-board 专属）
 
@@ -127,7 +127,7 @@ cd server && npm test              # 自动起临时端口 5199 + 临时数据�
 <!-- dev-board:constraints:start -->
 ## 通用硬约束（dev-board 自动写入，请勿手改本块）
 
-> 版本：7a11beda0f19 ｜ 来源：dev-board `docs/项目硬约束.md`。
+> 版本：f2c6a3b28659 ｜ 来源：dev-board `docs/项目硬约束.md`。
 > 本块由 dev-board 维护；修改规则请改 dev-board 源文件后执行约束同步，不要直接编辑块内内容。
 
 ## 一、运行前检查（门禁互斥 / 调试排队 / 检查清单）
@@ -169,7 +169,7 @@ cd server && npm test              # 自动起临时端口 5199 + 临时数据�
 2. **必填信息**：`title / type / severity / status / description`（现象/根因/影响）；`source` 写来源（报告路径+章节、commit 哈希或会话任务）；已修复项 `fix_info` 写清修复日期、涉及文件、验证命令与真实结果。
 3. **完成定义**：没有对应 Bug 记录（或状态/修复证据未更新）的评审修复不得宣称完成；交付说明必须列出关联 Bug 编号。
 4. **如实记录**：未修复保持 `open`；未运行或被跳过的验证写明，不得把未验证写成 `fixed`。
-5. **AI 会话**：开工前查看相关 Bug 台账；收工前通过 dev-board REST/MCP（`create_bug`/`update_bug`）补录或更新，不直接改库。
+5. **AI 会话**：开工前查看相关 Bug 台账；收工前通过 dev-board REST/MCP（`create_bug`/`update_bug`）补录或更新。**dev-board 服务未启动时，允许直接改项目库**（`.dev-board/dev-board.db`）补录或更新 Bug 台账，字段与状态仍须符合第 2、4 条；服务运行期间不得绕过接口直接改库。
 6. **Bug 与需求关系**：用户反馈问题**先走 Bug 流程**（先建 Bug 再改代码）；修复涉及功能改动（新增枚举值/新接口/新 UI 入口等）再补录需求并建计划。Bug 先行，需求随后，不互相替代。
 
 ## 四、约束规则变更同步（强制）

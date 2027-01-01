@@ -92,8 +92,7 @@
       <div class="acc-sub">{{ req.category }}</div>
       <div class="acc-sub">{{ timeText(req.created_at, req.updated_at) }}</div>
       <div class="detail-scroll">
-
-      <div v-if="req.impl_status" class="acc-block">
+<div v-if="req.impl_status" class="acc-block">
         <div class="acc-label">{{ req.kind === 'requirement' ? $t('lib.implStatus') : $t('lib.advice') }}</div>
         <div class="acc-text">{{ req.impl_status }}</div>
       </div>

@@ -77,7 +77,9 @@
                   type="warning"
                   effect="dark"
                   class="plan-card__transferred"
-                >{{ $t('plan.card.fromBug') }}{{ transferredBugCount(row) > 1 ? 'ￗ' + transferredBugCount(row) : '' }}</el-tag>
+                >
+{{ $t('plan.card.fromBug') }}{{ transferredBugCount(row) > 1 ? 'ￗ' + transferredBugCount(row) : '' }}
+</el-tag>
               </div>
             </div>
 
@@ -93,7 +95,9 @@
                 effect="plain"
                 class="plan-card__req-tag"
                 @click.stop="goRequirement(rid)"
-              >{{ rid }}</el-tag>
+              >
+{{ rid }}
+</el-tag>
             </div>
 
             <div class="plan-card__meta">
@@ -135,7 +139,9 @@
                   link
                   type="success"
                   @click="onMarkDone(row)"
-                >{{ $t('plan.markDone') }}</el-button>
+                >
+{{ $t('plan.markDone') }}
+</el-button>
                 <el-button size="small" link :type="row.status === 'archived' ? 'warning' : 'info'" @click="onArchivePlan(row)">
                   {{ row.status === 'archived' ? $t('plan.unarchive') : $t('plan.archive') }}
                 </el-button>
@@ -160,7 +166,7 @@
       </div>
     </div>
 
-    <PlanEdit ref="dialogRef" @submitSuccess="onDataChanged" />
+    <PlanEdit ref="dialogRef" @submit-success="onDataChanged" />
     <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="onDataChanged" @deleted="onDeleted" />
   </div>
 </template>

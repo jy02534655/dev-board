@@ -109,7 +109,7 @@
       </el-card>
     </div>
 
-    <ProjectEdit ref="dialogRef" @submitSuccess="fetchList" />
+    <ProjectEdit ref="dialogRef" @submit-success="fetchList" />
     <SyncDialog ref="syncRef" />
     <input ref="zipInput" type="file" accept=".zip" class="zip-file-input" @change="onImportFile" />
   </div>

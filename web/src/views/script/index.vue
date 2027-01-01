@@ -126,7 +126,7 @@
       </div>
     </div>
 
-    <ScriptEdit ref="dialogRef" @submitSuccess="() => dataStore.refreshTable({ state: 0 })" />
+    <ScriptEdit ref="dialogRef" @submit-success="() => dataStore.refreshTable({ state: 0 })" />
     <ScriptLink ref="linkRef" @changed="() => dataStore.refresh({ state: 1 })" />
     <ScriptRun ref="runRef" @started="onRunStarted" />
 

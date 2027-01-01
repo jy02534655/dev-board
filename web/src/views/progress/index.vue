@@ -51,11 +51,13 @@
             <div class="donut-wrap">
               <svg class="donut" viewBox="0 0 120 120" width="120" height="120">
                 <circle cx="60" cy="60" r="50" fill="none" stroke="var(--bg-secondary)" stroke-width="16" />
-                <circle v-for="(seg, i) in donutSegments" :key="i"
+                <circle
+v-for="(seg, i) in donutSegments" :key="i"
                   cx="60" cy="60" r="50" fill="none"
                   :stroke="seg.color" stroke-width="16"
                   :stroke-dasharray="seg.dash" :stroke-dashoffset="seg.offset"
-                  transform="rotate(-90 60 60)" stroke-linecap="butt" />
+                  transform="rotate(-90 60 60)" stroke-linecap="butt"
+/>
                 <text x="60" y="56" text-anchor="middle" class="donut__center-num">{{ report?.overall_percent ?? 0 }}%</text>
                 <text x="60" y="72" text-anchor="middle" class="donut__center-label">{{ $t('progress.done') }}</text>
               </svg>
@@ -118,9 +120,11 @@
             <div v-for="s in ganttStages" :key="s.id" class="gantt__row">
               <span class="gantt__name" :title="s.name">{{ s.name }}</span>
               <div class="gantt__track">
-                <div class="gantt__bar" :class="'gantt__bar--' + s.milestone"
+                <div
+class="gantt__bar" :class="'gantt__bar--' + s.milestone"
                   :style="{ left: s._left + '%', width: s._width + '%' }"
-                  :title="`${s.name}：${$t('progress.milestone.' + s.milestone)}`">
+                  :title="`${s.name}：${$t('progress.milestone.' + s.milestone)}`"
+>
                   <span class="gantt__bar-label">{{ s.percent }}%</span>
                 </div>
               </div>
@@ -220,7 +224,7 @@
 
     <!-- 计划详情 / 编辑（从阶段卡计划行打开） -->
     <PlanDetail ref="detailRef" @closed="onDetailClosed" @edit="onEditFromDetail" @updated="loadAll" @deleted="loadAll" />
-    <PlanEdit ref="dialogRef" @submitSuccess="loadAll" />
+    <PlanEdit ref="dialogRef" @submit-success="loadAll" />
   </div>
 </template>
 

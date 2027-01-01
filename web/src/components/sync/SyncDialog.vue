@@ -53,15 +53,13 @@
       </el-form-item>
 
       <el-form-item :label="$t('sync.help')">
-        <div class="sync-help">
-          <p v-if="form.provider === 'turso'">{{ $t('sync.helpTurso') }}</p>
-          <p v-else-if="form.provider === 'cloudflare'">{{ $t('sync.helpCloudflare') }}</p>
-          <p v-else-if="form.provider === 'supabase'">{{ $t('sync.helpSupabase') }}</p>
-          <p v-else-if="form.provider === 'http'">{{ $t('sync.helpHttp') }}<br><span class="sync-warn">{{ $t('sync.untestedWarn') }}</span></p>
-        </div>
+        <el-button size="small" :disabled="!form.provider" @click="tutorialShow = true">
+          <el-icon><QuestionFilled /></el-icon>{{ $t('sync.openTutorial') }}
+        </el-button>
       </el-form-item>
+</el-form>
 
-    </el-form>
+    <SyncTutorialDialog v-model:show="tutorialShow" :provider="form.provider" />
 
     <div v-if="lastResult" class="sync-result">
       <el-tag size="small" :type="lastResult.restored ? 'warning' : lastResult.pushedLocal ? 'danger' : 'success'">
@@ -96,8 +94,9 @@
 import { ref, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Refresh, Download, Upload } from '@element-plus/icons-vue';
+import { Refresh, Download, Upload, QuestionFilled } from '@element-plus/icons-vue';
 import { getSyncProviders, getSyncState, saveSyncConfig, syncNow, restoreFromCloud, pushLocalToCloud } from '@/api/sync';
+import SyncTutorialDialog from '@/components/sync/SyncTutorialDialog.vue';
 
 const { t } = useI18n({ useScope: 'global' });
 const emit = defineEmits(['synced']);
@@ -114,6 +113,7 @@ const state = ref({ provider: '', last_sync_at: null, last_status: '', last_erro
 const savedSummary = ref(null);
 const lastResult = ref(null);
 const tokenConfigured = ref(false);
+const tutorialShow = ref(false);
 
 const form = ref({ provider: '', config: { endpoint: '', token: '', tursoUrl: '', accountId: '', databaseId: '', apiToken: '', supabaseUrl: '', anonKey: '' }, syncIntervalMin: null });
 

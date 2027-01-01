@@ -53,29 +53,39 @@
             <span class="graph-toolbar__hint">{{ $t('graph.zoomHint') }}</span>
           </div>
 
-          <div ref="viewport" class="graph-canvas" :class="{ 'graph-canvas--dragging': dragging }"
-            @wheel.prevent="onWheel" @pointerdown="onPanStart" @click="onCanvasClick">
+          <div
+ref="viewport" class="graph-canvas" :class="{ 'graph-canvas--dragging': dragging }"
+            @wheel.prevent="onWheel" @pointerdown="onPanStart" @click="onCanvasClick"
+>
             <svg class="graph-svg" width="100%" height="100%">
               <g :transform="`translate(${tx},${ty}) scale(${scale})`">
                 <g class="graph-edges">
-                  <path v-for="e in renderedEdges" :key="e.key" :d="e.d"
-                    class="graph-edge" :class="[`edge--${e.kind}`, { 'graph-edge--active': isEdgeActive(e) }]" />
+                  <path
+v-for="e in renderedEdges" :key="e.key" :d="e.d"
+                    class="graph-edge" :class="[`edge--${e.kind}`, { 'graph-edge--active': isEdgeActive(e) }]"
+/>
                 </g>
                 <g class="graph-nodes">
-                  <g v-for="n in renderedNodes" :key="n.id" :transform="`translate(${n.x},${n.y})`"
+                  <g
+v-for="n in renderedNodes" :key="n.id" :transform="`translate(${n.x},${n.y})`"
                     class="graph-node" :class="[`node--${n.kind}`, { 'graph-node--dim': isDim(n), 'graph-node--active': n.id === selectedId }]"
                     @click.stop="select(n)" @dblclick.stop="onNodeDblClick(n)"
-                    @pointerenter="onNodeHover(n, $event)" @pointermove="onNodeHoverMove($event)" @pointerleave="onNodeHoverLeave">
+                    @pointerenter="onNodeHover(n, $event)" @pointermove="onNodeHoverMove($event)" @pointerleave="onNodeHoverLeave"
+>
                     <title>{{ n.label }}</title>
                     <rect :width="NODE_W" :height="NODE_H" rx="8" />
                     <rect class="graph-node__bar" :width="4" :height="NODE_H" rx="2" />
                     <template v-if="showNodeText(n)">
                       <text :x="14" :y="18" class="graph-node__label">{{ clip(n.label) }}</text>
                       <text :x="14" :y="34" class="graph-node__code">{{ nodeSub(n) }}</text>
-                      <rect v-if="n.kind === 'stage'" class="graph-node__progress" x="14" :y="NODE_H - 6"
-                        :width="Math.max(0, ((NODE_W - 24) * (n.percent || 0)) / 100)" height="2" rx="1" />
-                      <text v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
-                        class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }">
+                      <rect
+v-if="n.kind === 'stage'" class="graph-node__progress" x="14" :y="NODE_H - 6"
+                        :width="Math.max(0, ((NODE_W - 24) * (n.percent || 0)) / 100)" height="2" rx="1"
+/>
+                      <text
+v-if="n.bug_total" :x="NODE_W - 10" :y="34" text-anchor="end"
+                        class="graph-node__badge" :class="{ 'graph-node__badge--open': n.bug_open > 0 }"
+>
                         {{ n.expanded ? '▾' : '▸' }} Bug {{ n.bug_total }}{{ n.bug_open ? ` · ${n.bug_open}` : '' }}
                       </text>
                     </template>
