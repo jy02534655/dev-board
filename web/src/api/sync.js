@@ -47,7 +47,8 @@ export async function* syncStream(projectId, provider, signal) {
         const dataLine = frame.split('\n').find((l) => l.startsWith('data:'));
         if (!dataLine) continue;
         const event = evLine ? evLine.slice(6).trim() : 'message';
-        const data = JSON.parse(dataLine.slice(5).trim());
+        let data;
+        try { data = JSON.parse(dataLine.slice(5).trim()); } catch { continue; /* 跳过非法帧 */ }
         yield { event, data };
       }
     }

@@ -375,7 +375,6 @@ function ensureSchema(db) {
   migrateBugRawMd(db);
   migrateBugArchiveVerify(db);
   migrateBugAiOpinion(db);
-  migrateBugAiFixedAt(db);
   migrateRequirementArchiveVerify(db);
   migrateRequirementTestGroupIds(db);
   migrateRequirementAiOpinion(db);
@@ -440,12 +439,6 @@ function migrateBugAiOpinion(db) {
 function migrateRequirementAiOpinion(db) {
   const cols = db.prepare('PRAGMA table_info(requirement)').all().map((c) => c.name);
   if (!cols.includes('ai_opinion')) db.exec("ALTER TABLE requirement ADD COLUMN ai_opinion TEXT NOT NULL DEFAULT ''");
-}
-
-// 迁移 bug：老库补 AI 修复时间（ai_fixed_at）列
-function migrateBugAiFixedAt(db) {
-  const cols = db.prepare('PRAGMA table_info(bug)').all().map((c) => c.name);
-  if (!cols.includes('ai_fixed_at')) db.exec('ALTER TABLE bug ADD COLUMN ai_fixed_at TEXT');
 }
 
 // 迁移 plan：老库补阶段关联（stage_id）列

@@ -49,7 +49,7 @@ const showFatalOverlay = (err) => {
   desc.textContent = t('common.pageErrorDesc', '页面渲染时发生未预期的错误，可点击重试；你的数据不受影响。');
   const detail = document.createElement('pre');
   detail.style.cssText = 'margin:0 0 16px;padding:10px 12px;max-height:120px;overflow:auto;border-radius:8px;background:var(--bg-secondary,#f3f4f6);font-size:12px;white-space:pre-wrap;word-break:break-word;';
-  detail.textContent = String((err && err.message) || err || 'Unknown error');
+  detail.textContent = t('common.pageErrorDetail', '页面渲染时发生未预期的错误，请点击重试或返回首页。');
   const actions = document.createElement('div');
   actions.style.cssText = 'display:flex;gap:10px;justify-content:flex-end;';
   const retry = document.createElement('button');

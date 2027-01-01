@@ -66,7 +66,7 @@ import { ref, reactive, computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { VideoPlay } from '@element-plus/icons-vue';
-import { ajaxBack, ajaxBackAll } from '@/utils/request';
+import { ajaxBackAll } from '@/utils/request';
 import { runScript } from '@/api/script';
 import { compositionDialogBase } from '@/composition/dialog/Base';
 

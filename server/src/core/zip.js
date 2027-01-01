@@ -84,9 +84,10 @@ export function createZip(entries = []) {
 /**
  * 解析 zip 字节流
  * @param {Buffer} buf
+ * @param {number} [maxBytes=512*1024*1024] 解压后总字节上限（防 zip 炸弹，边解压边拒绝）
  * @returns {Map<string, Buffer>}
  */
-export function readZip(buf) {
+export function readZip(buf, maxBytes = 512 * 1024 * 1024) {
   const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf || []);
   if (b.length < 22) throw new Error('zip 文件过短');
   let eocd = -1;
@@ -98,6 +99,7 @@ export function readZip(buf) {
   const count = b.readUInt16LE(eocd + 10);
   let p = b.readUInt32LE(eocd + 16);
   const out = new Map();
+  let totalBytes = 0;
   for (let i = 0; i < count; i += 1) {
     if (p + 46 > b.length || b.readUInt32LE(p) !== SIG_CDH) throw new Error('zip 中央目录损坏');
     const method = b.readUInt16LE(p + 10);
@@ -111,14 +113,18 @@ export function readZip(buf) {
     const lho = b.readUInt32LE(p + 42);
     const name = b.subarray(p + 46, p + 46 + nameLen).toString('utf8');
     p += 46 + nameLen + extraLen + commentLen;
+    // 边解压边拒绝：单条目 usize 超限直接报错
+    if (usize > maxBytes) throw new Error(`zip 条目解压后过大（${usize} 字节 > 上限 ${maxBytes} 字节）：${name || '(unknown)'}`);
     if (lho + 30 > b.length || b.readUInt32LE(lho) !== SIG_LFH) throw new Error(`zip 本地文件头损坏：${name}`);
     const dataStart = lho + 30 + b.readUInt16LE(lho + 26) + b.readUInt16LE(lho + 28);
     if (dataStart + csize > b.length) throw new Error(`zip 条目被截断：${name}`);
     const raw = b.subarray(dataStart, dataStart + csize);
     let data;
     if (method === 0) data = Buffer.from(raw);
-    else if (method === 8) data = zlib.inflateRawSync(raw);
+    else if (method === 8) data = zlib.inflateRawSync(raw, { maxOutputLength: maxBytes - totalBytes });
     else throw new Error(`不支持的 zip 压缩方式（method=${method}）：${name}`);
+    totalBytes += data.length;
+    if (totalBytes > maxBytes) throw new Error(`zip 解压总量超限（${totalBytes} > ${maxBytes} 字节），已拒绝`);
     if (typeof zlib.crc32 === 'function' && (zlib.crc32(data) >>> 0) !== crc) throw new Error(`zip 条目 CRC 校验失败：${name}`);
     out.set(name, data);
   }

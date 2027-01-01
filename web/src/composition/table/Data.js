@@ -6,8 +6,6 @@
  *
  * @param {Object} options - 配置
  * @param {Function} options.requestFun - 列表请求函数（返回 Promise，响应结构 { success, data, total }）
- * @param {Function} [options.delItemFun] - 删除单条函数（返回 Promise）
- * @param {Function} [options.delBatchFun] - 批量删除函数（返回 Promise）
  * @param {string} [options.idKey='id'] - 主键字段名
  * @param {string} [options.formRefName='formRef'] - 查询表单 ref 名称
  * @param {boolean} [options.addRefresh=false] - 新增成功后只刷新列表
@@ -22,13 +20,10 @@
 import { reactive, nextTick } from 'vue';
 import { compositionViewForm } from '@/composition/view/Form';
 import proxy from '@/utils/proxy';
-import { assignIn, map, get, set, toNumber, toString, unset } from 'lodash';
-import { clearObject, isEmpty, checkCondition } from '@/utils';
+import { assignIn, map } from 'lodash';
 
 export function compositionTableData({
   requestFun,
-  delItemFun,
-  delBatchFun,
   idKey = 'id',
   formRefName = 'formRef',
   addRefresh = false,
@@ -106,78 +101,6 @@ export function compositionTableData({
     nextTick(() => {
       dataStore.loadByParams(params);
     });
-  };
-
-  /** 本地过滤数据源（memory 代理专用，classic 代理仅记录参数） */
-  dataStore.filterByParams = (params = {}, options = {}) => {
-    params = clearObject(params);
-    const predicat = [];
-    for (const key in params) {
-      const type = options[key];
-      const value = get(params, key);
-      if (!isEmpty(value) && type) {
-        switch (type) {
-          case 'int':
-            set(params, key, toNumber(value));
-            break;
-          case 'string':
-            set(params, key, toString(value));
-            break;
-          case 'time': {
-            const [start, end] = value;
-            const fun = (data) => {
-              const time = get(data, key);
-              return time >= start && time <= end;
-            };
-            predicat.push(fun);
-            unset(params, key);
-            break;
-          }
-          case 'regex': {
-            const reg = new RegExp(value);
-            const fun = (data) => reg.test(get(data, key));
-            predicat.push(fun);
-            unset(params, key);
-            break;
-          }
-          default:
-            break;
-        }
-      }
-    }
-    predicat.push(params);
-    if (typeof dataStore.filter === 'function') {
-      dataStore.filter((item) => checkCondition(item, predicat));
-    }
-  };
-
-  /** 调用函数，提交成功后刷新数据源 */
-  dataStore.submitData = (fun, params, { message, refreshParams, refresh = true } = {}) => {
-    return Promise.resolve(fun(params))
-      .then((data) => {
-        refresh && dataStore.refresh(refreshParams);
-        return data;
-      })
-      .catch(() => {});
-  };
-
-  /** 删除单条 */
-  dataStore.delItem = (row, { message = '确定删除当前项？', delCount = 1 } = {}) => {
-    return dataStore
-      .submitData(delItemFun, row[idKey], {
-        message,
-        refreshParams: { state: 2, delCount }
-      });
-  };
-
-  /** 批量删除 */
-  dataStore.delBatch = ({ joinString = '', message = '确定删除所选项？' } = {}) => {
-    const { ids, length } = dataStore.getSelectionData({ iteratee: idKey, joinString });
-    return dataStore
-      .submitData(delBatchFun, ids, {
-        message,
-        refreshParams: { state: 2, delCount: length }
-      });
   };
 
   /** 动态序号（跨页连续） */

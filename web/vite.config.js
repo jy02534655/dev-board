@@ -33,4 +33,16 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vue-vendor': ['vue', 'vue-router', 'pinia', 'vue-i18n'],
+          'element-plus': ['element-plus', '@element-plus/icons-vue'],
+          'markdown': ['marked', 'highlight.js'],
+          'lodash': ['lodash'],
+        },
+      },
+    },
+  },
 });

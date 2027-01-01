@@ -17,6 +17,7 @@ const routes = [
   { path: '/constraints', name: 'constraints', component: () => import('@/views/constraints/index.vue'), meta: { title: '约束管理' } },
   { path: '/menu-manage', name: 'menu-manage', component: () => import('@/views/menumgr/index.vue'), meta: { title: '菜单管理' } },
   { path: '/proxies', name: 'proxies', component: () => import('@/views/proxy/index.vue'), meta: { title: '代理管理' } },
+  { path: '/:pathMatch(.*)*', redirect: '/projects' },
 ];
 
 const router = createRouter({

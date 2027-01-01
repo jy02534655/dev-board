@@ -46,7 +46,9 @@
             effect="plain"
             class="clickable-tag"
             @click="goToRequirement(r.id)"
-          >{{ r.id }} · {{ $t('requirement.derived.' + r.derived_status) }}</el-tag>
+          >
+{{ r.id }} · {{ $t('requirement.derived.' + r.derived_status) }}
+</el-tag>
           <span v-if="!(plan.requirements || []).length" class="closure-warn">{{ $t('plan.closure.noRequirement') }}</span>
           <span class="closure-stat">{{ $t('plan.card.testCasesCount') }} {{ plan.test_case_count ?? 0 }}</span>
           <span class="closure-stat">{{ $t('plan.card.testRuns') }} {{ plan.test_passed_total ?? 0 }}/{{ plan.test_run_total ?? 0 }}</span>
@@ -113,7 +115,9 @@
               class="tc-tag"
               effect="plain"
               @click="openCase(tc, i)"
-            >{{ tcKey(tc, i) }}</el-tag>
+            >
+{{ tcKey(tc, i) }}
+</el-tag>
           </div>
           <el-collapse v-if="testcasesRaw" v-model="rawPanels" class="raw-collapse">
             <el-collapse-item :title="$t('plan.rawTestcases')" name="tc">
@@ -154,7 +158,9 @@
               :type="activeDoc === n ? 'primary' : 'default'"
               :plain="activeDoc !== n"
               @click="activeDoc = n"
-            >{{ n }}</el-button>
+            >
+{{ n }}
+</el-button>
           </div>
           <div class="doc-preview">
             <FilePreview v-if="activeDoc && docs[activeDoc]" :path="activeDoc" :content="docs[activeDoc]" show-header />
@@ -227,6 +233,7 @@ import { getPlan, editPlan, removePlan, verifyPlan, addPlan } from '@/api/plan';
 import FilePreview from '@/components/file/preview.vue';import TestCaseDialog from '@/components/TestCaseDialog.vue';
 import ExecutionDrawer from '@/components/execution/Drawer.vue';
 import CopyId from '@/components/CopyId.vue';
+import { inlineMd } from '@/utils/escapeHtml';
 
 const router = useRouter();
 const { t } = useI18n({ useScope: 'global' });
@@ -347,15 +354,6 @@ const openCase = (tc, i) => {
     index: i,
   });
 };
-
-// 行内 markdown：转义 HTML 后支持 `code` / **bold** / [text](url)
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[c]));
-const inlineMd = (s) => escapeHtml(s)
-  .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
 const loadPlanBugs = async () => {
   if (!plan.value) { planBugs.value = []; return; }

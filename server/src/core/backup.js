@@ -132,11 +132,13 @@ export function importProjectData(projectId, data, { confirm } = {}) {
     const imported = {};
     for (const t of EXPORT_TABLES) {
       const rows = Array.isArray(tables[t]) ? tables[t] : [];
+      // 列名白名单：只允许目标表实际存在的列，拒绝外部 JSON 注入未知列名
+      const validCols = db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
       db.exec(`DELETE FROM ${t}`);
       imported[t] = 0;
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
-        const cols = Object.keys(row);
+        const cols = Object.keys(row).filter((c) => validCols.includes(c));
         if (!cols.length) continue;
         // 导入到新项目时统一改写为目标 project_id，避免数据仍指向源项目
         const values = cols.map((c) => (c === 'project_id' ? entry.project.id : row[c]));

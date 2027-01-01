@@ -77,7 +77,8 @@ if (TOKEN) {
     const header = String(req.get('authorization') || '');
     const match = /^Bearer\s+(.+)$/i.exec(header);
     const headerToken = match ? match[1].trim() : '';
-    const queryToken = typeof req.query.token === 'string' ? req.query.token : '';
+    // ?token= 仅限 GET 请求（SSE/图片/新窗口日志等无法设 Header 的场景），写操作必须走 Header 或 Cookie
+    const queryToken = (req.method === 'GET' && typeof req.query.token === 'string') ? req.query.token : '';
     const cookieToken = parseCookie(req.get('cookie'), COOKIE_NAME);
     const ok = equalToken(headerToken) || equalToken(queryToken) || equalToken(cookieToken);
     if (!ok) return res.status(401).json({ success: false, message: '需要有效的访问令牌（Authorization: Bearer <token>）' });
@@ -132,10 +133,12 @@ app.use((err, _req, res, _next) => {
   }
   console.error('[server error]', err);
   const status = err.status || 500;
+  // 500 响应不回显原始 err.message（防信息泄露），仅返回通用提示
+  const safeMsg = (status >= 500) ? '服务器内部错误，请稍后重试' : (err.message || '请求处理失败');
   res.status(status).json({
     success: false,
-    message: err.message || '服务器内部错误',
-    errors: [{ field: err.field || 'server', message: err.message || '服务器内部错误' }],
+    message: safeMsg,
+    errors: [{ field: err.field || 'server', message: safeMsg }],
   });
 });
 

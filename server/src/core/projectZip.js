@@ -4,13 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getProjectDb, pRun } from './db.js';
-import { exportProjectData, importProjectData } from './backup.js';
+import { exportProjectData, importProjectData, snapshotDb } from './backup.js';
 import { createZip, readZip } from './zip.js';
 
 export const PROJECT_ZIP_FORMAT = 'dev-board-project-zip';
 export const PROJECT_ZIP_VERSION = 1;
-const MAX_UNZIP_BYTES = 512 * 1024 * 1024; // 解压后总大小上限，防 zip 炸弹
-
 const safeFileBase = (name) => {
   // 只接受纯文件名（拒绝目录、盘符、.. 等路径成分）
   if (typeof name !== 'string' || !name) return '';
@@ -76,14 +74,12 @@ export function importProjectZip(projectId, buffer, { confirm } = {}) {
   if (Number(manifest.version) > PROJECT_ZIP_VERSION) {
     return { errors: [{ field: 'file', message: `数据包版本（${manifest.version}）高于当前支持版本（${PROJECT_ZIP_VERSION}）` }] };
   }
-  // 解压总量上限（防 zip 炸弹）
-  let total = 0;
-  for (const [, buf] of files) { total += buf.length; if (total > MAX_UNZIP_BYTES) return { errors: [{ field: 'file', message: '数据包解压后过大，已拒绝导入' }] }; }
 
-  const out = importProjectData(projectId, data, { confirm: true });
-  if (out.errors) return out;
+  // 导入前自动快照（可回滚）
+  const snap = snapshotDb(entry, { keep: 5 });
 
-  // 附件：只写 uploads/ 下的纯文件名条目（拒绝路径成分），再重写 attachment.path 到目标项目目录
+  // 附件先行落盘：只写 uploads/ 下的纯文件名条目（拒绝路径成分）
+  // 若附件写入失败，数据库未动，可安全中止
   let restoredFiles = 0;
   fs.mkdirSync(entry.uploadsDir, { recursive: true });
   for (const [name, buf] of files) {
@@ -93,6 +89,12 @@ export function importProjectZip(projectId, buffer, { confirm } = {}) {
     fs.writeFileSync(path.join(entry.uploadsDir, base), buf);
     restoredFiles += 1;
   }
+
+  // 数据库全量替换（有事务保护，失败自动回滚）
+  const out = importProjectData(projectId, data, { confirm: true });
+  if (out.errors) return out;
+
+  // 附件路径重写到目标项目目录
   const atts = Array.isArray(data.tables?.attachment) ? data.tables.attachment : [];
   let pathsRewritten = 0;
   for (const a of atts) {

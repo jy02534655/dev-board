@@ -60,11 +60,11 @@ export function streamRun(id, { onEvent } = {}) {
 
   try {
     es = new EventSource(withAuthToken(`/api/test-runs/${encodeURIComponent(id)}/stream`));
-    es.addEventListener('meta', (e) => send('meta', JSON.parse(e.data)));
-    es.addEventListener('log', (e) => send('log', JSON.parse(e.data)));
-    es.addEventListener('status', (e) => send('status', JSON.parse(e.data)));
+    es.addEventListener('meta', (e) => { try { send('meta', JSON.parse(e.data)); } catch { /* 忽略非法帧 */ } });
+    es.addEventListener('log', (e) => { try { send('log', JSON.parse(e.data)); } catch { /* 忽略非法帧 */ } });
+    es.addEventListener('status', (e) => { try { send('status', JSON.parse(e.data)); } catch { /* 忽略非法帧 */ } });
     es.addEventListener('end', (e) => {
-      send('end', JSON.parse(e.data));
+      try { send('end', JSON.parse(e.data)); } catch { /* 忽略非法帧 */ }
       stop();
     });
     es.onerror = () => {

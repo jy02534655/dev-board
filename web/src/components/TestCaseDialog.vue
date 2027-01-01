@@ -35,6 +35,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { renderMarkdown } from '@/components/file/utils';
+import { inlineMd } from '@/utils/escapeHtml';
 
 const visible = ref(false);
 const data = ref(null);
@@ -65,14 +66,6 @@ const fields = computed(() => {
       value: typeof v === 'object' ? JSON.stringify(v) : String(v),
     }));
 });
-
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[c]));
-const inlineMd = (s) => escapeHtml(s)
-  .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
 const show = ({ planId = '', planTitle = '', tc = null, index = 0 } = {}) => {
   data.value = { planId, planTitle, tc, index };

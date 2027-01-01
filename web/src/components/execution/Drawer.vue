@@ -50,6 +50,7 @@ import { useI18n } from 'vue-i18n';
 import { ElMessage } from 'element-plus';
 import { streamRun } from '@/api/testrun';
 import { ajaxBack, ajaxPostBack } from '@/utils/request';
+import { escapeHtml } from '@/utils/escapeHtml';
 
 const props = defineProps({ runId: { type: String, default: '' }, projectId: { type: String, default: '' } });
 const emit = defineEmits(['closed']);
@@ -78,8 +79,6 @@ const statusLabel = computed(() => {
 const titleText = computed(() => `${t('testrun.outputTitle')} · ${props.runId}`);
 const canCompare = computed(() => status.value && !['running', 'queued', 'retrying'].includes(status.value));
 const canReplay = computed(() => status.value === 'failed' || status.value === 'passed');
-
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const logHtml = computed(() => {
   const kw = filter.value.trim().toLowerCase();
