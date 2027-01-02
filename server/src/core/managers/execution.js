@@ -298,7 +298,7 @@ function writebackBugStatus(entry, scriptId, status, extraBugId = null) {
 // 2) 同项目串行：默认同时只跑 1 个脚本（DEVBOARD_RUN_CONCURRENCY 可调，不建议 >1），其余 FIFO 排队，
 //    避免多会话同时起 Godot/E2E/构建把机器卡死。
 const RUN_CONCURRENCY = Math.max(1, parseInt(process.env.DEVBOARD_RUN_CONCURRENCY, 10) || 1);
-const RUN_QUEUE_TIMEOUT_SEC = Math.max(30, parseInt(process.env.DEVBOARD_RUN_QUEUE_TIMEOUT, 10) || 1800);
+const RUN_QUEUE_TIMEOUT_SEC = Math.max(1, parseInt(process.env.DEVBOARD_RUN_QUEUE_TIMEOUT, 10) || 1800);
 export const runSlots = new Map(); // projectId -> { active: number, queue: job[] }
 
 function runSlot(projectId) {
@@ -335,6 +335,11 @@ export function clearRunLockTimer(projectId) {
 function releaseRunLock(entry) {
   clearRunLockTimer(entry.project.id);
   try { fs.rmSync(runLockPathOf(entry), { force: true }); } catch { /* ignore */ }
+}
+// 项目已无活动/排队任务时释放运行锁与心跳；供排队超时等异常出口调用
+export function releaseRunLockIfIdle(entry) {
+  const slot = runSlots.get(entry.project.id);
+  if (!slot || (slot.active === 0 && slot.queue.length === 0)) releaseRunLock(entry);
 }
 function runLockHeldByLiveInstance(entry) {
   try {
@@ -392,6 +397,8 @@ function enqueueJob(job) {
       exitCode: null,
       output: `${job.cmdHeader}\n[已跳过] 排队超过 ${RUN_QUEUE_TIMEOUT_SEC}s 仍未轮到（前面的任务仍在运行），本次放弃`,
     });
+    // 排队超时也可能清空项目最后一条在途任务，必须同步释放运行锁与心跳
+    releaseRunLockIfIdle(job.entry);
   }, RUN_QUEUE_TIMEOUT_SEC * 1000);
   if (job.timer.unref) job.timer.unref();
   slot.queue.push(job);
