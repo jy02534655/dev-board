@@ -279,13 +279,22 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
       .run(entry.project.id, ...SYNC_TABLES);
     // 有冲突：不自动覆盖，落 sync_merge_conflict 交手动合并，返回冲突清单
     if (conflicts.length) {
-      entry.db.prepare('DELETE FROM sync_merge_conflict WHERE project_id = ?').run(entry.project.id);
-      const ins = entry.db.prepare(
-        `INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, '', ?)`);
-      for (const c of conflicts) {
-        ins.run(`mc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-          entry.project.id, c.table, c.row_id, JSON.stringify(c.local), JSON.stringify(c.remote), now());
+      // 只清待处理行，保留已解决冲突的留痕；删除与插入同事务，避免中途失败留下半份冲突集
+      const db = entry.db;
+      db.exec('BEGIN');
+      try {
+        db.prepare("DELETE FROM sync_merge_conflict WHERE project_id = ? AND resolution = ''").run(entry.project.id);
+        const ins = db.prepare(
+          `INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, '', ?)`);
+        for (const c of conflicts) {
+          ins.run(`mc_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+            entry.project.id, c.table, c.row_id, JSON.stringify(c.local), JSON.stringify(c.remote), now());
+        }
+        db.exec('COMMIT');
+      } catch (e) {
+        try { db.exec('ROLLBACK'); } catch { /* 无事务可回滚 */ }
+        throw e;
       }
       saveState(entry, { last_status: 'conflict', last_error: `${conflicts.length} 行冲突待手动合并` });
       logSync('conflict', { error: `${conflicts.length} 行冲突待手动合并` });

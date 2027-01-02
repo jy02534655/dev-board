@@ -1,4 +1,4 @@
-// tests/review_high_fix_unit.mjs — 2027-01-02 评审高风险修复回归（R-02 ~ R-05）
+// tests/review_high_fix_unit.mjs — 2027-01-02 评审高风险修复回归（R-02 ~ R-08）
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -174,6 +174,28 @@ ok('小快照切换只清理上一代 gen 分片，不误删并发方分片',
   [...genMem.keys()].filter((k) => k.startsWith(`proj_gen::${oldGen}::`)).length === 0
   && genMem.has('proj_gen::g_concurrent::c0') && !JSON.parse(genMem.get('proj_gen')).__chunked,
   JSON.stringify([...genMem.keys()]));
+
+// ── R-08：冲突表只清待处理行，保留已解决历史 ──
+console.log('=== R-08 冲突历史保留 ===');
+db.prepare(`INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
+  VALUES ('mc_r08_resolved', ?, 'bug', 'bug_r04', '{}', '{}', 'local', ?)`)
+  .run(pid, new Date().toISOString());
+db.prepare("UPDATE bug SET updated_at = '2099-01-01T00:00:00.000Z' WHERE id = 'bug_r04'").run();
+const localR04 = db.prepare("SELECT * FROM bug WHERE id = 'bug_r04'").get();
+sync.registerProvider('mock-conflict', {
+  capabilities: () => ({ auto: false, mock: true }),
+  async pull() {
+    return { tables: { bug: [{ ...localR04, title: '远端冲突版', updated_at: '2099-01-02T00:00:00.000Z' }] }, cursor: 'c1', pulled: 1 };
+  },
+  async push() { return { pushed: 0 }; },
+});
+const conflictOut = await sync.syncProject(entry, { providerName: 'mock-conflict' });
+ok('冲突同步落待处理行且保留已解决历史',
+  !conflictOut.errors && (conflictOut.data?.conflicts?.length || 0) === 1
+  && !!db.prepare("SELECT id FROM sync_merge_conflict WHERE id = 'mc_r08_resolved' AND resolution = 'local'").get()
+  && db.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE project_id = ? AND resolution = '' AND table_name = 'bug' AND row_id = 'bug_r04'").get(pid).c === 1,
+  JSON.stringify({ conflicts: conflictOut.data?.conflicts?.length,
+    rows: db.prepare('SELECT id, row_id, resolution FROM sync_merge_conflict').all() }));
 
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
