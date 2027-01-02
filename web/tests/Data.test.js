@@ -12,9 +12,11 @@ describe('compositionTableData', () => {
       transformParams: (p) => ({ ...p, extra: 1 }),
     });
     expect(store.proxy.pageSize).toBe(20);
-    // loadByParams 不返回 Promise（fire-and-forget），等请求结束再断言
-    store.loadByParams({ q: 'x' });
-    await vi.waitFor(() => expect(store.isLoading).toBe(false));
+    // loadByParams 返回 Promise，await 后列表请求与回填必然已完成
+    const p = store.loadByParams({ q: 'x' });
+    expect(p).toBeInstanceOf(Promise);
+    await p;
+    expect(store.isLoading).toBe(false);
     expect(requestFun).toHaveBeenCalledTimes(1);
     expect(requestFun.mock.calls[0][0]).toMatchObject({ q: 'x', extra: 1, page: 1, limit: 20 });
     expect(store.data).toEqual([{ id: 1, name: 'a' }, { id: 2, name: 'b' }]);

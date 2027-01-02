@@ -88,9 +88,9 @@ export function compositionTableData({
 
   dataStore.transformParams = getParams;
 
-  /** 按参数加载数据 */
+  /** 按参数加载数据：返回 Promise 以便调用方 await / Promise.all */
   dataStore.loadByParams = (params) => {
-    dataStore.load(getParams(params));
+    return dataStore.load(getParams(params));
   };
 
   /** 重置查询表单并加载数据 */
