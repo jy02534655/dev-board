@@ -18,6 +18,21 @@ export function isSyncedTable(table) {
   return SYNC_TABLES.includes(table);
 }
 
+// 按项目同步互斥：定时 tick / 手动 POST / SSE / 恢复 / 覆盖推送不得并发，
+// 避免全表写回互相覆盖、并发分片推送互删新分片
+const syncLocks = new Map();
+function acquireSyncLock(projectId) {
+  if (syncLocks.get(projectId)) return false;
+  syncLocks.set(projectId, Date.now());
+  return true;
+}
+function releaseSyncLock(projectId) {
+  syncLocks.delete(projectId);
+}
+export function isSyncRunning(projectId) {
+  return syncLocks.has(projectId);
+}
+
 // 合并身份列：acceptance/requirement 的主键是 key，id 只是展示编号（允许重复，如 A1 与 A1__2），
 // 其余表主键是 id。统一按主键合并，避免把不同行判成同一行（旧实现一律按 id，产生假冲突并丢行）。
 export const SYNC_TABLE_KEY = { acceptance: 'key', requirement: 'key' };
@@ -173,16 +188,22 @@ function mergeTableConflicts(table, localRows, remoteRows, baseTime) {
   return { rows: [...map.values()], conflicts, remoteWins, localWins };
 }
 
-// 把合并结果写回本地（全表替换式：本地 ∪ 远端，按 LWW 取胜）
-function applyMerged(entry, merged) {
+// 把合并结果增量写回本地（按主键 upsert，仅删除「同步开始前存在、合并后消失」的行）
+// 同步 await 期间本地新增的行不在 localTables 基线里，不会被全表 DELETE 静默丢弃
+function applyMerged(entry, merged, localTables = {}) {
   const db = entry.db;
   db.exec('BEGIN');
   try {
     const written = {};
     for (const t of SYNC_TABLES) {
-      const rows = merged[t];
-      if (!rows || !rows.length) continue;
-      db.exec(`DELETE FROM ${t}`);
+      const rows = merged[t] || [];
+      const kc = tableKey(t);
+      const keep = new Set(rows.filter((r) => r && r[kc]).map((r) => r[kc]));
+      for (const old of localTables[t] || []) {
+        const id = old && old[kc];
+        if (id && !keep.has(id)) db.prepare(`DELETE FROM ${t} WHERE ${kc} = ?`).run(id);
+      }
+      if (!rows.length) { written[t] = 0; continue; }
       for (const row of rows) {
         if (!row || !Object.keys(row).length) continue;
         writeSyncedRow(entry, t, row);
@@ -211,6 +232,9 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
   }
   const provider = providers.get(name);
   const config = parseJson(state?.config, {});
+  if (!acquireSyncLock(entry.project.id)) {
+    return { errors: [{ field: 'project_id', message: '该项目正在同步中，请稍后重试' }] };
+  }
   const startedAtMs = Date.now();
   const emit = (stage, extra = {}) => { try { onProgress?.({ stage, ...extra }); } catch { /* 进度回调失败不阻塞同步 */ } };
   const logSync = (status, extra = {}) => {
@@ -278,7 +302,7 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
     }
     // 4. 写回本地（全表替换式：本地 ∪ 远端，按主键与 LWW 取胜）
     emit('apply');
-    const written = applyMerged(entry, merged);
+    const written = applyMerged(entry, merged, localTables);
     emit('apply', { written });
     // 5. 推送合并结果，让远端与本地一致（大快照由 provider 分片写入）
     emit('push');
@@ -303,6 +327,8 @@ export async function syncProject(entry, { providerName, onProgress } = {}) {
     saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
     logSync('error', { error: String(err.message || err).slice(0, 500) });
     return { errors: [{ field: 'provider', message: `同步失败：${String(err.message || err).slice(0, 300)}` }] };
+  } finally {
+    releaseSyncLock(entry.project.id);
   }
 }
 
@@ -331,6 +357,9 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
           String(extra.error || '').slice(0, 500), new Date(startedAtMs).toISOString(), now()]);
     } catch { /* 日志写入失败不阻塞恢复结果 */ }
   };
+  if (!acquireSyncLock(entry.project.id)) {
+    return { errors: [{ field: 'project_id', message: '该项目正在同步中，请稍后重试' }] };
+  }
   try {
     // 1. pull 远端快照
     const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
@@ -394,6 +423,8 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
     saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
     logSync('error', { error: String(err.message || err).slice(0, 500) });
     return { errors: [{ field: 'provider', message: `恢复失败：${String(err.message || err).slice(0, 300)}` }] };
+  } finally {
+    releaseSyncLock(entry.project.id);
   }
 }
 
@@ -424,6 +455,9 @@ export async function pushLocalToCloud(entry, { providerName } = {}) {
           String(extra.error || '').slice(0, 500), new Date(startedAtMs).toISOString(), now()]);
     } catch { /* 日志写入失败不阻塞推送结果 */ }
   };
+  if (!acquireSyncLock(entry.project.id)) {
+    return { errors: [{ field: 'project_id', message: '该项目正在同步中，请稍后重试' }] };
+  }
   try {
     const local = exportForSync(entry);
     if (local.errors) return local;
@@ -445,6 +479,8 @@ export async function pushLocalToCloud(entry, { providerName } = {}) {
     saveState(entry, { last_status: 'error', last_error: String(err.message || err).slice(0, 500) });
     logSync('error', { error: String(err.message || err).slice(0, 500) });
     return { errors: [{ field: 'provider', message: `覆盖推送失败：${String(err.message || err).slice(0, 300)}` }] };
+  } finally {
+    releaseSyncLock(entry.project.id);
   }
 }
 
@@ -616,32 +652,37 @@ export function joinSnapshotChunks(chunks) {
   return { tables };
 }
 
-async function pruneSnapshotChunks(adapter, projectId, keepKeys = []) {
-  const keys = await adapter.list(`${projectId}${CHUNK_SEP}`);
-  const keep = new Set(keepKeys);
-  const stale = keys.filter((k) => !keep.has(k));
+// 只清理清单所指向的上一代 gen 分片：并发推送各自写独立 gen，不会互删对方刚写的分片
+async function pruneOldChunkGen(adapter, projectId, oldGen) {
+  if (!oldGen) return;
+  const prefix = `${projectId}${CHUNK_SEP}${oldGen}${CHUNK_SEP}`;
+  const stale = (await adapter.list(prefix)).filter((k) => k.startsWith(prefix));
   if (stale.length) await adapter.del(stale);
+}
+async function readChunkGen(adapter, projectId) {
+  const text = await adapter.get(projectId);
+  if (!text) return null;
+  try { const parsed = JSON.parse(text); return parsed?.__chunked ? parsed.gen : null; } catch { return null; }
 }
 
 // 导出便于单测：分片写入/读回（adapter 只需实现 put/get/list/del）
 export async function pushSnapshotBlob(adapter, projectId, payload) {
+  const oldGen = await readChunkGen(adapter, projectId);
   const text = JSON.stringify(payload);
   const bytes = Buffer.byteLength(text, 'utf8');
   if (bytes <= BLOB_CHUNK_BYTES) {
     await adapter.put(projectId, text);
-    await pruneSnapshotChunks(adapter, projectId, []);
+    await pruneOldChunkGen(adapter, projectId, oldGen);
     return countRows(payload?.tables);
   }
   const gen = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const chunks = splitSnapshot(payload);
-  const keys = [];
   for (let i = 0; i < chunks.length; i++) {
     const key = `${projectId}${CHUNK_SEP}${gen}${CHUNK_SEP}c${i}`;
     await adapter.put(key, JSON.stringify(chunks[i]));
-    keys.push(key);
   }
   await adapter.put(projectId, JSON.stringify({ __chunked: true, gen, chunks: chunks.length, meta: payload?.meta || {}, updated_at: now() }));
-  await pruneSnapshotChunks(adapter, projectId, keys);
+  await pruneOldChunkGen(adapter, projectId, oldGen);
   return countRows(payload?.tables);
 }
 

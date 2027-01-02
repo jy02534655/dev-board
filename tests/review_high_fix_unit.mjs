@@ -119,6 +119,62 @@ const goodResolve = sync.resolveMergeConflicts(entry, {
 ok('合法列同步写回正常', !goodResolve.errors && db.prepare("SELECT title FROM bug WHERE id = 'bug_r04'").get()?.title === '合法行',
   JSON.stringify(goodResolve.errors || goodResolve.data));
 
+// ── R-05：同步互斥、增量写回、分片按代清理 ──
+console.log('=== R-05 同步互斥与写入隔离 ===');
+let releaseGate;
+const gate = new Promise((resolve) => { releaseGate = resolve; });
+sync.registerProvider('mock-gated', {
+  capabilities: () => ({ auto: false, mock: true }),
+  async pull() { await gate; return { tables: {}, cursor: '', pulled: 0 }; },
+  async push() { return { pushed: 0 }; },
+});
+const first = sync.syncProject(entry, { providerName: 'mock-gated' });
+for (let i = 0; i < 50 && !sync.isSyncRunning(pid); i++) await new Promise((r) => setImmediate(r));
+const busy = await sync.syncProject(entry, { providerName: 'mock-gated' });
+ok('并发同步第二次立即返回忙', !!busy.errors && busy.errors[0].message.includes('正在同步中')
+  && sync.isSyncRunning(pid) === true, JSON.stringify(busy.errors || busy.data));
+releaseGate();
+const firstOut = await first;
+ok('首轮同步成功且释放锁', !firstOut.errors && sync.isSyncRunning(pid) === false,
+  JSON.stringify(firstOut.errors || firstOut.data));
+
+sync.registerProvider('mock-inject', {
+  capabilities: () => ({ auto: false, mock: true }),
+  async pull() {
+    // 模拟 await pull 期间本地新写入一行（不在同步开始时的 localTables 基线里）
+    pRun(entry, 'INSERT INTO bug (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      ['bug_r05_new', pid, '同步期间本地新增', at, at]);
+    return { tables: { bug: [db.prepare("SELECT * FROM bug WHERE id = 'bug_r04'").get()] }, cursor: 'g1', pulled: 1 };
+  },
+  async push() { return { pushed: 1 }; },
+});
+const injectOut = await sync.syncProject(entry, { providerName: 'mock-inject' });
+ok('同步期间本地新增行未被全表重写覆盖', !injectOut.errors && !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r05_new'").get(),
+  JSON.stringify(injectOut.errors || injectOut.data));
+ok('同步后本地基线行与新增行并存，未整表清空',
+  !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r03_remote'").get()
+  && !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r04'").get()
+  && !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r05_new'").get());
+
+const genMem = new Map();
+const genAdapter = {
+  async put(k, v) { genMem.set(k, v); },
+  async get(k) { return genMem.has(k) ? genMem.get(k) : null; },
+  async list(prefix) { return [...genMem.keys()].filter((k) => k.startsWith(prefix)); },
+  async del(keys) { for (const k of keys) genMem.delete(k); },
+};
+const bigPayload = { meta: {}, tables: { bug: Array.from({ length: 6 }, (_, i) => ({ id: `b${i}`, config: 'x'.repeat(400 * 1024) })) } };
+await sync.pushSnapshotBlob(genAdapter, 'proj_gen', bigPayload);
+const oldGen = JSON.parse(genMem.get('proj_gen')).gen;
+ok('首轮分片推送生成独立 gen', [...genMem.keys()].some((k) => k.startsWith(`proj_gen::${oldGen}::`)));
+// 模拟另一方并发推送的分片（尚未切清单）
+genMem.set('proj_gen::g_concurrent::c0', '{}');
+await sync.pushSnapshotBlob(genAdapter, 'proj_gen', { meta: {}, tables: { bug: [{ id: 'b1' }] } });
+ok('小快照切换只清理上一代 gen 分片，不误删并发方分片',
+  [...genMem.keys()].filter((k) => k.startsWith(`proj_gen::${oldGen}::`)).length === 0
+  && genMem.has('proj_gen::g_concurrent::c0') && !JSON.parse(genMem.get('proj_gen')).__chunked,
+  JSON.stringify([...genMem.keys()]));
+
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
 
