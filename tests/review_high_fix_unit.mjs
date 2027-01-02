@@ -1,0 +1,72 @@
+// tests/review_high_fix_unit.mjs — 2027-01-02 评审高风险修复回归（R-02 ~ R-05）
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import * as m from '../server/src/core/managers.js';
+import { getProjectDb, pRun } from '../server/src/core/db.js';
+import { exportProjectData, importProjectData } from '../server/src/core/backup.js';
+import { exportProjectZip, importProjectZip } from '../server/src/core/projectZip.js';
+import { readZip } from '../server/src/core/zip.js';
+import * as sync from '../server/src/core/sync.js';
+
+const fails = [];
+const ok = (name, cond, extra = '') => {
+  if (cond) console.log(`  PASS ${name}`);
+  else { fails.push(name); console.error(`  FAIL ${name} ${extra}`); }
+};
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'devboard-review-high-'));
+const projDir = path.join(tmp, 'proj');
+fs.mkdirSync(projDir, { recursive: true });
+const proj = m.createProject({ name: '评审高风险回归', path: projDir });
+if (proj.errors) { console.error('建项目失败', proj.errors); process.exit(1); }
+const pid = proj.data.id;
+const entry = getProjectDb(pid);
+const db = entry.db;
+const at = '2027-01-02T00:00:00.000Z';
+
+// ── R-02：导出/导入数据包必须覆盖 5 张新增表（JSON + zip 往返） ──
+console.log('=== R-02 数据包往返 ===');
+pRun(entry, 'INSERT INTO plan (id, project_id, title, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ['plan_r02', pid, '验收用例计划', 'planning', at, at]);
+pRun(entry, 'INSERT INTO plan_test_case (id, project_id, plan_id, seq, case_id, title, detail, raw, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  ['plan_r02#1', pid, 'plan_r02', 1, 'TC1', '计划验收用例', '步骤', '{"id":"TC1"}', at]);
+pRun(entry, 'INSERT INTO test_group (id, project_id, name, created_at) VALUES (?, ?, ?, ?)',
+  ['tg_r02', pid, '用例组A', at]);
+pRun(entry, 'INSERT INTO test_case (id, project_id, group_id, title, created_at) VALUES (?, ?, ?, ?, ?)',
+  ['tc_r02', pid, 'tg_r02', '库用例', at]);
+pRun(entry, 'INSERT INTO stage (id, project_id, name, sort, created_at) VALUES (?, ?, ?, ?, ?)',
+  ['stg_r02', pid, '阶段A', 0, at]);
+pRun(entry, 'INSERT INTO saved_view (id, project_id, page, name, query, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ['sv_r02', pid, 'bugs', '我的筛选', '{}', at]);
+
+const EXTRA_TABLES = ['plan_test_case', 'test_group', 'test_case', 'stage', 'saved_view'];
+const exp = exportProjectData(pid);
+ok('JSON 导出含 5 张新增表', !exp.errors && EXTRA_TABLES.every((t) => Array.isArray(exp.data.tables[t])) && exp.data.meta.counts.plan_test_case === 1,
+  JSON.stringify({ errors: exp.errors, counts: exp.data?.meta?.counts }));
+const zipOut = exportProjectZip(pid);
+const zipData = JSON.parse(readZip(zipOut.data.buffer).get('data.json').toString('utf8'));
+ok('zip 导出含 5 张新增表', !zipOut.errors && EXTRA_TABLES.every((t) => zipData.tables[t]?.length === exp.data.meta.counts[t]),
+  JSON.stringify({ errors: zipOut.errors, keys: Object.keys(zipData.tables || {}) }));
+
+for (const t of EXTRA_TABLES) db.exec(`DELETE FROM ${t}`);
+db.exec('DELETE FROM plan');
+const imp = importProjectData(pid, exp.data, { confirm: true });
+ok('JSON 导入后 5 张表行数一致', !imp.errors && EXTRA_TABLES.every((t) => imp.data.imported[t] === exp.data.meta.counts[t]),
+  JSON.stringify({ errors: imp.errors, imported: imp.data?.imported }));
+ok('plan_test_case 内容往返一致', JSON.stringify(db.prepare('SELECT * FROM plan_test_case').all()) === JSON.stringify(exp.data.tables.plan_test_case));
+ok('test_group / test_case / stage / saved_view 内容往返一致',
+  ['test_group', 'test_case', 'stage', 'saved_view'].every((t) => JSON.stringify(db.prepare(`SELECT * FROM ${t}`).all()) === JSON.stringify(exp.data.tables[t])));
+
+for (const t of EXTRA_TABLES) db.exec(`DELETE FROM ${t}`);
+db.exec('DELETE FROM plan');
+const zipImp = importProjectZip(pid, zipOut.data.buffer, { confirm: true });
+ok('zip 导入后 5 张表全部恢复', !zipImp.errors && EXTRA_TABLES.every((t) => zipImp.data.imported[t] === exp.data.meta.counts[t]),
+  JSON.stringify({ errors: zipImp.errors, imported: zipImp.data?.imported }));
+ok('zip 导入后 plan_test_case 内容一致', JSON.stringify(db.prepare('SELECT * FROM plan_test_case').all()) === JSON.stringify(exp.data.tables.plan_test_case));
+
+m.deleteProject(pid);
+try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+
+if (fails.length) { console.error(`FAILED: ${fails.length} 项`); process.exit(1); }
+console.log('review high fix unit ALL PASS');

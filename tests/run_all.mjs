@@ -129,6 +129,9 @@ try {
   // 4.1.12 项目数据包（zip 导出/导入）单元
   await runStep('项目数据包单元', process.execPath, ['tests/project_zip_unit.mjs']);
 
+  // 4.1.12.1 评审高风险修复回归（R-02 ~ R-05：数据包完整性 / 云端恢复 / 同步白名单与互斥）
+  await runStep('评审高风险修复回归', process.execPath, ['tests/review_high_fix_unit.mjs']);
+
   // 4.1.13 批量保存单元（计划 / Bug）
   await runStep('批量保存单元', process.execPath, ['tests/batch_save_unit.mjs']);
 

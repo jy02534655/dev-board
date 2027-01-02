@@ -13,6 +13,8 @@ const EXPORT_TABLES = [
   'plan', 'bug', 'script', 'link', 'test_run', 'attachment',
   'doc', 'acceptance', 'requirement', 'change_log',
   'approval', 'trigger_token', 'script_schedule_state',
+  // 计划验收用例 / 用例库 / 阶段 / 筛选视图：换机迁移必须一并带走
+  'plan_test_case', 'test_group', 'test_case', 'stage', 'saved_view',
 ];
 const BACKUP_FILE_RE = /^dev-board-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{2,3}Z\.db$/;
 
