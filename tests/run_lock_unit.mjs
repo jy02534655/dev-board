@@ -48,5 +48,9 @@ assert.equal(fs.existsSync(lockPath), true);
 releaseRunLockIfIdle(entry);
 assert.equal(fs.existsSync(lockPath), false, '空闲时 releaseRunLockIfIdle 应释放锁与心跳');
 closeProjectDbs(pid);
-fs.rmSync(tmp, { recursive: true, force: true });
+// Windows 上 SQLite 句柄完全释放有延迟，短暂重试清理临时目录
+for (let i = 0; i < 6; i++) {
+  try { fs.rmSync(tmp, { recursive: true, force: true }); break; }
+  catch { await sleep(300); }
+}
 console.log('run lock unit ALL PASS');
