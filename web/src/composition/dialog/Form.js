@@ -17,12 +17,11 @@ export function compositionDialogForm({ formName = 'formRef', addFun, editFun, i
 
   const submitDialogForm = (params) => {
     const data = JSON.parse(JSON.stringify(params));
-    return submitForm(params)
-      .then(() => {
-        hideDialog();
-        vm.emit('submitSuccess', { data, state: state.value });
-      })
-      .catch(() => {});
+    // 失败必须向上抛：请求层已弹错误提示，调用方据此跳过「保存成功」与后续接口
+    return submitForm(params).then(() => {
+      hideDialog();
+      vm.emit('submitSuccess', { data, state: state.value });
+    });
   };
 
   return {
