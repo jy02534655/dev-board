@@ -132,6 +132,14 @@ try {
   // 4.1.12.1 评审高风险修复回归（R-02 ~ R-05：数据包完整性 / 云端恢复 / 同步白名单与互斥）
   await runStep('评审高风险修复回归', process.execPath, ['tests/review_high_fix_unit.mjs']);
 
+  // 4.1.12.2 前端单测（Vitest）：与后端门禁统一入口，避免只跑后端全绿却漏前端回归
+  const vitestCli = path.join(ROOT, 'web', 'node_modules', 'vitest', 'vitest.mjs');
+  if (fs.existsSync(vitestCli)) {
+    await runStep('前端单测（Vitest）', process.execPath, [vitestCli, 'run', '--root', path.join(ROOT, 'web')]);
+  } else {
+    console.log('\n=== 前端单测跳过（web/node_modules 未安装）===');
+  }
+
   // 4.1.13 批量保存单元（计划 / Bug）
   await runStep('批量保存单元', process.execPath, ['tests/batch_save_unit.mjs']);
 
