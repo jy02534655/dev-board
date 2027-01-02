@@ -1,8 +1,7 @@
 // start-all.mjs — dev-board 一键启动管理器
 // 后端 5180 + 桌面驱动 8000 + 前端 5175 全部作为子进程由本脚本托管：
 //   - 关闭窗口 / Ctrl+C / 前端退出 → 全部子进程停止
-//   - 每次运行强制重启后端（先结束占用 5180 的旧进程），保证加载最新代码
-//   - 桌面驱动 8000 / 前端 5175 端口占用即跳过
+//   - 每次运行强制重启后端 / 桌面驱动 / 前端（先结束占用 5180、8000、5175 的旧进程），保证加载最新代码
 import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
