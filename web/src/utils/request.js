@@ -79,25 +79,25 @@ export function ajaxBack(url, params = {}, opts = {}) {
   return doRequest({ url, method: 'get', params, ...opts }).then((d) => d.data);
 }
 export function ajax(url, params = {}, opts = {}) {
-  return new Promise((resolve) => ajaxBack(url, params, opts).then(resolve).catch(() => {}));
+  return ajaxBack(url, params, opts).catch(() => undefined);
 }
 export function ajaxPostBack(url, params = {}, opts = {}) {
   return doRequest({ url, method: 'post', body: params, ...opts }).then((d) => d.data);
 }
 export function ajaxPost(url, params = {}, opts = {}) {
-  return new Promise((resolve) => ajaxPostBack(url, params, opts).then(resolve).catch(() => {}));
+  return ajaxPostBack(url, params, opts).catch(() => undefined);
 }
 export function ajaxPutBack(url, params = {}, opts = {}) {
   return doRequest({ url, method: 'put', body: params, ...opts }).then((d) => d.data);
 }
 export function ajaxPut(url, params = {}, opts = {}) {
-  return new Promise((resolve) => ajaxPutBack(url, params, opts).then(resolve).catch(() => {}));
+  return ajaxPutBack(url, params, opts).catch(() => undefined);
 }
 export function ajaxDeleteBack(url, params = {}, opts = {}) {
   return doRequest({ url, method: 'delete', body: params, ...opts }).then((d) => d.data);
 }
 export function ajaxDelete(url, params = {}, opts = {}) {
-  return new Promise((resolve) => ajaxDeleteBack(url, params, opts).then(resolve).catch(() => {}));
+  return ajaxDeleteBack(url, params, opts).catch(() => undefined);
 }
 
 /** 返回完整响应对象（含 total），供数据代理 proxy.readData 使用 */
