@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
+import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import {
   isPrivateAddress, isPrivateIPv4, isPrivateIPv6, normalizeHost, hostMatchesAllowList,
-  notifyAllowHosts, checkNotifyUrlSync, checkNotifyUrl,
+  notifyAllowHosts, checkNotifyUrlSync, checkNotifyUrl, fetchPinned,
 } from '../server/src/core/netGuard.js';
 import {
   collectEnvFingerprint, clearEnvProbeCache, getEnvProbeStats, resetEnvProbeStats,
@@ -210,6 +211,53 @@ await ta('async：白名单放行 127.0.0.1（与发送路径一致）', async (
 });
 
 void net;
+
+// ─── 7. R-13：发送时固定已校验 IP（防 DNS rebinding），保留 Host 头且不跟随重定向 ───
+await ta('fetchPinned：固定已校验 IP 直连，Host 与 body 正确', async () => {
+  const seen = {};
+  const srv = http.createServer((req, res) => {
+    seen.host = req.headers.host;
+    seen.method = req.method;
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      seen.body = body;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end('{"ok":true}');
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const port = srv.address().port;
+  try {
+    const res = await fetchPinned(`http://example.invalid:${port}/hook`, ['127.0.0.1'], {
+      body: JSON.stringify({ event: 'run.finished' }),
+      headers: { 'content-type': 'application/json' },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 200);
+    assert.equal(seen.host, `example.invalid:${port}`);
+    assert.equal(seen.method, 'POST');
+    assert.equal(seen.body, '{"event":"run.finished"}');
+  } finally {
+    srv.close();
+  }
+});
+
+await ta('fetchPinned：3xx 不跟随，返回非 ok', async () => {
+  const srv = http.createServer((_req, res) => {
+    res.writeHead(302, { location: 'http://127.0.0.1/internal' });
+    res.end();
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetchPinned(`http://example.invalid:${srv.address().port}/hook`, ['127.0.0.1']);
+    assert.equal(res.status, 302);
+    assert.equal(res.ok, false);
+  } finally {
+    srv.close();
+  }
+});
+
 restoreEnv();
 fs.rmSync(tmpDir, { recursive: true, force: true });
 

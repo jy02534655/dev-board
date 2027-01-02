@@ -9,6 +9,8 @@
 //   DEVBOARD_NOTIFY_ALLOW_PRIVATE=1                        放行全部内网地址（仅建议本机 / 纯内网部署）
 import net from 'node:net';
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 
 const envStr = (name) => String(process.env[name] ?? '').trim();
 
@@ -145,4 +147,47 @@ export async function checkNotifyUrl(urlStr) {
     return { ok: false, reason: `notify.url 域名 ${host} 解析到内网 / 保留地址（${bad.address}），已拦截` };
   }
   return { ok: true, needsDns: false, addresses: addrs.map((a) => a.address) };
+}
+
+// 固定已校验 IP 发起请求（消除 DNS rebinding 窗口）：
+// lookup 直接返回校验时的地址，http/https 仍用原 URL 的 hostname 做 Host 头与 TLS SNI，
+// 且默认不跟随 3xx 重定向，避免公网地址跳到内网。
+export function fetchPinned(urlStr, addresses, { method = 'POST', headers = {}, body, timeoutMs = 5000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(urlStr); } catch (err) { reject(err); return; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      reject(new Error(`通知地址协议非法：${u.protocol}`)); return;
+    }
+    const pinned = (Array.isArray(addresses) && addresses[0]) || (net.isIP(u.hostname) ? u.hostname : '');
+    if (!pinned || !net.isIP(pinned)) {
+      reject(new Error('没有可用于固定连接的已校验 IP')); return;
+    }
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.request(u, {
+      method,
+      headers,
+      lookup: (_hostname, opts, cb) => {
+        const family = net.isIP(pinned) === 6 ? 6 : 4;
+        // Node 24 默认 autoSelectFamily，lookup 会以 all:true 请求数组形式
+        if (opts && opts.all) cb(null, [{ address: pinned, family }]);
+        else cb(null, pinned, family);
+      },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { text += chunk; });
+      res.on('end', () => resolve({
+        ok: res.statusCode >= 200 && res.statusCode < 300,
+        status: res.statusCode,
+        text: () => Promise.resolve(text),
+      }));
+    });
+    req.setTimeout(Math.min(30000, Math.max(1000, Number(timeoutMs) || 5000)), () => {
+      req.destroy(new Error('通知请求超时'));
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
 }

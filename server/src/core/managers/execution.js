@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { listProjectDbs, pAll, pGet, pRun, now } from '../db.js';
 import { validateScriptRunOptions, isValidCronExpr } from '../validation.js';
-import { checkNotifyUrl } from '../netGuard.js';
+import { checkNotifyUrl, fetchPinned } from '../netGuard.js';
 import { parseJson, locError, locate, requireEntry, findByIdempotencyKey, dirExists } from '../shared.js';
 import { normalizeRun } from './common.js';
 import { createTestRun, finishTestRun } from './testrun.js';
@@ -229,17 +229,14 @@ function sendRunNotify(entry, script, runRow, summary, output) {
     tail,
     links: { detail: `/test-runs?run=${runRow.id}` },
   };
-  const send = (attempt) => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), Math.min(30000, Math.max(1000, Number(cfg.timeout_ms) || 5000)));
-    fetch(url, {
+  const send = (attempt, addresses) => {
+    const timeoutMs = Math.min(30000, Math.max(1000, Number(cfg.timeout_ms) || 5000));
+    fetchPinned(url, addresses, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(cfg.headers || {}) },
       body: JSON.stringify(payload),
-      signal: ctrl.signal,
-      redirect: 'manual', // 不跟重定向：防公网地址 302 到内网
+      timeoutMs,
     }).then((res) => {
-      clearTimeout(timer);
       if (res.status >= 300 && res.status < 400) {
         const e = new Error(`通知地址返回重定向 HTTP ${res.status}，按 SSRF 防护不跟随`);
         e.nonRetry = true;
@@ -247,8 +244,7 @@ function sendRunNotify(entry, script, runRow, summary, output) {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     }).catch((err) => {
-      clearTimeout(timer);
-      if (!err.nonRetry && attempt < 2) { setTimeout(() => send(attempt + 1), [1000, 3000][attempt]); return; }
+      if (!err.nonRetry && attempt < 2) { setTimeout(() => send(attempt + 1, addresses), [1000, 3000][attempt]); return; }
       notifyFailureCount.count += 1;
       appendNotifyLog(entry, `通知发送失败（${attempt + 1} 次）：${err.message}`);
     });
@@ -259,7 +255,7 @@ function sendRunNotify(entry, script, runRow, summary, output) {
       appendNotifyLog(entry, `通知已拦截：${guard.reason}`);
       return;
     }
-    send(0);
+    send(0, guard.addresses);
   }).catch((err) => {
     notifyFailureCount.count += 1;
     appendNotifyLog(entry, `通知地址校验失败：${err.message}`);
