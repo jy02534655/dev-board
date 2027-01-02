@@ -6,7 +6,7 @@ import * as m from '../server/src/core/managers.js';
 import { getProjectDb, pRun } from '../server/src/core/db.js';
 import { exportProjectData, importProjectData, snapshotDb, restoreBackup } from '../server/src/core/backup.js';
 import { exportProjectZip, importProjectZip } from '../server/src/core/projectZip.js';
-import { readZip } from '../server/src/core/zip.js';
+import { readZip, createZip } from '../server/src/core/zip.js';
 import * as sync from '../server/src/core/sync.js';
 
 const fails = [];
@@ -214,6 +214,28 @@ const restored = restoreBackup(pid, snap.filename);
 ok('恢复后项目库连接仍可用', !restored.errors && getProjectDb(pid)?.db
   && getProjectDb(pid).db.prepare('SELECT COUNT(*) c FROM bug').get().c > 0,
   JSON.stringify(restored.errors || restored.data));
+
+// ── R-12：zip 重复条目拒绝 + 附件临时落盘、DB 失败不污染现有 uploads ──
+console.log('=== R-12 附件导入回滚 ===');
+let dupRejected = false;
+try { readZip(createZip([{ name: 'a.txt', data: '1' }, { name: 'a.txt', data: '2' }])); }
+catch (e) { dupRejected = String(e.message).includes('重复'); }
+ok('zip 同名条目直接拒绝（不静默覆盖）', dupRejected);
+const manifest12 = { format: 'dev-board-project-zip', version: 1, project: { id: 'src', name: 'src' }, counts: {}, uploads: ['evil.txt'] };
+const badData12 = { tables: { bug: [{ title: '缺主键，违反 NOT NULL' }] }, meta: {} };
+const badZip = createZip([
+  { name: 'manifest.json', data: JSON.stringify(manifest12) },
+  { name: 'data.json', data: JSON.stringify(badData12) },
+  { name: 'uploads/evil.txt', data: 'should-not-land' },
+]);
+fs.mkdirSync(entry.uploadsDir, { recursive: true });
+fs.writeFileSync(path.join(entry.uploadsDir, 'existing.txt'), 'keep-me');
+const badImp = importProjectZip(pid, badZip, { confirm: true });
+ok('DB 导入失败时不写入/覆盖附件', !!badImp.errors
+  && fs.readFileSync(path.join(entry.uploadsDir, 'existing.txt'), 'utf8') === 'keep-me'
+  && !fs.existsSync(path.join(entry.uploadsDir, 'evil.txt'))
+  && !fs.readdirSync(path.dirname(entry.uploadsDir)).some((f) => f.includes('uploads-import-')),
+  JSON.stringify({ errors: badImp.errors, dir: fs.readdirSync(entry.uploadsDir), parent: fs.readdirSync(path.dirname(entry.uploadsDir)) }));
 
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }

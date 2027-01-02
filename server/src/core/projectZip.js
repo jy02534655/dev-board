@@ -78,21 +78,44 @@ export function importProjectZip(projectId, buffer, { confirm } = {}) {
   // 导入前自动快照（可回滚）
   const snap = snapshotDb(entry, { keep: 5 });
 
-  // 附件先行落盘：只写 uploads/ 下的纯文件名条目（拒绝路径成分）
-  // 若附件写入失败，数据库未动，可安全中止
+  // 附件先落临时目录：DB 导入失败时直接清理，绝不污染现有 uploads/
   let restoredFiles = 0;
-  fs.mkdirSync(entry.uploadsDir, { recursive: true });
-  for (const [name, buf] of files) {
-    if (!name.startsWith('uploads/')) continue;
-    const base = safeFileBase(name.slice('uploads/'.length));
-    if (!base) continue;
-    fs.writeFileSync(path.join(entry.uploadsDir, base), buf);
-    restoredFiles += 1;
-  }
+  let out;
+  const tmpUploads = path.join(path.dirname(entry.uploadsDir), `uploads-import-${process.pid}-${Date.now()}`);
+  fs.mkdirSync(tmpUploads, { recursive: true });
+  let dbImported = false;
+  try {
+    for (const [name, buf] of files) {
+      if (!name.startsWith('uploads/')) continue;
+      const base = safeFileBase(name.slice('uploads/'.length));
+      if (!base) continue;
+      fs.writeFileSync(path.join(tmpUploads, base), buf);
+      restoredFiles += 1;
+    }
 
-  // 数据库全量替换（有事务保护，失败自动回滚）
-  const out = importProjectData(projectId, data, { confirm: true });
-  if (out.errors) return out;
+    // 数据库全量替换（有事务保护，失败自动回滚）
+    out = importProjectData(projectId, data, { confirm: true });
+    if (out.errors) return out;
+    dbImported = true;
+
+    // DB 成功后原子替换 uploads 目录（失败则回滚旧目录）
+    const oldUploads = fs.existsSync(entry.uploadsDir)
+      ? `${entry.uploadsDir}-old-${process.pid}-${Date.now()}` : null;
+    try {
+      if (oldUploads) fs.renameSync(entry.uploadsDir, oldUploads);
+      fs.renameSync(tmpUploads, entry.uploadsDir);
+      if (oldUploads) fs.rmSync(oldUploads, { recursive: true, force: true });
+    } catch (err) {
+      if (oldUploads && fs.existsSync(oldUploads) && !fs.existsSync(entry.uploadsDir)) {
+        fs.renameSync(oldUploads, entry.uploadsDir);
+      }
+      throw err;
+    }
+  } catch (err) {
+    return { errors: [{ field: 'file', message: `数据包附件导入失败：${err.message}${dbImported ? '（数据库已导入，可从快照回滚）' : ''}` }] };
+  } finally {
+    try { fs.rmSync(tmpUploads, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
 
   // 附件路径重写到目标项目目录
   const atts = Array.isArray(data.tables?.attachment) ? data.tables.attachment : [];

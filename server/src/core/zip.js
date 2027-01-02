@@ -112,6 +112,7 @@ export function readZip(buf, maxBytes = 512 * 1024 * 1024) {
     const commentLen = b.readUInt16LE(p + 32);
     const lho = b.readUInt32LE(p + 42);
     const name = b.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    if (out.has(name)) throw new Error(`zip 条目重复（后写不得覆盖前写）：${name}`);
     p += 46 + nameLen + extraLen + commentLen;
     // 边解压边拒绝：单条目 usize 超限直接报错
     if (usize > maxBytes) throw new Error(`zip 条目解压后过大（${usize} 字节 > 上限 ${maxBytes} 字节）：${name || '(unknown)'}`);
