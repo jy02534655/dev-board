@@ -100,7 +100,21 @@ function hydratePlanRows(entry, planRows) {
 }
 
 // 写入一条同步行：plan 行的 config.test_cases 拆回 plan_test_case 表（表是唯一权威，config 不冗余存）
+// 列白名单与 backup.importProjectData 同源口径：表名限定 SYNC_TABLES，列名取自 PRAGMA table_info，
+// 防止被篡改/漂移的云端快照借列名注入 SQL 或让整笔合并事务失败。
+const syncedTableCols = new Map();
+function assertSyncedRow(entry, table, row) {
+  if (!SYNC_TABLES.includes(table)) throw new Error(`同步表不在白名单内：${table}`);
+  if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error(`同步行格式非法：${table}`);
+  if (!syncedTableCols.has(table)) {
+    syncedTableCols.set(table, new Set(entry.db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name)));
+  }
+  const valid = syncedTableCols.get(table);
+  const unknown = Object.keys(row).filter((c) => !valid.has(c));
+  if (unknown.length) throw new Error(`同步行含未知列：${table}.${unknown.join(',')}`);
+}
 function writeSyncedRow(entry, table, row) {
+  assertSyncedRow(entry, table, row);
   let toWrite = row;
   if (table === 'plan') {
     const cfg = parseJson(row.config, {});

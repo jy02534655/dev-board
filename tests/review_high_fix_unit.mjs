@@ -93,6 +93,32 @@ ok('恢复前生成本地快照文件（可回滚）', !!goodRestore.data?.snaps
   && fs.existsSync(path.join(entry.dir, 'backups', goodRestore.data.snapshot)));
 ok('恢复后本地仅保留云端行', db.prepare('SELECT id FROM bug').all().map((r) => r.id).join(',') === 'bug_r03_remote');
 
+// ── R-04：同步写回列白名单（含未知列/注入列名必须拒绝且事务回滚） ──
+console.log('=== R-04 同步写回列白名单 ===');
+db.prepare(`INSERT INTO sync_merge_conflict (id, project_id, table_name, row_id, local_json, remote_json, resolution, created_at)
+  VALUES ('mc_r04', ?, 'bug', 'bug_r04', ?, ?, '', ?)`)
+  .run(pid, JSON.stringify({ id: 'bug_r04', project_id: pid, title: '本地' }),
+    JSON.stringify({ id: 'bug_r04', project_id: pid, title: '远端' }), at);
+const badResolve = sync.resolveMergeConflicts(entry, {
+  resolutions: [{ id: 'mc_r04', choice: 'manual', manual: { id: 'bug_r04', project_id: pid, title: '注入', 'title); DROP TABLE bug; --': 'x' } }],
+});
+ok('手动合并含未知列被拒绝', !!badResolve.errors && badResolve.errors[0].message.includes('未知列'),
+  JSON.stringify(badResolve.errors || badResolve.data));
+ok('拒绝后事务回滚且未写入坏行', !db.prepare("SELECT id FROM bug WHERE id = 'bug_r04'").get()
+  && !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r03_remote'").get()
+  && db.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE id = 'mc_r04' AND resolution = ''").get().c === 1);
+cloudTables.set(pid, { bug: [{ ...remoteRow, injected_col: 'bad' }] });
+const badRestore = await sync.restoreFromCloud(entry, { providerName: 'mock-restore' });
+ok('恢复路径也拒绝远端未知列', !!badRestore.errors && badRestore.errors[0].message.includes('未知列'),
+  JSON.stringify(badRestore.errors || badRestore.data));
+ok('拒绝恢复后本地数据完好', !!db.prepare("SELECT id FROM bug WHERE id = 'bug_r03_remote'").get());
+cloudTables.set(pid, { bug: [remoteRow] });
+const goodResolve = sync.resolveMergeConflicts(entry, {
+  resolutions: [{ id: 'mc_r04', choice: 'manual', manual: { id: 'bug_r04', project_id: pid, title: '合法行', created_at: at } }],
+});
+ok('合法列同步写回正常', !goodResolve.errors && db.prepare("SELECT title FROM bug WHERE id = 'bug_r04'").get()?.title === '合法行',
+  JSON.stringify(goodResolve.errors || goodResolve.data));
+
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
 
