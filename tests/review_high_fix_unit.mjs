@@ -65,6 +65,34 @@ ok('zip 导入后 5 张表全部恢复', !zipImp.errors && EXTRA_TABLES.every((t
   JSON.stringify({ errors: zipImp.errors, imported: zipImp.data?.imported }));
 ok('zip 导入后 plan_test_case 内容一致', JSON.stringify(db.prepare('SELECT * FROM plan_test_case').all()) === JSON.stringify(exp.data.tables.plan_test_case));
 
+// ── R-03：云端恢复空快照拒绝清库，恢复前强制本地快照并返回前后行数 ──
+console.log('=== R-03 云端恢复保护 ===');
+const cloudTables = new Map();
+sync.registerProvider('mock-restore', {
+  capabilities: () => ({ auto: false, mock: true }),
+  async push(pId, payload) { cloudTables.set(pId, payload.tables); return { pushed: 1 }; },
+  async pull(pId) {
+    const tables = cloudTables.get(pId) || {};
+    return { tables, cursor: '', pulled: Object.values(tables).reduce((a, r) => a + r.length, 0) };
+  },
+});
+pRun(entry, 'INSERT INTO bug (id, project_id, title, created_at) VALUES (?, ?, ?, ?)', ['bug_r03_1', pid, '本地Bug1', at]);
+pRun(entry, 'INSERT INTO bug (id, project_id, title, created_at) VALUES (?, ?, ?, ?)', ['bug_r03_2', pid, '本地Bug2', at]);
+const emptyRestore = await sync.restoreFromCloud(entry, { providerName: 'mock-restore' });
+ok('远端空快照恢复被拒绝且本地数据未丢', !!emptyRestore.errors && db.prepare('SELECT COUNT(*) c FROM bug').get().c === 2,
+  JSON.stringify(emptyRestore.errors || emptyRestore.data));
+ok('拒绝恢复已落状态 error', db.prepare('SELECT last_status FROM sync_state WHERE project_id = ?').get(pid)?.last_status === 'error');
+const remoteRow = { id: 'bug_r03_remote', project_id: pid, title: '云端Bug', created_at: at, updated_at: at };
+cloudTables.set(pid, { bug: [remoteRow] });
+const beforeRows = sync.SYNC_TABLES.reduce((sum, t) => sum + db.prepare(`SELECT COUNT(*) c FROM ${t}`).get().c, 0);
+const goodRestore = await sync.restoreFromCloud(entry, { providerName: 'mock-restore' });
+ok('有效远端快照恢复成功且返回前后行数', !goodRestore.errors && goodRestore.data.before === beforeRows
+  && goodRestore.data.after === 1 && goodRestore.data.written.bug === 1,
+  JSON.stringify(goodRestore.errors || goodRestore.data));
+ok('恢复前生成本地快照文件（可回滚）', !!goodRestore.data?.snapshot
+  && fs.existsSync(path.join(entry.dir, 'backups', goodRestore.data.snapshot)));
+ok('恢复后本地仅保留云端行', db.prepare('SELECT id FROM bug').all().map((r) => r.id).join(',') === 'bug_r03_remote');
+
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
 

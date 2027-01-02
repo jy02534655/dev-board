@@ -4,6 +4,7 @@
 // Provider 首批：http（通用 HTTP 网关，D1 Worker / Fly.io / 自建 VPS 共用协议）、turso（libSQL 嵌入式副本）
 import { pAll, pGet, pRun, now, listProjectDbs } from './db.js';
 import { loadPlanCases, replacePlanCases, stripConfigCases } from './planCases.js';
+import { snapshotDb } from './backup.js';
 
 // 参与同步的表（内部表 change_log/approval/trigger_token/script_schedule_state 不参与）
 // 资料库派生表（requirement / acceptance / doc）不参与同步：它们的权威源是项目里的 Markdown
@@ -320,8 +321,20 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
     // 1. pull 远端快照
     const pullRes = await provider.pull(entry.project.id, state?.cursor || '', config);
     const remoteTables = (pullRes && pullRes.tables) || {};
-    // 2. 全量覆盖本地（不走 LWW，直接用远端数据替换）
+    const remoteTotal = SYNC_TABLES.reduce((sum, t) => sum + (Array.isArray(remoteTables[t]) ? remoteTables[t].length : 0), 0);
     const db = entry.db;
+    const countLocalRows = () => SYNC_TABLES.reduce((sum, t) => sum + db.prepare(`SELECT COUNT(*) c FROM ${t}`).get().c, 0);
+    const before = countLocalRows();
+    // 云端无快照（换 bucket / provider 配错 / 尚未首同步）时拒绝覆盖，避免误点一次清库
+    if (!remoteTotal && before > 0) {
+      const msg = `云端快照为空（0 行），本地有 ${before} 行数据，已拒绝恢复以防误清库；请先同步推送或核对 provider 配置`;
+      saveState(entry, { last_status: 'error', last_error: msg });
+      logSync('error', { error: msg });
+      return { errors: [{ field: 'provider', message: msg }] };
+    }
+    // 覆盖前强制落本地快照，保证任何恢复都可回滚
+    const snap = snapshotDb(entry, { keep: 5 });
+    // 2. 全量覆盖本地（不走 LWW，直接用远端数据替换）
     const written = {};
     db.exec('BEGIN');
     try {
@@ -356,6 +369,9 @@ export async function restoreFromCloud(entry, { providerName } = {}) {
       data: {
         provider: name,
         pulled: pullRes?.pulled ?? null,
+        before,
+        after: countLocalRows(),
+        snapshot: snap.filename,
         written,
         state: { provider: st.provider, cursor: st.cursor, last_sync_at: st.last_sync_at, last_status: st.last_status },
       },
