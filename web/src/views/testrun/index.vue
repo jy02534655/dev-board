@@ -111,7 +111,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, watch, onMounted, onDeactivated } from 'vue';
+import { ref, reactive, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -174,6 +174,9 @@ const ensurePoll = () => {
 };
 watch(() => dataStore.data, ensurePoll, { deep: false });
 onMounted(() => { stopPoll(); ensurePoll(); });
+onActivated(() => { ensurePoll(); });
+onDeactivated(() => { stopPoll(); });
+onBeforeUnmount(() => { stopPoll(); });
 
 // 执行抽屉：行点击或深链 /test-runs?run=<id> 打开
 const activeRunId = ref('');
