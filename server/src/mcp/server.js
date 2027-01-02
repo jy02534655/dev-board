@@ -783,7 +783,7 @@ server.tool(
     q: z.string().optional(),
     kind: z.enum(['requirement', 'pending', 'decision', 'anomaly']).optional(),
     status: z.string().optional(),
-    gap: z.string().optional().describe('no_plan / no_test_case / no_test_record / no_pass / no_acceptance / done_without_pass'),
+    gap: z.string().optional().describe('no_plan / no_test_case / no_test_group / no_test_record / no_pass / no_acceptance / done_without_pass'),
     derived: z.enum(['unplanned', 'planned', 'in_progress', 'partial', 'pending_test', 'test_failed', 'implemented', 'archived']).optional(),
     sort: z.enum(['closure']).optional().describe('closure=按闭环缺口优先排序'),
     ...sortParams,

@@ -12,7 +12,8 @@
     "sortClosure": "Gaps first",
     "gap": {
       "no_plan": "No plan",
-      "no_test_case": "No test group",
+      "no_test_case": "No acceptance case",
+      "no_test_group": "No test group",
       "no_test_record": "No test record",
       "no_pass": "No pass",
       "no_acceptance": "No acceptance",

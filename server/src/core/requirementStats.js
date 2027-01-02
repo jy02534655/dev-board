@@ -45,6 +45,7 @@ req_closed AS (
     COALESCE(a.plan_count, 0) AS _plan_count,
     ${jsonArrayLenExpr('r.acceptance_ids')} AS _acceptance_total,
     ${jsonArrayLenExpr('r.test_group_ids')} AS _test_group_total,
+    COALESCE(a.test_case_total, 0) AS _test_case_total,
     COALESCE(a.test_run_total, 0) AS _test_run_total,
     COALESCE(a.test_passed_total, 0) AS _test_passed_total,
     CASE
@@ -70,11 +71,13 @@ req_closed AS (
 
 export const REQ_GAP_SQL = {
   no_plan: `_plan_count = 0`,
-  no_test_case: `_plan_count > 0 AND _test_group_total = 0`,
+  // 与计划侧同口径：按关联计划 plan_test_case 验收用例计数（不是用例组绑定）
+  no_test_case: `_plan_count > 0 AND _test_case_total = 0`,
   no_test_record: `_plan_count > 0 AND _test_run_total = 0`,
   no_pass: `_test_run_total > 0 AND _test_passed_total = 0`,
   no_acceptance: `_acceptance_total = 0`,
   done_without_pass: `_derived_status IN ('pending_test', 'test_failed')`,
+  no_test_group: `_plan_count > 0 AND _test_group_total = 0`,
 };
 
 // 需求统计：服务端 SQL 聚合派生状态与缺口，不再把全量需求读入内存
@@ -95,7 +98,8 @@ export function getRequirementSummary({ projectId } = {}) {
     const gapRow = pGet(entry,
       `${cte.sql} SELECT
         COALESCE(SUM(CASE WHEN _plan_count = 0 THEN 1 ELSE 0 END), 0) AS g_no_plan,
-        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_group_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
+        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_case_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_case,
+        COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_group_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_group,
         COALESCE(SUM(CASE WHEN _plan_count > 0 AND _test_run_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_test_record,
         COALESCE(SUM(CASE WHEN _test_run_total > 0 AND _test_passed_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_pass,
         COALESCE(SUM(CASE WHEN _acceptance_total = 0 THEN 1 ELSE 0 END), 0) AS g_no_acceptance,
@@ -109,6 +113,7 @@ export function getRequirementSummary({ projectId } = {}) {
       const map = {
         no_plan: gapRow.g_no_plan,
         no_test_case: gapRow.g_no_test_case,
+        no_test_group: gapRow.g_no_test_group,
         no_test_record: gapRow.g_no_test_record,
         no_pass: gapRow.g_no_pass,
         no_acceptance: gapRow.g_no_acceptance,

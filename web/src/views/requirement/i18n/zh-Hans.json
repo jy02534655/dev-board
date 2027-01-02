@@ -12,7 +12,8 @@
     "sortClosure": "按缺口优先",
     "gap": {
       "no_plan": "未承接",
-      "no_test_case": "缺用例组",
+      "no_test_case": "缺验收用例",
+      "no_test_group": "缺用例组",
       "no_test_record": "缺测试记录",
       "no_pass": "测试未通过",
       "no_acceptance": "缺验收编号",

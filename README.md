@@ -121,7 +121,7 @@ AI在开发的时候会自动把需求、计划、测试用例入库，修bug时
 ## 需求闭环口径（摘要）
 
 - **需求派生状态**由关联计划状态 + 测试记录计算，不读手写 `impl_status`：无计划 → 未承接；计划全 planning → 已排期；有 in_progress → 进行中；部分 done → 部分完成；计划全 done 时最近一次测试失败 → 测试未通过（历史通过不算）、有 passed → 已实现、无记录 → 待测试；人工归档固定「已归档」。
-- **闭环缺口**：`no_plan` / `no_test_case` / `no_test_record` / `no_pass` / `no_acceptance` / `done_without_pass`；计划侧另有 `no_requirement` 与 `last_run_failed`。
+- **闭环缺口**：需求侧 `no_plan | no_test_case | no_test_group | no_test_record | no_pass | no_acceptance | done_without_pass`（`no_test_case` 按关联计划的 `plan_test_case` 验收用例判定，`no_test_group` 表示未绑定用例库用例组）；计划侧另有 `no_requirement` 与 `last_run_failed`。
 - **计划完成门槛**：至少 1 条关联需求 + `config.test_cases` 非空 + 至少 1 条 `status=passed` 的测试记录（脚本或人工验证均可）。完整口径与查询接口见 [`docs/数据模型.md`](https://github.com/jy02534655/dev-board/blob/main/docs/数据模型.md) §4。
 
 ## 目录结构

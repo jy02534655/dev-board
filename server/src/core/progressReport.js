@@ -188,7 +188,7 @@ export function exportProgressReportMarkdown(projectId) {
   L.push(`- 优先级：P0 ${d.priority_dist?.P0 || 0} / P1 ${d.priority_dist?.P1 || 0} / P2 ${d.priority_dist?.P2 || 0} / P3 ${d.priority_dist?.P3 || 0}`, '');
   L.push('## 需求闭环缺口', '');
   const gaps = sum.gaps || {};
-  const gapLabels = { no_plan: '未承接（没有计划）', no_test_case: '缺用例组', no_test_record: '缺测试记录', no_pass: '测试未通过', no_acceptance: '缺验收编号', done_without_pass: '完成但未通过测试' };
+  const gapLabels = { no_plan: '未承接（没有计划）', no_test_case: '缺计划验收用例', no_test_record: '缺测试记录', no_pass: '测试未通过', no_acceptance: '缺验收编号', done_without_pass: '完成但未通过测试', no_test_group: '缺用例组' };
   const gapEntries = Object.entries(gaps).filter(([, n]) => n > 0);
   if (!gapEntries.length) L.push('- 无');
   else for (const [k, n] of gapEntries) L.push(`- ${gapLabels[k] || k}：${n}`);

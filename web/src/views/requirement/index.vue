@@ -235,9 +235,9 @@ const { currentProjectId } = useProjectStore();
 
 const kinds = ['requirement', 'pending', 'decision', 'anomaly'];
 const derivedKeys = ['unplanned', 'planned', 'in_progress', 'partial', 'pending_test', 'test_failed', 'implemented', 'archived'];
-const gapKeys = ['no_plan', 'no_test_case', 'no_test_record', 'no_pass', 'no_acceptance', 'done_without_pass'];
+const gapKeys = ['no_plan', 'no_test_case', 'no_test_group', 'no_test_record', 'no_pass', 'no_acceptance', 'done_without_pass'];
 // 顶部缺口 chip 只放「状态看不出来」的缺口：未承接 / 测试未通过已由左侧状态格表达，避免重复
-const gapChips = ['no_test_case', 'no_test_record', 'no_acceptance', 'done_without_pass'];
+const gapChips = ['no_test_case', 'no_test_group', 'no_test_record', 'no_acceptance', 'done_without_pass'];
 
 // 筛选条件与 URL query 双向同步：刷新 / 分享链接后筛选状态不丢
 const queryDefaults = { q: '', kind: 'requirement', derived: 'all', gap: '', sortClosure: 'false', sortBy: 'updated_at', sortOrder: 'desc' };

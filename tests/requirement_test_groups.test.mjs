@@ -1,6 +1,6 @@
 // tests/requirement_test_groups.test.mjs — 需求 ↔ 用例组绑定（AB-060 / plan-78）
 // 覆盖：PUT /api/requirements/:key/test-groups 写入、非法/跨项目组拒绝、字段级 change_log、无变更不留空记录、
-//       通用 PUT/POST 白名单字段联动、资料同步（library/sync）保留 test_group_ids、no_test_case 缺口消除
+//       通用 PUT/POST 白名单字段联动、资料同步（library/sync）保留 test_group_ids、no_test_group 缺口消除
 // 隔离：临时数据目录 + 临时端口（默认从 5238 起探测空闲端口）；真实项目库零写入
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
@@ -108,7 +108,8 @@ try {
   const getTgChanges = async () => (await getChanges()).filter((c) => (c.changes || []).some((x) => x.field === 'test_group_ids'));
 
   let req = await getReq();
-  ok('初始 gaps 含 no_test_case', (req.gaps || []).includes('no_test_case'), JSON.stringify(req.gaps));
+  ok('初始 gaps 含 no_test_group', (req.gaps || []).includes('no_test_group'), JSON.stringify(req.gaps));
+  ok('计划已有验收用例，初始不含 no_test_case', !(req.gaps || []).includes('no_test_case'), JSON.stringify(req.gaps));
   ok('初始 test_group_ids 为空数组', Array.isArray(req.test_group_ids) && req.test_group_ids.length === 0);
 
   // 1) 合规写入点：合法同项目组
@@ -117,7 +118,7 @@ try {
   ok('返回体已归一化为数组', JSON.stringify(bind.json?.data?.test_group_ids) === JSON.stringify([tg1]), JSON.stringify(bind.json?.data?.test_group_ids));
 
   req = await getReq();
-  ok('缺口 no_test_case 已消除', !(req.gaps || []).includes('no_test_case'), JSON.stringify(req.gaps));
+  ok('缺口 no_test_group 已消除', !(req.gaps || []).includes('no_test_group'), JSON.stringify(req.gaps));
   ok('详情回显 test_groups', Array.isArray(req.test_groups) && req.test_groups[0]?.id === tg1, JSON.stringify(req.test_groups)?.slice(0, 200));
 
   // 2) 字段级 change_log
@@ -186,13 +187,13 @@ try {
   ok('POST /api/library/sync 成功', syncRes.status === 200 && syncRes.json?.success, JSON.stringify(syncRes.json).slice(0, 300));
   req = await getReq();
   ok('library/sync 后 test_group_ids 保留', JSON.stringify(req.test_group_ids) === JSON.stringify([tg1b, tg1]), JSON.stringify(req.test_group_ids));
-  ok('library/sync 后 no_test_case 缺口保持消除', !(req.gaps || []).includes('no_test_case'), JSON.stringify(req.gaps));
+  ok('library/sync 后 no_test_group 缺口保持消除', !(req.gaps || []).includes('no_test_group'), JSON.stringify(req.gaps));
 
   // 7) 解绑后缺口复现并有 old→new 留痕
   const unbind = await call('PUT', '/requirements/REQ-TG-1/test-groups', { project_id: pid, test_group_ids: [] });
   ok('PUT /test-groups 解绑成功', unbind.status === 200 && unbind.json?.success, JSON.stringify(unbind.json).slice(0, 200));
   req = await getReq();
-  ok('解绑后 no_test_case 缺口复现', (req.gaps || []).includes('no_test_case'), JSON.stringify(req.gaps));
+  ok('解绑后 no_test_group 缺口复现', (req.gaps || []).includes('no_test_group'), JSON.stringify(req.gaps));
   tgChanges = await getTgChanges();
   const last = tgChanges[0];
   ok('解绑留痕 old→new 正确',
@@ -200,14 +201,32 @@ try {
     && last?.changes?.[0]?.old === JSON.stringify([tg1b, tg1])
     && last?.changes?.[0]?.new === '[]', JSON.stringify(last));
 
-  // 8) 列表/统计口径一致性：绑定后 no_test_case 计数下降
+  // 8) 列表/统计口径一致性：绑定用例组后 no_test_group 计数下降；no_test_case 仅随计划验收用例变化
   const beforeSummary = await call('GET', `/requirements/summary?project_id=${pid}`);
   await call('PUT', '/requirements/REQ-TG-1/test-groups', { project_id: pid, test_group_ids: [tg1] });
   const afterSummary = await call('GET', `/requirements/summary?project_id=${pid}`);
-  ok('summary no_test_case 计数随绑定下降',
-    (beforeSummary.json?.data?.gaps?.no_test_case || 0) === 1
+  ok('summary no_test_group 计数随绑定下降',
+    (beforeSummary.json?.data?.gaps?.no_test_group || 0) === 1
+    && (afterSummary.json?.data?.gaps?.no_test_group || 0) === 0,
+    JSON.stringify([beforeSummary.json?.data?.gaps, afterSummary.json?.data?.gaps]));
+  ok('summary no_test_case 不受用例组绑定影响',
+    (beforeSummary.json?.data?.gaps?.no_test_case || 0) === 0
     && (afterSummary.json?.data?.gaps?.no_test_case || 0) === 0,
     JSON.stringify([beforeSummary.json?.data?.gaps, afterSummary.json?.data?.gaps]));
+  const gapCaseBefore = await call('GET', `/requirements?project_id=${pid}&gap=no_test_case`);
+  ok('gap=no_test_case 筛选按计划验收用例判定（当前不命中）',
+    gapCaseBefore.status === 200 && (gapCaseBefore.json?.total || 0) === 0, JSON.stringify(gapCaseBefore.json?.total));
+  const delCases = await call('PUT', `/plans/${planId}`, { project_id: pid, config: { test_cases: [] } });
+  ok('清空计划验收用例成功', delCases.status === 200 && delCases.json?.success, JSON.stringify(delCases.json).slice(0, 200));
+  const gapCaseAfter = await call('GET', `/requirements?project_id=${pid}&gap=no_test_case`);
+  const reqAfterClear = await getReq();
+  ok('清空计划验收用例后 no_test_case 命中且 next_action 提示补计划验收用例',
+    gapCaseAfter.status === 200 && (gapCaseAfter.json?.total || 0) === 1
+    && (reqAfterClear.gaps || []).includes('no_test_case')
+    && String(reqAfterClear.next_action || '').includes('验收用例'),
+    JSON.stringify({ total: gapCaseAfter.json?.total, gaps: reqAfterClear.gaps, next: reqAfterClear.next_action }));
+  // 恢复计划验收用例以不影响后续断言
+  await call('PUT', `/plans/${planId}`, { project_id: pid, config: { test_cases: ['TC-TG-1'] } });
 
   // 9) 创建需求时直接携带 test_group_ids（白名单）
   const rq2 = await call('POST', '/requirements', {

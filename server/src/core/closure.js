@@ -30,11 +30,12 @@ export const REQ_DERIVED_LABELS = {
 
 export const REQ_GAP_LABELS = {
   no_plan: '没有承接计划',
-  no_test_case: '计划缺测试用例',
+  no_test_case: '计划缺验收用例',
   no_test_record: '计划没有测试记录',
   no_pass: '测试记录未通过',
   no_acceptance: '没有验收编号',
   done_without_pass: '计划已完成但未通过测试',
+  no_test_group: '未绑定用例组',
 };
 
 // 计划级测试记录统计：plan_id -> { total, passed, last_at, last_status }
@@ -136,16 +137,19 @@ export function requirementClosure(req, planMap, testStats) {
 
   const gaps = [];
   if (!linkCount) gaps.push('no_plan');
-  if (linkCount && testGroupIds.length === 0) gaps.push('no_test_case');
+  // 需求侧 no_test_case 与计划侧同口径：按关联计划的 plan_test_case 验收用例计数判定
+  if (linkCount && testCaseTotal === 0) gaps.push('no_test_case');
   if (linkCount && testTotal === 0) gaps.push('no_test_record');
   if (testTotal > 0 && testPassed === 0) gaps.push('no_pass');
   if (!acceptanceIds.length) gaps.push('no_acceptance');
   if (derived === 'pending_test' || derived === 'test_failed') gaps.push('done_without_pass');
+  // 用例组绑定是独立维度，不再占用 no_test_case
+  if (linkCount && testGroupIds.length === 0) gaps.push('no_test_group');
 
   let nextAction = '';
   if (derived === 'archived') nextAction = '';
   else if (gaps.includes('no_plan')) nextAction = '制定计划';
-  else if (gaps.includes('no_test_case')) nextAction = '补测试用例';
+  else if (gaps.includes('no_test_case')) nextAction = '补计划验收用例';
   else if (derived === 'test_failed' || gaps.includes('no_pass')) nextAction = '复测并修复';
   else if (gaps.includes('no_test_record')) nextAction = '跑测试并录入记录';
   else if (gaps.includes('no_acceptance')) nextAction = '补验收编号';
