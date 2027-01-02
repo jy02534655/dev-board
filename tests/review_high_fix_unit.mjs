@@ -1,10 +1,10 @@
-// tests/review_high_fix_unit.mjs — 2027-01-02 评审高风险修复回归（R-02 ~ R-08）
+// tests/review_high_fix_unit.mjs — 2027-01-02 评审高风险/中风险修复回归（R-02 ~ R-12）
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import * as m from '../server/src/core/managers.js';
 import { getProjectDb, pRun } from '../server/src/core/db.js';
-import { exportProjectData, importProjectData } from '../server/src/core/backup.js';
+import { exportProjectData, importProjectData, snapshotDb, restoreBackup } from '../server/src/core/backup.js';
 import { exportProjectZip, importProjectZip } from '../server/src/core/projectZip.js';
 import { readZip } from '../server/src/core/zip.js';
 import * as sync from '../server/src/core/sync.js';
@@ -196,6 +196,24 @@ ok('冲突同步落待处理行且保留已解决历史',
   && db.prepare("SELECT COUNT(*) c FROM sync_merge_conflict WHERE project_id = ? AND resolution = '' AND table_name = 'bug' AND row_id = 'bug_r04'").get(pid).c === 1,
   JSON.stringify({ conflicts: conflictOut.data?.conflicts?.length,
     rows: db.prepare('SELECT id, row_id, resolution FROM sync_merge_conflict').all() }));
+
+// ── R-11：快照原子性与 checkpoint 失败中止、恢复后连接重开 ──
+console.log('=== R-11 快照原子性 ===');
+const snap = snapshotDb(entry, { keep: 5 });
+const snapDir = path.join(projDir, '.dev-board', 'backups');
+ok('快照生成且无临时文件残留', !!snap.filename && fs.existsSync(path.join(snapDir, snap.filename))
+  && !fs.readdirSync(snapDir).some((f) => f.includes('.tmp-')));
+const badEntry = {
+  ...entry,
+  db: { prepare: () => ({ get() { throw new Error('checkpoint busy'); } }) },
+};
+let threw = false;
+try { snapshotDb(badEntry, { keep: 5 }); } catch (e) { threw = String(e.message).includes('checkpoint'); }
+ok('checkpoint 失败中止快照（不复制主库）', threw);
+const restored = restoreBackup(pid, snap.filename);
+ok('恢复后项目库连接仍可用', !restored.errors && getProjectDb(pid)?.db
+  && getProjectDb(pid).db.prepare('SELECT COUNT(*) c FROM bug').get().c > 0,
+  JSON.stringify(restored.errors || restored.data));
 
 m.deleteProject(pid);
 try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }

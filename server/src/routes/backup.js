@@ -21,8 +21,12 @@ router.post('/backup', (req, res) => {
   const entry = getProjectDb(req.body.project_id);
   if (!entry) return res.status(400).json({ success: false, errors: [{ field: 'project_id', message: '项目库无法打开' }] });
   const bk = b.backupConfig();
-  const snap = b.snapshotDb(entry, { keep: bk.keep });
-  res.json({ success: true, data: { project_id: req.body.project_id, ...snap } });
+  try {
+    const snap = b.snapshotDb(entry, { keep: bk.keep });
+    res.json({ success: true, data: { project_id: req.body.project_id, ...snap } });
+  } catch (err) {
+    res.status(500).json({ success: false, errors: [{ field: 'snapshot', message: `快照失败：${err.message}` }] });
+  }
 });
 
 // 快照列表：GET /api/backups?project_id=

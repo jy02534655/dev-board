@@ -43,15 +43,28 @@ function safeBackupFilename(name) {
   return typeof name === 'string' && BACKUP_FILE_RE.test(name) && !name.includes('..');
 }
 
-// 对已打开的项目库做快照：checkpoint 折叠 WAL → 复制主库 → 轮转保留最近 keep 份
+// 对已打开的项目库做快照：checkpoint 折叠 WAL → 原子复制主库 → 轮转保留最近 keep 份
 export function snapshotDb(entry, { keep = DEFAULT_KEEP } = {}) {
   const dir = path.join(entry.dir, BACKUP_DIR);
   fs.mkdirSync(dir, { recursive: true });
-  try { entry.db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* checkpoint 失败仍复制主库 */ }
+  let ck;
+  try { ck = entry.db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get(); }
+  catch (err) { throw new Error(`WAL checkpoint 失败，已中止快照以防产生损坏备份：${err.message}`); }
+  // busy 或仍有未折叠日志说明 WAL 未完整落盘，不能复制主库
+  if (ck && (ck.busy || ck.log > 0)) {
+    throw new Error(`WAL checkpoint 未折叠完成（busy=${ck.busy ?? 0}, log=${ck.log ?? 0}），已中止快照`);
+  }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const target = path.join(dir, `dev-board-${stamp}.db`);
+  const tmp = `${target}.tmp-${process.pid}`;
   // node:sqlite 的 DatabaseSync 不暴露 name，主库固定为 <dir>/dev-board.db
-  fs.copyFileSync(path.join(entry.dir, 'dev-board.db'), target);
+  try {
+    fs.copyFileSync(path.join(entry.dir, 'dev-board.db'), tmp);
+    fs.renameSync(tmp, target);
+  } catch (err) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    throw err;
+  }
   // 轮转：按文件名（时间戳）降序，只保留最近 keep 份
   const files = fs.readdirSync(dir)
     .filter((f) => BACKUP_FILE_RE.test(f))
@@ -91,11 +104,13 @@ export function restoreBackup(projectId, filename) {
     for (const suffix of ['-wal', '-shm']) {
       try { fs.rmSync(dbPath + suffix, { force: true }); } catch { /* ignore */ }
     }
+    return { data: { restored: filename } };
   } catch (err) {
     return { errors: [{ field: 'filename', message: `恢复失败：${err.message}` }] };
+  } finally {
+    // 无论复制成功或失败，都必须重开该项目库句柄，否则后续请求全部不可用
+    getProjectDb(projectId);
   }
-  getProjectDb(projectId); // 重开连接并确保 schema
-  return { data: { restored: filename } };
 }
 
 // 导出：全表 JSON（不含附件二进制；attachment 表本身即索引）
